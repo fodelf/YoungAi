@@ -685,22 +685,23 @@ general English −0.6 pp (3 of 512 tokens). We pick versions by the code ruler 
 since Nov 29, replacing `posttrain-restore-20261125`): unfreezes the 40-layer rank-64 MoE correction (`amp_L00..39.bin`, 104.9 MB)
 for end-to-end backpropagation through the live layers 10–29 index patch (12.6 MB) and the unbiased `FP4x32` residual of the
 factory `BF16` output head minus `q4_K` (`head_fp4.bin`, 351.6 MB, `alpha = 1.0`, recovering 98.8% of `lm_head` variance),
-removing the code-specialized `exit_ctrl.bin` (30.5 MB) and training L00–L39 on **510 GB FP-teacher On-Policy student rollouts +
-a 50/50 balanced mix of pure-code FP anchors and multi-domain complete thinking trajectories with a margin objective**:
+removing the code-specialized `exit_ctrl.bin` (30.5 MB) and training L00–L39 on **510 GB FP-teacher On-Policy student rollouts,
+pure-code FP anchors, and 122 real 10k-context Agent DSML tool-calling trajectories with a margin objective** (`pt-vl187/candidate`):
 
 | | Same top-1 | Σmin | Mean KL | PPL ratio |
 |---|---:|---:|---:|---:|
-| Code judge slice, 15,360 | 85.93% | 0.850 | **0.2040** | 1.056 |
-| WikiText-2, 512 | **83.20%** | 0.794 | **0.537** | **1.233** |
+| Code judge slice, 15,360 | 85.83% | 0.850 | **0.2030** | **1.053** |
+| WikiText-2, 512 | **82.23%** | 0.793 | **0.550** | **1.239** |
 
-Graphics, unseen SVG, On-Policy, and real autoregressive generation improve in lockstep: `graphics_judge` KL drops `0.0938 → 0.0889`
-(`-5.3%`), `svgheld_003` hits `93.04%` / KL `0.0779`, On-Policy `local_pel_v1` KL drops `-2.8%`, and greedy SVG animation tests jump from
-`35~40 → 62` on an unseen flamingo-on-unicycle prompt (fixing the detached wheel) and raise the pelican beak-to-head ratio from `0.80 → 1.34` (`+68%`).
+Graphics, unseen SVG, On-Policy, and Agent tool-calling improve together: `graphics_judge` reaches `89.56%` (KL `0.0897`),
+`svgheld_003` hits an all-time low KL `0.0775`, `official_pel1` hits an all-time low PPL `1.792` (ratio `1.052`),
+On-Policy `local_pel_v1` drops to KL `0.0439`, and in real Assistant `think=true` tool-call testing, thinking length shrinks
+`72.5%` (calling `write_file` cleanly in `146s`).
 
 **The ladder in the README table**, same two rulers (Same top-1 / mean KL): base 78.4% / 0.446 on code and 76.8% / 0.803
 on WikiText-2; + code sidecar 82.0% / 0.318 and 79.7% / 0.673; + post-training file 84.8% / 0.230 and 82.4% / 0.574;
 restore sidecar 85.1% / 0.227 and 82.2% / 0.590; restore sidecar + index patch 85.2% / 0.224 and 81.6% / 0.572;
-restore sidecar + full-brain post-training 85.9% / 0.204 and **83.2% / 0.537**. Against
+restore sidecar + full-brain post-training 85.8% / **0.203** and 82.2% / **0.550**. Against
 ② + ③ the restore sidecar is ahead on code Same top and level on code KL; on general English it is 0.2 pp lower (1 of 512
 tokens).
 

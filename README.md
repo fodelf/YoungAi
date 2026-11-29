@@ -79,7 +79,7 @@ Spark, Metal on the Mac, one Makefile, no third-party libraries linked.
 ## The model
 
 A 113.6 GB base plus a 145 MB restore sidecar and a 469.1 MB post-training package picks the same next token as the 510 GB original
-weights (Same top) **85.9%** of the time on code (KL **0.204**) and **83.2%** on general English (KL **0.537**):
+weights (Same top) **85.8%** of the time on code (KL **0.203**) and **82.2%** on general English (KL **0.550**):
 
 | | Size | Code | General English |
 |---|---:|---:|---:|
@@ -88,7 +88,7 @@ weights (Same top) **85.9%** of the time on code (KL **0.204**) and **83.2%** on
 | ① + ② + ③ post-training | + 101 MB | 84.8% | 82.4% |
 | ① + restore sidecar | + 145 MB | 85.1% | 82.2% |
 | ① + restore sidecar + index patch | + 13 MB | 85.2% | 81.6% |
-| **① + restore sidecar + full-brain post-training (default on the Spark)** | **+ 469.1 MB** | **85.9%** | **83.2%** |
+| **① + restore sidecar + full-brain post-training (default on the Spark)** | **+ 469.1 MB** | **85.8%** | **82.2%** |
 
 "Same" means that on the same text, our model and the original rank the same token first; code is 15,360 held-out
 tokens across 30 languages, general English is WikiText-2. Mean KL per row, what the index patch is, and the full tables:
