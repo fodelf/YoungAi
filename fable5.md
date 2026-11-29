@@ -16241,3 +16241,14 @@ Same是与固定教师首选词一致的位置数，不当成任务成功率；�
   - **通用英文 `WikiText-2 512`**：`418 / 512 = 81.64%`，`Mean KLD = 0.55006`（再优于 `vl159` `0.55009`），`Σmin = 0.7950`，`RMS Δp(top32) = 6.0915%`，`PPL = 2.2386`（比值 `1.247`）。
   - **Stage B 体积**：**`499,586,340 B`（`499.59 MB < 500,000,000 B`）**。
 - **合账与全平台同步**：已封账 `GROUP_COMPLETE`、写入 `ledger.tsv`（第161行 `接力`）与 `notices.tsv`，备份 `*.vl159` 后切换 Spark 线上 `:8001` 至 `pt-vl161/candidate`（`state=idle`），并同步更新 `README*`、`docs/TECHNICAL*`、`hf_publish_spark.sh` 推送至 `origin/restructure` 与 HuggingFace。
+
+## 2026-11-29 晚 · 第186轮（`pt-vl186` / Pilot 3）：解冻 L00–L39 内部大脑 + 510 GB FP On-Policy 自生成纠偏 + 三层金字塔验收全面突破（WT2 83.20% / KLD 0.5368，code KLD 0.2040，svgheld 93.04%，火烈鸟 35→62，鹈鹕喙/头 +68%，469.09 MB）
+- **四臂 Tier 2 显微镜与实测根因定位（`diag-tier23-audit`）**：对照 `stageA`、`vl088`（11-08 内部 40 层 `117.4 MB`）、`+head_fp4`（`+351.6 MB`）与 `vl161_live`（`+30.5 MB exit_ctrl`）实测证明：过去 100 轮（R89–R185）内部 40 层完全冻结，`exit_ctrl` 为了挤 `+0.26 pp` `code_judge Same` 反向拉低了 `code_judge` KLD（`0.2047→0.2059`）、`graphics_judge`（`89.49%→89.34%`）、`svgheld_003` 与鹈鹕坐标位，且在学生自生成 On-Policy 轨迹 `local_pel_v1` 上 185 轮零进展；而 `head_fp4 (alpha=1.0)` 在全部领域一致正向。
+- **三轮渐进实验与三层门禁实证**：
+  - **Pilot 1（解冻 L00–L39 + 11,200 位 510 GB FP On-Policy 纠偏 + 多域长思考 + Margin `0.40/0.35`，20 分钟 / `0.58` 遍，`469.09 MB`）**：首次实现三层同步跃升——`code_judge` KLD 创历史最低 `0.20236`（Same `86.02%`）、`WT2 82.03% / 0.5479`、思考决策位 KL `-9.8%`、`graphics_judge 89.58% / 0.0896`（`p>0.9` 致命错 `-37%`）、On-Policy `local_pel_v1` 坐标 KLD `-3.7%`，Tier 3 未见火烈鸟动画从 `35~40 → 54`。
+  - **Pilot 2（被三层门禁当场拦下）**：Round-2 截断自生成料占比过重，虽把 `WT2`/`graphics`/`svgheld` 推更高，但拉退 `code_judge`（`-36`）与 Tier 3 真生成（`38`），当场退回并定下“On-Policy 料必须完整收口、与纯代码保持平衡”的纪律；Round B（`L30–L39`/`L00–L09` `vqpatch`）在 `vq_frac=0.0015` 下自动回退保护起点。
+  - **Pilot 3 / 第186轮（`pt-vl186/candidate`，`469,091,556 B < 500 MB`，比 `vl161` 轻 `30.5 MB`）**：以 Pilot 1 为起点，采用 50% 纯代码 510 GB FP 锚（`61,440` 位 `r054/55/56/67/68/71` + `fitrows_held` + `fit_code`）与 50% 图形/On-Policy/完整长思考（12 条完整 `r063/think`）黄金配比精调（`lr=4e-6, margin=0.45/0.30`），无偏 `head_fp4 (alpha=1.0)`，卸除偏科 `exit_ctrl`：
+    - **Tier 1**：`WT2 512 = 83.20%`（**`+1.56 pp`**，KLD **`0.53680`**、PPL 比值 **`1.233`** 创历史最佳）；`code_judge` KLD **`0.20402`**（优于 `vl161` `0.20592`，Same `13,199 / 15,360 = 85.93%`）；思考收口决策位 KL 在 Pilot 1 基础上再降 `-7.5%`（累计约 `-17%`）。
+    - **Tier 2**：`graphics_judge = 89.42% / KLD 0.08889`（`-5.3%`）；`svgheld_003 = 93.04% / KLD 0.07787`（历史最低）；`official_pel1 = 89.34%`（历史新高）；`local_pel_v1` On-Policy KLD `0.04431`（`-2.8%`）。
+    - **Tier 3 真自回归生成（Chrome Headless 渲染 + 坐标硬评实证）**：完全未见几何题“火烈鸟骑独轮车”从 `35~40 → 62`（现役轮子飞出画面消失，新冠军轮/辐条/曲柄/踏板精准同轴居中）；鹈鹕骑自行车 `overall 76`（现役轮辐飞上天、翅膀脱离、喙/头 `0.80`，新冠军车轮贴地完整成形、喙/头升至 **`1.34` `+68%`**）；几何裁剪代码 `PASS 8/8`。
+- **全平台同步**：已备份 `*.vl161`，切换 Spark `:8001` 至 `pt-vl186/candidate`（`idle`）、更新 `/rl` 账本第186行（`接力`）与双语公告，同步推送 `origin/restructure` 并发布 HuggingFace `posttrain-restore-20261129`。

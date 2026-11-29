@@ -78,17 +78,17 @@ Spark, Metal on the Mac, one Makefile, no third-party libraries linked.
 
 ## The model
 
-A 113.6 GB base plus a 145 MB restore sidecar and a 499.6 MB post-training package picks the same next token as the 510 GB original
-weights (Same top) **86.2%** of the time on code:
+A 113.6 GB base plus a 145 MB restore sidecar and a 469.1 MB post-training package picks the same next token as the 510 GB original
+weights (Same top) **85.9%** of the time on code (KL **0.204**) and **83.2%** on general English (KL **0.537**):
 
 | | Size | Code | General English |
 |---|---:|---:|---:|
 | ① base | 113.6 GB | 78.4% | 76.8% |
 | ① + ② code sidecar | + 41 MB | 82.0% | 79.7% |
 | ① + ② + ③ post-training | + 101 MB | 84.8% | 82.4% |
-| ① + restore sidecar | + 145 MB | 85.1% | **82.2%** |
+| ① + restore sidecar | + 145 MB | 85.1% | 82.2% |
 | ① + restore sidecar + index patch | + 13 MB | 85.2% | 81.6% |
-| **① + restore sidecar + exit-restored post-training (default on the Spark)** | **+ 499.6 MB** | **86.2%** | 81.6% |
+| **① + restore sidecar + full-brain post-training (default on the Spark)** | **+ 469.1 MB** | **85.9%** | **83.2%** |
 
 "Same" means that on the same text, our model and the original rank the same token first; code is 15,360 held-out
 tokens across 30 languages, general English is WikiText-2. Mean KL per row, what the index patch is, and the full tables:
@@ -111,7 +111,7 @@ tokens across 30 languages, general English is WikiText-2. Mean KL per row, what
 **The restore sidecar** puts both pieces in one directory: gains and router biases like ② (40 MB), a rank-64 correction
 like ③ (105 MB). Its correction keeps learning from source files the official API writes fresh. No training text shares a
 16-token stretch with either ruler, apart from two lines of Dockerfile boilerplate. Pass the directory to
-`ds4-server --zchain`; the exit-restored post-training package (`posttrain-restore-20261125`) goes on top with `--posttrain`.
+`ds4-server --zchain`; the full-brain post-training package (`posttrain-restore-20261129`) goes on top with `--posttrain`.
 
 Context is 1M tokens; the full KV cache is 0.89 GB. Method and full tables: [technical notes §5](docs/TECHNICAL.md#5-results);
 how the post-training file is made: [§4.3](docs/TECHNICAL.md#43-the-post-training-file).

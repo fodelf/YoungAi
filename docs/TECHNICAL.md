@@ -681,22 +681,26 @@ It was what the Spark ran by default from Nov 3 (`serve_pick.txt` carries the `-
 general English −0.6 pp (3 of 512 tokens). We pick versions by the code ruler and only report general English, with
 80% as the floor it may not cross.
 
-**Exit-restored post-training package** (repository directory `posttrain-restore-20261125`, 499.6 MB, default on the Spark
-since Nov 25, updated Nov 27): pairs the 40-layer rank-64 MoE correction (104.9 MB) and the layers 10–29 index patch (12.6 MB) with an
-`FP4x32` residual of the factory `BF16` output head minus `q4_K` (`head_fp4.bin`, 351.6 MB, recovering 98.8% of `lm_head`
-quantization variance with zero downstream MoE routing churn) plus a think-guarded, two-term `FP16` superposed exit adapter
-(`exit_ctrl.bin`, 30.5 MB: full-rank `5120×5120` `M1` Cholesky solves across three ridge scales with exact diagonal absorbed into `f32 dg[5120]` and off-diagonal `r=224` `Σx` generalized-eigenspace factorization superposed onto `M1-SVD` (`r1_svd=544`) for `R1=768`,
-paired with zero-push clean forward-KL think cooling `d2_re_clean` (`r=32`) for `R2=720`, `alpha_head = 0.278`, `alpha_perp = 0.2885`):
+**Full-brain post-training package** (repository directory `posttrain-restore-20261129`, 469.1 MB, default on the Spark
+since Nov 29, replacing `posttrain-restore-20261125`): unfreezes the 40-layer rank-64 MoE correction (`amp_L00..39.bin`, 104.9 MB)
+for end-to-end backpropagation through the live layers 10–29 index patch (12.6 MB) and the unbiased `FP4x32` residual of the
+factory `BF16` output head minus `q4_K` (`head_fp4.bin`, 351.6 MB, `alpha = 1.0`, recovering 98.8% of `lm_head` variance),
+removing the code-specialized `exit_ctrl.bin` (30.5 MB) and training L00–L39 on **510 GB FP-teacher On-Policy student rollouts +
+a 50/50 balanced mix of pure-code FP anchors and multi-domain complete thinking trajectories with a margin objective**:
 
 | | Same top-1 | Σmin | Mean KL | PPL ratio |
 |---|---:|---:|---:|---:|
-| Code judge slice, 15,360 | **86.18%** | **0.851** | **0.2059** | 1.055 |
-| WikiText-2, 512 | 81.64% | **0.795** | **0.550** | **1.247** |
+| Code judge slice, 15,360 | 85.93% | 0.850 | **0.2040** | 1.056 |
+| WikiText-2, 512 | **83.20%** | 0.794 | **0.537** | **1.233** |
+
+Graphics, unseen SVG, On-Policy, and real autoregressive generation improve in lockstep: `graphics_judge` KL drops `0.0938 → 0.0889`
+(`-5.3%`), `svgheld_003` hits `93.04%` / KL `0.0779`, On-Policy `local_pel_v1` KL drops `-2.8%`, and greedy SVG animation tests jump from
+`35~40 → 62` on an unseen flamingo-on-unicycle prompt (fixing the detached wheel) and raise the pelican beak-to-head ratio from `0.80 → 1.34` (`+68%`).
 
 **The ladder in the README table**, same two rulers (Same top-1 / mean KL): base 78.4% / 0.446 on code and 76.8% / 0.803
 on WikiText-2; + code sidecar 82.0% / 0.318 and 79.7% / 0.673; + post-training file 84.8% / 0.230 and 82.4% / 0.574;
 restore sidecar 85.1% / 0.227 and 82.2% / 0.590; restore sidecar + index patch 85.2% / 0.224 and 81.6% / 0.572;
-restore sidecar + exit-restored post-training 86.2% / 0.206 and 81.6% / 0.550. Against
+restore sidecar + full-brain post-training 85.9% / 0.204 and **83.2% / 0.537**. Against
 ② + ③ the restore sidecar is ahead on code Same top and level on code KL; on general English it is 0.2 pp lower (1 of 512
 tokens).
 
