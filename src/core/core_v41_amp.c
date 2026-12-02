@@ -6,11 +6,9 @@
  * 引擎侧算法: T = x·B (n×K), y += T·A —— 两发 cuBLAS Sgemm, 与 C 库先乘 B·A 再乘 x 只差累加序。
  * 没有的层就不挂(逐层 K 可不同)。
  *
- * 【存储类型(2026-09-13, 2026-11-30 增 ty=2)】头第三字段:
- * 43 = fp4x32(4.25 bpw, 骨架/出口头/HF 出厂专家同一种块格式, spark 原生),
- * 2  = int8row(逐行对称 int8: 每行 f32 scale + D 个 int8, 比 f32 省 4 倍体积, 实测 rel_rmse ≈ 0.88%, 零训练无损),
- * 1  = f32(09-12 的第一版产物, 8 倍体积)。★必须按这个字段分派★ —— 各格式字节数不同, 拿 f32 的读法去读
- * 压缩文件不会报错(长度校验之外), 只会把码字当浮点位型解出一堆垃圾, 挂上去照跑, 出的是"一眼合理"的假账。
+ * 【存储类型(2026-09-13)】头第三字段: 43 = fp4x32(4.25 bpw, 骨架/出口头/HF 出厂专家同一种块格式, spark 原生),
+ * 1 = f32(09-12 的第一版产物, 8 倍体积)。★必须按这个字段分派★ —— 两种格式的字节数差 7.5 倍, 拿 f32 的读法去读
+ * fp4 文件不会报错(长度校验之外), 只会把码字当浮点位型解出一堆垃圾, 挂上去照跑, 出的是"一眼合理"的假账。
  * 解出来一律是 f32 上设备: 省的是磁盘与解码带宽, GEMM 仍走 f32(K≤512 的两发小 GEMM 不是瓶颈)。 */
 #include "core_internal.h"
 #include "core_v41_exit.h"
@@ -19,25 +17,12 @@
 #include "../common/ds4_gr_fnv.h"   /* 指纹算法: 引擎核对与解算器落盘共用一份 */
 #ifndef DS4_NO_GPU
 
-/* 读一块 [K][D] 权重到 buf(f32)。ty 43 = fp4x32 按块解码, 2 = 逐行对称 int8(f32 sc + int8[D]), 1 = 直接 f32。返回 false = 截断/类型不认。 */
-static bool amp_read_mat(FILE *f, int32_t ty, size_t nel, uint32_t D, float *buf, uint8_t *pk) {
+/* 读一块 [K][D] 权重到 buf(f32)。ty 43 = fp4x32 按块解码, 1 = 直接 f32。返回 false = 截断/类型不认。 */
+static bool amp_read_mat(FILE *f, int32_t ty, size_t nel, float *buf, uint8_t *pk) {
     if (ty == (int32_t)DS4_GGT_FP4X32) {
         const size_t nb = nel / 32, nby = nb * 17;
         if (fread(pk, 1, nby, f) != nby) return false;
         ds4_deq_fp4x32(pk, nb, buf);
-        return true;
-    }
-    if (ty == 2) {
-        const size_t nrows = nel / (size_t)D;
-        int8_t *q = (int8_t *)malloc(D);
-        if (!q) return false;
-        for (size_t r = 0; r < nrows; r++) {
-            float sc = 0.f;
-            if (fread(&sc, 4, 1, f) != 1 || fread(q, 1, D, f) != D) { free(q); return false; }
-            float *dst = buf + r * (size_t)D;
-            for (uint32_t j = 0; j < D; j++) dst[j] = (float)q[j] * sc;
-        }
-        free(q);
         return true;
     }
     return fread(buf, 4, nel, f) == nel;
@@ -304,8 +289,8 @@ static int amp_read_layer(const char *dir, uint32_t il, float **A, float **B, fl
     }
     const uint32_t D = (uint32_t)hd[0], K = (uint32_t)hd[1];
     const int32_t ty = hd[2];
-    if (ty != 1 && ty != 2 && ty != (int32_t)DS4_GGT_FP4X32) {
-        fprintf(stderr, "ds4: 放大器 %s 存储类型 %d 不认(1=f32 / 2=int8row / 43=fp4x32)\n", p, ty); fclose(f); return -1;
+    if (ty != 1 && ty != (int32_t)DS4_GGT_FP4X32) {
+        fprintf(stderr, "ds4: 放大器 %s 存储类型 %d 不认(1=f32 / 43=fp4x32)\n", p, ty); fclose(f); return -1;
     }
     const size_t nel = (size_t)K * D;
     if (ty == (int32_t)DS4_GGT_FP4X32 && nel % 32u) {
@@ -313,14 +298,12 @@ static int amp_read_layer(const char *dir, uint32_t il, float **A, float **B, fl
     }
     float *a = xmalloc(nel * 4), *b = xmalloc(nel * 4);
     uint8_t *pk = ty == (int32_t)DS4_GGT_FP4X32 ? xmalloc(nel / 32u * 17u) : NULL;
-    const bool ok = amp_read_mat(f, ty, nel, D, a, pk) && amp_read_mat(f, ty, nel, D, b, pk);
+    const bool ok = amp_read_mat(f, ty, nel, a, pk) && amp_read_mat(f, ty, nel, b, pk);
     free(pk); fclose(f);
     if (!ok) { fprintf(stderr, "ds4: 放大器 %s 读失败(截断)\n", p); free(a); free(b); return -1; }
     if (scale != 1.0f) for (size_t t = 0; t < nel; t++) a[t] *= scale;
-    *mb += ty == (int32_t)DS4_GGT_FP4X32 ? 2.0 * nel / 32.0 * 17.0 / 1e6
-         : ty == 2 ? 2.0 * (double)K * (double)(4u + D) / 1e6
-         : 2.0 * nel * 4.0 / 1e6;
-    *tyname = ty == (int32_t)DS4_GGT_FP4X32 ? "fp4x32" : ty == 2 ? "int8row" : "f32";
+    *mb += ty == (int32_t)DS4_GGT_FP4X32 ? 2.0 * nel / 32.0 * 17.0 / 1e6 : 2.0 * nel * 4.0 / 1e6;
+    *tyname = ty == (int32_t)DS4_GGT_FP4X32 ? "fp4x32" : "f32";
     *A = a; *B = b;
     return (int)K;
 }

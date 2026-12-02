@@ -64,30 +64,16 @@ bool pt_run_alloc(ds4_engine *e, const pt_cfg *c, pt_run *r) {
         if (!ok) break;
         r->st.ampK[il] = K;
         if (!multi) r->save.moe_in[il] = v41_alloc((uint64_t)cap * E * 4, &ok);
-        if (ok && c->init[0]) {   /* 从已有 ③ 读起: 头 {E, rank, 1=f32|2=int8row} + A[rank][E] + B[rank][E], 落在 ③ 那段(② 之后); 形状不对就停车, 不静默用随机初值 */
+        if (ok && c->init[0]) {   /* 从已有 ③ 读起: 头 {E, rank, 1=f32} + A[rank][E] + B[rank][E](pt_save_amp 的格式), 落在 ③ 那段(② 之后); 形状不对就停车, 不静默用随机初值 */
             char p[1200]; snprintf(p, sizeof p, "%s/amp_L%02u.bin", c->init, il);
             FILE *f = fopen(p, "rb");
             int32_t hd[3] = { 0, 0, 0 };
             const uint64_t n3 = nel - o2;
-            bool got = f && fread(hd, 4, 3, f) == 3 && hd[0] == (int32_t)E && hd[1] == (int32_t)c->rank && (hd[2] == 1 || hd[2] == 2);
-            if (got && hd[2] == 1) {
-                got = fread(buf, 4, n3, f) == n3 && ds4_gpu_tensor_write(r->st.ampA[il], o2 * 4, buf, n3 * 4) &&
-                      fread(buf, 4, n3, f) == n3 && ds4_gpu_tensor_write(r->st.ampB[il], o2 * 4, buf, n3 * 4);
-            } else if (got && hd[2] == 2) {
-                int8_t *q = (int8_t *)xmalloc(E);
-                ds4_gpu_tensor *ab[2] = { r->st.ampA[il], r->st.ampB[il] };
-                for (int m = 0; m < 2 && got; m++) {
-                    for (uint32_t rr = 0; rr < c->rank && got; rr++) {
-                        float sc = 0.f;
-                        got = fread(&sc, 4, 1, f) == 1 && fread(q, 1, E, f) == E;
-                        if (got) for (uint32_t j = 0; j < E; j++) buf[(uint64_t)rr * E + j] = (float)q[j] * sc;
-                    }
-                    if (got) got = ds4_gpu_tensor_write(ab[m], o2 * 4, buf, n3 * 4);
-                }
-                free(q);
-            }
+            const bool got = f && fread(hd, 4, 3, f) == 3 && hd[0] == (int32_t)E && hd[1] == (int32_t)c->rank && hd[2] == 1 &&
+                             fread(buf, 4, n3, f) == n3 && ds4_gpu_tensor_write(r->st.ampA[il], o2 * 4, buf, n3 * 4) &&
+                             fread(buf, 4, n3, f) == n3 && ds4_gpu_tensor_write(r->st.ampB[il], o2 * 4, buf, n3 * 4);
             if (f) fclose(f);
-            if (!got) { fprintf(stderr, "ds4: [ptrain] init: %s 读不了或形状不对(要 E %u K %u f32|int8row)\n", p, E, c->rank); ok = false; break; }
+            if (!got) { fprintf(stderr, "ds4: [ptrain] init: %s 读不了或形状不对(要 E %u K %u f32)\n", p, E, c->rank); ok = false; break; }
         }
     }
     if (ok && c->init[0]) {   /* 叠加训练只许叠在同一份 ② 上: init 的 ③ 带 base.fnv(pt_save_amp 写的 ② 指纹), 与现挂的 ② 对不上就停车 */
