@@ -8,7 +8,7 @@ numbers are stable so other pages can link to them.
 
 ## 1. The numbers
 
-The headline numbers live in the [README](../README.md#numbers). Every ruler they use is defined in
+The headline numbers live in the [README](../README.md#key-metrics). Every ruler they use is defined in
 [§4.5](#45-how-we-measure).
 
 ---
@@ -698,16 +698,22 @@ Graphics, unseen SVG, On-Policy, and Agent tool-calling improve together: `graph
 On-Policy `local_pel_v1` drops to KL `0.0439`, and in real Assistant `think=true` tool-call testing, thinking length shrinks
 `72.5%` (calling `write_file` cleanly in `146s`).
 
-**The ladder in the README table**, same two rulers (Same top-1 / mean KL): base 78.4% / 0.446 on code and 76.8% / 0.803
-on WikiText-2; + code sidecar 82.0% / 0.318 and 79.7% / 0.673; + post-training file 84.8% / 0.230 and 82.4% / 0.574;
-restore sidecar 85.1% / 0.227 and 82.2% / 0.590; restore sidecar + index patch 85.2% / 0.224 and 81.6% / 0.572;
-restore sidecar + full-brain post-training 85.8% / **0.203** and 82.2% / **0.550**. Against
-② + ③ the restore sidecar is ahead on code Same top and level on code KL; on general English it is 0.2 pp lower (1 of 512
-tokens).
+**Restoration progression ladder** ("Same top" means our model and the 510 GB original rank the exact same top-1 token; code is 15,360 held-out tokens across 30 languages; general English is WikiText-2, 512 tokens):
+
+| Stage | Added Size | Code (Same top / KL) | General English (Same top / KL) |
+|---|---:|---:|---:|
+| ① base | 113.6 GB | 78.4% / 0.446 | 76.8% / 0.803 |
+| ① + ② code sidecar | + 41 MB | 82.0% / 0.318 | 79.7% / 0.673 |
+| ① + ② + ③ post-training | + 101 MB | 84.8% / 0.230 | 82.4% / 0.574 |
+| ① + restore sidecar | + 145 MB | 85.1% / 0.227 | 82.2% / 0.590 |
+| ① + restore sidecar + index patch | + 13 MB | 85.2% / 0.224 | 81.6% / 0.572 |
+| **① + restore sidecar + full-brain post-training (Spark default)** | **+ 469.1 MB** | **85.8% / 0.203** | **82.2% / 0.550** |
+
+Against ② + ③ the restore sidecar is ahead on code Same top and level on code KL; on general English it is 0.2 pp lower (1 of 512 tokens).
 
 #### Task benchmarks (Unsloth's set)
 
-The chart at the top of the README puts this project next to Unsloth UD-IQ1_S / IQ1_M and ISTA-DASLab GSQ-RCO IQ1_M on
+The benchmark comparison chart in the README puts this project next to Unsloth UD-IQ1_S / IQ1_M and ISTA-DASLab GSQ-RCO IQ1_M on
 the benchmarks Unsloth publishes. **Our dataset there is small: read the magnitudes, not a ranking.** Each benchmark got
 90 minutes on one serial lane, so our rows are random subsets, mostly one sample per item: 296 answers in all (AIME25 32,
 HMMT Feb26 14, GPQA-Diamond 30, MMLU-Pro 117, IFEval 82, LiveCodeBench v6 21) plus 14 Aider Polyglot exercises. The 9
@@ -780,6 +786,13 @@ temperature 0, 512 tokens, best of two runs.
 | Prose and Chinese, speculative (default) | — | **35–36 t/s** |
 | Code, speculative (default) | — | **41–42 t/s** |
 
+Discrete GPUs via Strata dynamic expert-tiering (`--tier-mode auto`) and DSE4 v2 Engram (`io_uring`), running the full **224.16 GB** model (113.56 GB base + 110.60 GB DSE4 v2 Engram tables) at `temperature = 0` (reproducible via `scripts/colab_verify_tiered.sh` and `colab/ds4_tiered_colab_verify.ipynb`):
+
+| Device | Hardware Configuration | Execution Mode | Prefill Speed | Decode Speed | Notes |
+|---|---|---|---:|---:|---|
+| **NVIDIA A100-SXM4-40GB** (Colab) | 40 GB VRAM (`sm_80`) · 83.5 GiB RAM · 12 vCPU · 236 GiB disk | Strata exclusive L1 VRAM + L2 pinned RAM 100% preload (0 SSD reads), speculative decoding ON | **34.32 t/s**<br>(48-token prompt) | **22.60 t/s**<br>(128 tokens) | Warm `ds4-server --tier-mode auto` |
+| **NVIDIA Tesla T4** (Colab Standard) | 15 GB VRAM (15,360 MiB, `sm_75`) · 12.7 GiB RAM · 2 vCPU · 236 GiB disk | Strata 3-tier cache (L1 + L2 + L3 `O_DIRECT`), speculative decoding OFF | **0.5 t/s**<br>(54-token prompt) | **0.85 t/s**<br>(64 tokens) | Single-pass cold `./ds4 --tier-mode auto` |
+
 ---
 
 ## 6. What did not work
@@ -804,8 +817,7 @@ Negative results carry as much of the design as positive ones. Each row was meas
 
 ## 7. Running by hand
 
-The one-command installer and its options are in the [README](../README.md#how-to-use-it). This section is
-what the installer does, for doing it yourself, plus the details of the server and its pages.
+The one-command installer and its options are in the [README](../README.md#quick-start). This section documents the Hugging Face artifacts, manual assembly, API authentication, and CLI flags.
 
 **Files in the [Hugging Face repository](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017).**
 
@@ -820,8 +832,12 @@ what the installer does, for doing it yourself, plus the details of the server a
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-law_fit_n15360-engine/` | ② law sidecar: gains on 40 layers, router bias on 25 layers |
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-med_fit_n15360-engine/` | ② medicine sidecar: gains on 40 layers, router bias on 31 layers |
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-sci_fit_n15360-engine/` | ② science sidecar: gains on 40 layers, router bias on 30 layers |
+| `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine/` | Restore sidecar (145 MB): gains + router biases (40 MB) and rank-64 correction (105 MB) in one directory |
 | `posttrain-code-20261022/` | ③ post-training file, 101 MB: `amp_L00.bin` … `amp_L39.bin` (rank 64 per layer, f32) + `base.fnv` (the code sidecar's fingerprint); pairs with the code sidecar only |
-| `bin/ds4`, `bin/ds4-server` | engine binaries, built on the Spark with `make cuda-spark` from the source at [github.com/fodelf/YoungAi](https://github.com/fodelf/YoungAi) (engine, CUDA kernels, quantization and sidecar toolchain) |
+| `posttrain-restore-20261129/` | Full-brain post-training package (469.1 MB): pairs with the restore sidecar (layer 10–29 index patch + `head_fp4.bin` + 40-layer rank-64 `amp`) |
+| `posttrain-cal-20261202/` | Optional over-refusal calibration overlay (52.4 MB, `base.fnv = 15b450a63f12242c 65`); pairs with the restore sidecar via `--posttrain-cal` |
+| `bin/ds4`, `bin/ds4-server` | Prebuilt DGX Spark (`linux-aarch64`, CUDA 13) binaries with Strata v5, DSE4 v2 Engram, and `--posttrain-cal` enabled |
+| `bin/darwin-arm64/ds4`, `bin/darwin-arm64/ds4-server` | Prebuilt Apple Silicon (`darwin-arm64`, Metal) binaries with Strata v5, DSE4 v2 Engram, and `--posttrain-cal` enabled |
 | `LICENSE`, `LICENSE-DeepSeek` | MIT notices for the engine (incl. GGML) and for the model weights |
 
 **Step 1 — download and assemble.** By hand this needs 227 GB free during assembly (the installer needs one
@@ -863,8 +879,12 @@ SIDECAR=DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-vqfin41_vqhalf_a_n81
 ```
 
 Loading takes about two minutes. Endpoints: `/v1/chat/completions`, `/v1/completions`, `/v1/responses`
-(OpenAI style) and `/v1/messages` (Anthropic style). Sampling knobs a request leaves out follow the model
-card's evaluation recipe: `temperature` 1.0, `top_p` 0.95, no `min_p` — sampled on the GPU, speculative decoding kept on
+(OpenAI style) and `/v1/messages` (Anthropic style). When using Studio API keys, create a key on the *API* tab and pass
+`Authorization: Bearer <key>` (required even from localhost; missing keys return `401`). When local speech recognition
+is installed, `/v1/audio/transcriptions` is also enabled: the request body takes a raw 16 kHz mono WAV file directly
+(not OpenAI's multipart form) and returns `{"text":"…"}`; other sample rates or formats return `400` detailing what
+arrived. Sampling knobs a request leaves out follow the model card's evaluation recipe: `temperature` 1.0, `top_p` 0.95,
+no `min_p` — sampled on the GPU, speculative decoding kept on
 (34–37 tokens/s across runs on the 14k-token agent request vs 45.5 greedy, measured on the previous base).
 For byte-reproducible output send
 `"temperature": 0` explicitly.
@@ -902,11 +922,21 @@ Started from the source tree they are there; an install made by `install.sh` has
 # plus --no-dspark for plain greedy (speed baselines); drop --zchain to run the bare base
 ```
 
-**The post-training file.** The one published with the base (§4.3) pairs with the code sidecar:
+**The post-training & calibration overlays.** The code post-training file (§4.3) pairs with the code sidecar; the full-brain package and optional over-refusal calibration overlay pair with the restore sidecar:
 
 ```sh
+# Code sidecar + code post-training (101 MB)
 ./bin/ds4-server … --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-code_fit_n15360-engine \
     --posttrain posttrain-code-20261022
+
+# Restore sidecar + full-brain post-training (469.1 MB) + optional over-refusal calibration (52.4 MB)
+hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-20261202/*" --local-dir ~/youngai/model
+./bin/ds4-server --cuda -m DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf \
+    --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine \
+    --posttrain posttrain-restore-20261129 \
+    --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
+    --engram-dir /data/DeepSeek-V4.1-Flash-1017 --mem-budget-mb 110000 --port 8000
+# In Studio, copy or symlink posttrain-cal-20261202 into gguf/v41/posttrain_cal/posttrain-cal-20261202/ so matching loads enable it by default.
 ```
 
 For a ③ you train yourself (*Train* tab, or `./ds4 --ptrain`), use your directory and the sidecar it was trained on.
@@ -948,9 +978,10 @@ tokens), the Mac kernels agree with the original model's top-1 token as often as
 on the decode path, 98.05% on prefill, NLL ratio 1.058 / 1.059. Metal still has no stream capture, so each decode step is dispatched kernel by
 kernel instead of as one recorded graph.
 
-The commands are in the README's *Get started*. Start the server from the source directory (or pass
+The commands are in the README's [Quick Start](../README.md#quick-start). Start the server from the source directory (or pass
 `--chdir <source dir>`): the Metal shaders are compiled at startup from `metal/*.metal` by relative path, so a
-binary copied elsewhere cannot find them.
+binary copied elsewhere cannot find them. If the server reports a model range is *not covered by mapped model views*,
+the build predates Mac support: pull the latest source and run `make` again.
 
 ---
 
@@ -965,13 +996,25 @@ binary copied elsewhere cannot find them.
   training contain but do not cure. One real business file so far (§4.3); not yet scored on end-to-end
   business outcomes.
 - **The post-training file published with the base** has been judged on held-out text and two long reasoning runs
-  only. Two runs cannot show "matches the original", and the chance of closing jumps 2× between checkpoints (§4.3).
-  The Studio's *Post-train* switch only lists ③ files trained on this machine; the one from Hugging Face is loaded
-  with `--posttrain`.
+  only. Two runs cannot show "matches the original", and the chance of closing jumps 2× between checkpoints (§4.3):
+  on two real reasoning runs of 10–30k tokens, stop probability is 1.6–2× the original's, so hard problems may receive
+  slightly fewer thinking steps (omit `--posttrain` if unwanted).
+  The Studio's *Post-train* switch only lists ③ files trained on this machine; Hugging Face packages are loaded via
+  `install.sh --posttrain` or `ds4-server --posttrain`.
+- **Optional over-refusal calibration overlay (`--posttrain-cal` / `gguf/v41/posttrain_cal/`):** GitHub ships source
+  code only, while the verified 52.4 MB pack [`posttrain-cal-20261202`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/tree/main/posttrain-cal-20261202)
+  (passing benign over-refusal drop, zero red-line refusal regression, and WT2/code KL checks on DGX Spark; see
+  [`docs/OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)) is published on Hugging Face. Direct CLI runs load it only when
+  `--posttrain-cal` is passed explicitly; in the Studio, placing a `base.fnv`-matching pack under
+  `gguf/v41/posttrain_cal/` enables the switch **on by default** when loading that model and you can toggle it off anytime.
 - **Five domains.** Finance, code, law, medicine and science (§5.1), all five sidecars in the Hugging Face repository.
-  All are judged teacher-forced on held-out text; none has been evaluated on end-to-end tasks (agentic coding, legal or clinical question answering).
-- **We test end to end on one machine type.** Every number on this page is from a DGX Spark, except the Mac
-  speeds in §5.2 and the Mac numerics check in §7, which a contributor measured on a 128 GB M5 Max. Our own Mac has 16 GB and only runs the
-  kernel tests (see [Building and running on a Mac](#building-and-running-on-a-mac)).
+  All are judged teacher-forced on held-out text; the restore sidecar has additionally run the small-subset task
+  benchmarks in §5.1.
+- **Single-machine serial scheduling & web access limits.** One machine hosts one model instance: background tasks and
+  interactive chat queue sequentially rather than running in parallel. Websites behind a login wall or CAPTCHA stay
+  inaccessible to the assistant; it reports what could not be opened instead of guessing.
+- **We test end to end on one machine type.** Every number on this page is from a DGX Spark (plus Colab A100/T4 Strata
+  runs in §5.2), except the Mac speeds in §5.2 and the Mac numerics check in §7, which a contributor measured on a
+  128 GB M5 Max. Our own Mac has 16 GB and only runs the 133 GPU kernel tests (see [Building and running on a Mac](#building-and-running-on-a-mac)).
 - **Prefill on tensor cores is not bit-identical** to the fused scalar path (experts) or to the two-pass
   attention kernel (single-pass flash attention); both differences are at the rounding-noise level (§4.4).

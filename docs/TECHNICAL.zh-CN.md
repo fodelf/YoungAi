@@ -7,7 +7,7 @@ README 里没写的都在这里：系统为什么长成这样、三个文件背�
 
 ## 一、数字
 
-主要数字在 [README](../README.zh-CN.md#数字) 里。用到的每一把尺子的定义见第四章第 5 节。
+主要数字在 [README](../README.zh-CN.md#关键指标) 里。用到的每一把尺子的定义见第四章第 5 节。
 
 ---
 
@@ -570,14 +570,22 @@ KL 0.5149 → 0.5131、top-1 一致率 74.56% → 74.77%；除注意力核外其
 
 在未见图形、On-Policy 与真实 Agent 工具调用尺上全面同步领先：`graphics_judge` 升至 `89.56%`（KL `0.0897`）、`svgheld_003` KL 刷出历史最低 `0.0775`、`official_pel1` PPL 刷出历史最低 `1.792`（ratio `1.052`）、On-Policy `local_pel_v1` KL 降至 `0.0439`，真实 Assistant `think=true` 工具调用实测思考长度缩短 `72.5%`（`146s` 直接调出 `write_file`）。
 
-**README 表里那一串**，同样两把尺（top-1 一致率 / 平均 KL）：基座 编程 78.4% / 0.446、WikiText-2 76.8% / 0.803；
-+ 编程侧车 82.0% / 0.318 与 79.7% / 0.673；+ 后训练文件 84.8% / 0.230 与 82.4% / 0.574；还原侧车 85.1% / 0.227 与 82.2% / 0.590；
-还原侧车 + 索引补丁 85.2% / 0.224 与 81.6% / 0.572；还原侧车 + 全层大脑后训练包 85.8% / **0.203** 与 82.2% / **0.550**。还原侧车对 ② + ③：编程一致率领先、编程 KL 持平；通用英文低 0.2 个点
-（512 个 token 里差 1 个）。
+**完整还原阶梯表**（"Same top" 指同一段文字上，本模型与 510 GB 原件选出的最可能下一个 token 一致的比例；编程采用 30 种语言、15,360 个 token 的留出代码，通用英文采用 WikiText-2 的 512 个 token）：
+
+| 阶段 | 新增体积 | 编程（Same top / 平均 KL） | 通用英文（Same top / 平均 KL） |
+|---|---:|---:|---:|
+| ① 基座 | 113.6 GB | 78.4% / 0.446 | 76.8% / 0.803 |
+| ① + ② 编程侧车 | + 41 MB | 82.0% / 0.318 | 79.7% / 0.673 |
+| ① + ② + ③ 后训练 | + 101 MB | 84.8% / 0.230 | 82.4% / 0.574 |
+| ① + 还原侧车 | + 145 MB | 85.1% / 0.227 | 82.2% / 0.590 |
+| ① + 还原侧车 + 索引补丁 | + 13 MB | 85.2% / 0.224 | 81.6% / 0.572 |
+| **① + 还原侧车 + 全层大脑后训练包（Spark 默认）** | **+ 469.1 MB** | **85.8% / 0.203** | **82.2% / 0.550** |
+
+还原侧车对 ② + ③：编程一致率领先、编程 KL 持平；通用英文低 0.2 个点（512 个 token 里差 1 个）。
 
 #### 任务基准（Unsloth 那一套）
 
-README 顶部那张图把本项目和 Unsloth UD-IQ1_S / IQ1_M、ISTA-DASLab GSQ-RCO IQ1_M 放在 Unsloth 公布的几项基准上比。
+README 中的基准对比图把本项目和 Unsloth UD-IQ1_S / IQ1_M、ISTA-DASLab GSQ-RCO IQ1_M 放在 Unsloth 公布的几项基准上比。
 **我们这边的数据集很小，只看量级，别当排名。** 每项基准只给了 90 分钟、单路串行，跑到的是随机子集，基本每题 1 个样本，
 一共 296 个答案（AIME25 32、HMMT Feb26 14、GPQA-Diamond 30、MMLU-Pro 117、IFEval 82、LiveCodeBench v6 21），外加 Aider Polyglot 14 题。
 进过还原侧车训练料的 9 道题（每项 1~2 道）不参加跑分（`gguf-tools/bench/data/trained_exclude.jsonl`）。Unsloth 的数用的是
@@ -639,6 +647,13 @@ GPQA（80.0 ± 7.3，对方 85–88）和 HMMT（50.0 ± 13.4，对方 54–63�
 | 散文和中文，投机（默认） | — | **35–36 t/s** |
 | 代码，投机（默认） | — | **41–42 t/s** |
 
+独显设备通过 Strata 动态专家分层（`--tier-mode auto`）与 DSE4 v2 Engram（`io_uring`）完整挂载 **224.16 GB**（113.56 GB 基座 + 110.60 GB DSE4 v2 Engram 字典表），`temperature = 0`（可通过 `scripts/colab_verify_tiered.sh` 与 `colab/ds4_tiered_colab_verify.ipynb` 复现）：
+
+| 设备型号 | 硬件配置 | 运行模式 | 预填速度 | 解码速度 | 备注 |
+|---|---|---|---:|---:|---|
+| **NVIDIA A100-SXM4-40GB**（Colab） | 40 GB 显存（`sm_80`）· 83.5 GiB 内存 · 12 vCPU · 236 GiB 盘 | Strata 显存 L1 + 锁页内存 L2 排他 100% 预装（0 盘读），投机解码 ON | **34.32 t/s**<br>（48 token 提示） | **22.60 t/s**<br>（128 token） | 预热后 `ds4-server --tier-mode auto` |
+| **NVIDIA Tesla T4**（Colab Standard） | 15 GB 显存（15,360 MiB，`sm_75`）· 12.7 GiB 内存 · 2 vCPU · 236 GiB 盘 | Strata 三级缓存（L1 + L2 + `O_DIRECT` L3），投机解码 OFF | **0.5 t/s**<br>（54 token 提示） | **0.85 t/s**<br>（64 token） | 单趟冷跑 `./ds4 --tier-mode auto` |
+
 ---
 
 ## 六、没走通的路
@@ -680,8 +695,12 @@ GPQA（80.0 ± 7.3，对方 85–88）和 HMMT（50.0 ± 13.4，对方 54–63�
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-law_fit_n15360-engine/` | ② 法律侧车：增益 40 层，路由偏置 25 层 |
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-med_fit_n15360-engine/` | ② 医疗侧车：增益 40 层，路由偏置 31 层 |
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-sci_fit_n15360-engine/` | ② 科研侧车：增益 40 层，路由偏置 30 层 |
+| `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine/` | 还原侧车（145 MB）：同一目录整合增益 + 路由偏置（40 MB）与秩 64 修正（105 MB） |
 | `posttrain-code-20261022/` | ③ 后训练文件，101 MB：`amp_L00.bin` … `amp_L39.bin`（每层秩 64，f32）+ `base.fnv`（编程侧车的指纹）；只配编程侧车 |
-| `bin/ds4`、`bin/ds4-server` | 引擎二进制，在 Spark 上用 `make cuda-spark` 从源码编出来的；源码在 [github.com/fodelf/YoungAi](https://github.com/fodelf/YoungAi)（引擎、CUDA 核、量化与侧车工具链） |
+| `posttrain-restore-20261129/` | 全层大脑后训练包（469.1 MB）：配对还原侧车（第 10–29 层索引补丁 + `head_fp4.bin` + 40 层秩 64 `amp`） |
+| `posttrain-cal-20261202/` | 可选过度拒答校准包（52.4 MB，`base.fnv = 15b450a63f12242c 65`），配对还原侧车，通过 `--posttrain-cal` 挂载 |
+| `bin/ds4`、`bin/ds4-server` | DGX Spark（`linux-aarch64` CUDA 13）预编译二进制，内置 Strata v5、DSE4 v2 Engram 与 `--posttrain-cal` 支持 |
+| `bin/darwin-arm64/ds4`、`bin/darwin-arm64/ds4-server` | Apple Silicon（`darwin-arm64` Metal）预编译二进制，内置 Strata v5、DSE4 v2 Engram 与 `--posttrain-cal` 支持 |
 | `LICENSE`、`LICENSE-DeepSeek` | 引擎（含 GGML）与模型权重各自的 MIT 声明 |
 
 **第一步：下载并拼回基座。** 手动拼接时需要 227 GB 空闲空间（一键脚本只多占一份的空间，因为它每追加一份就删一份）。
@@ -720,7 +739,10 @@ SIDECAR=DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-vqfin41_vqhalf_a_n81
 ```
 
 加载大约两分钟。接口：`/v1/chat/completions`、`/v1/completions`、`/v1/responses`（OpenAI 风格）和
-`/v1/messages`（Anthropic 风格）。请求里没带的采样参数按模型卡的评测配方：`temperature` 1.0、`top_p` 0.95、
+`/v1/messages`（Anthropic 风格）。使用工作台生成的 API 密钥时，需在 **API** 页签创建并在请求头携带
+`Authorization: Bearer <密钥>`（本机调用同样需要，缺失则返回 `401`）。安装本地语音识别模型后还将开放
+`/v1/audio/transcriptions`：请求体直接传入 16 kHz 单声道 WAV 原始字节（非 OpenAI multipart 表单），返回 `{"text":"…"}`；
+传入其他采样率或格式将返回 `400` 并说明实测参数。请求里没带的采样参数按模型卡的评测配方：`temperature` 1.0、`top_p` 0.95、
 不设 `min_p`，在 GPU 上采样，投机解码照开（真实 14k token Agent 请求几趟 34–37 token/s，贪心 45.5，上一版底座上量的）。要输出逐字节
 可复现就显式传 `"temperature": 0`。
 请求默认**不思考**。要思考按请求显式打开：`"reasoning_effort": "high"`（或 `"max"`）、`"thinking": {"type": "enabled"}`、
@@ -749,11 +771,21 @@ SIDECAR=DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-vqfin41_vqhalf_a_n81
 # 去掉 --zchain 就是裸基座
 ```
 
-**后训练文件。** 随基座发布的那一份（见 4.3）配编程侧车：
+**后训练与校准叠加包。** 随基座发布的编程后训练文件（见 4.3）配编程侧车；全层大脑后训练包与可选过度拒答校准包配还原侧车：
 
 ```sh
+# 编程侧车 + 编程后训练文件（101 MB）
 ./bin/ds4-server … --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-code_fit_n15360-engine \
     --posttrain posttrain-code-20261022
+
+# 还原侧车 + 全层大脑后训练包（469.1 MB）+ 可选过度拒答校准包（52.4 MB）
+hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-20261202/*" --local-dir ~/youngai/model
+./bin/ds4-server --cuda -m DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf \
+    --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine \
+    --posttrain posttrain-restore-20261129 \
+    --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
+    --engram-dir /data/DeepSeek-V4.1-Flash-1017 --mem-budget-mb 110000 --port 8000
+# 在工作台使用：将 posttrain-cal-20261202 拷贝或软链至 gguf/v41/posttrain_cal/posttrain-cal-20261202/，加载匹配模型时默认开启。
 ```
 
 你自己训出来的 ③（"训练"页，或 `./ds4 --ptrain`）换成你的目录，`--zchain` 换成训它时挂的那份侧车。③ 里的 `base.fnv`
@@ -784,8 +816,8 @@ bf16 的地方逐元素相同；注意力差在一个 bf16 舍入格以内；每
 与老的标量核一样：解码路 97.98%、预填路 98.05%，NLL 比 1.058 / 1.059。Metal 仍然没有流捕获，每个解码步只能一个核一个核地发，
 不能像 CUDA 那样整步录成一张图重放。
 
-命令见 README 的"上手"一节。必须在源码目录里启动服务（或传 `--chdir <源码目录>`）：Metal shader 是启动时按相对路径从
-`metal/*.metal` 现编的，把二进制拷到别处就找不到它们。
+命令见 README 的[使用方式](../README.zh-CN.md#使用方式)一节。必须在源码目录里启动服务（或传 `--chdir <源码目录>`）：Metal shader 是启动时按相对路径从
+`metal/*.metal` 现编的，把二进制拷到别处就找不到它们。若服务端报某段模型区间 *not covered by mapped model views*，说明当前构建早于 Mac 整模型支持，请拉取最新源码并重新 `make`。
 
 ---
 
@@ -796,9 +828,10 @@ bf16 的地方逐元素相同；注意力差在一个 bf16 舍入格以内；每
   文献和我们的实测都说这要料的量级再上去（改写扩展就是在付这个代价）；近义事实多了会互相串，目前靠扩展料和不留出
   关键行压住，没有根治。真实业务数据只跑过一份（见 4.3），还没按端到端的业务结果评过。
 - **随基座发布的后训练文件**只在留出文本和两条长思考轨迹上判过。两条轨迹判不了"修到了原件"，四个检查点之间收口概率跳 2 倍
-  （见 4.3）。工作台的"后训练"开关只列本机训出来的 ③，从 Hugging Face 下的那一份要用 `--posttrain` 挂。
-- **五个领域。** 金融、编程、法律、医疗、科研（指标见 5.1），五个侧车都在 Hugging Face 仓库里。所有侧车都只在留出文本上做过 teacher-forced 判决，还没在端到端任务上评过（Agent 式编程、
-  法律或临床问答）。
-- **我们只在一种机器上做端到端验证。** 本页数字都来自 DGX Spark，只有 5.2 的 Mac 速度和第七节的 Mac 数值检查是贡献者
-  在 128 GB 的 M5 Max 上量的。我们手上的 Mac 只有 16 GB，只跑逐核测试（见第七节"在 Mac 上编译和运行"）。
+  （见 4.3）：在两条 1 万–3 万 token 的真实长思考上，收口概率是原件的 1.6–2 倍，难题可能少想几步（不需要时可去掉 `--posttrain`）。
+  工作台的"后训练"开关只列本机训出来的 ③，从 Hugging Face 下载的包需通过 `install.sh --posttrain` 或 `ds4-server --posttrain` 挂载。
+- **可选过度拒答校准包（`--posttrain-cal` / `gguf/v41/posttrain_cal/`）**：GitHub 仓库仅存放源码，通过三道门槛验收的 52.4 MB 成品包 [`posttrain-cal-20261202`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/tree/main/posttrain-cal-20261202) 发布在 Hugging Face（详见 [`docs/OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)）。命令行需显式传入 `--posttrain-cal`；在工作台中，当本机 `gguf/v41/posttrain_cal/` 下放有 `base.fnv` 匹配的校准包时，加载该模型会**默认开启**对应开关，也可随时在聊天栏关闭。
+- **五个领域。** 金融、编程、法律、医疗、科研（指标见 5.1），五个侧车都在 Hugging Face 仓库里。所有侧车都只在留出文本上做过 teacher-forced 判决；还原侧车另外跑过 5.1 中的小子集任务基准。
+- **单机串行调度与网页访问边界**：单机单模型实例下，后台定时任务与交互式对话按队列顺序执行，而非并发运行；需要登录鉴权或包含验证码的网站无法由助理直接打开，助理解释未打开的原因而不会虚构内容。
+- **我们只在一种机器上做端到端验证。** 本页数字主要来自 DGX Spark（外加 5.2 中的 Colab A100/T4 Strata 实测）；只有 5.2 的 Mac 速度和第七节的 Mac 数值检查是贡献者在 128 GB 的 M5 Max 上量的。我们手上的 Mac 只有 16 GB，只跑 133 项 GPU 核测试（见第七节"在 Mac 上编译和运行"）。
 - **张量核预填不是逐位相同**：专家核对老的融合路径、单遍 flash 注意力对两遍扫键的旧核，差距都在舍入噪声量级（见 4.4）。
