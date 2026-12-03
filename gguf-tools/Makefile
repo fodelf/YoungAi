@@ -137,7 +137,11 @@ endif
         go2b_parity vq2q2k_probe vq_em deepseek4-quantize-cpu gemm_fp4_ceiling
 
 all: deepseek4-quantize anchor_metrics compare_scores rplan_solve route_alpha_set
-amp: ds4quant_run zlayer dql_to_zchain teacher_routed zloss_solve finetune_solve
+amp: ds4quant_run zlayer dql_to_zchain teacher_routed zloss_solve finetune_solve amp_avg
+# amp_avg: 几份同起点 ③ 逐坐标平均(2026-11-05, 同起点续训轮互为随机游走时取中心); 纯 C 无依赖
+amp_avg: $(AMP)/amp_avg
+$(AMP)/amp_avg: $(AMP)/amp_avg.c
+	$(CC) $(BARE) $(NATIVE) -o $@ $< -lm
 # legacy 二进制已随 2026-08-26 清仓删除(用户令); solvers 源仅作 calib_run 链接件存续。
 legacy:
 	@echo "legacy 目标已清空(2026-08-26 清仓)"

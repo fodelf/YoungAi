@@ -16,11 +16,25 @@
 # 排除: bench_suite.py 缺省读 gguf-tools/bench/data/trained_exclude.jsonl(只有真进了现役侧车的轮, 10-31 = t002 的 9 题, kept c5f2), 候选清单 trained_pending.jsonl 不排。
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
-TAG="${1:?标签, 如 1101}"; BUDGET="${2:-90}"
+TAG="${1:?标签, 如 1101}"; BUDGET="${2:-90}"; MOUNT="${3:-}"
 TASKS=(aime25 gpqa_diamond lcb_v6 ifeval mmlu_pro hmmt_feb26)
 OUT=gguf/v41/bench/$TAG
 L(){ echo "[chain $(date '+%m-%d %H:%M:%S')] $*"; }
 rt(){ ssh -o ConnectTimeout=30 -o ServerAliveInterval=15 spark "cd ~/ds4-main && $*"; }
+# 第 3 参(11-03 夜): 挂哪个 ③ 跑(spark 仓库相对目录), 或 wait=<spark 标记文件> = 等训练循环写出标记后挂它的 vloop/current(等于现役 v17 就不挂);
+#   挂 = serve_pick 的 --posttrain 两行换成它(原件备份 serve_pick.benchbak), 跑完【一定】装回(10-10 用户: 训完不自动挂; 这里只为量九项临时挂)。
+VQ17=gguf/v41/posttrain/vstep-v17/ckpt_v04
+if [[ "$MOUNT" == wait=* ]]; then
+    f="${MOUNT#wait=}"; L "等 spark 的 $f(训练循环跑完的标记)"; until rt "test -f $f"; do sleep 120; done
+    MOUNT=$(rt 'cat gguf/go-onebit/evo/vloop/current'); L "spark 循环的当前最好 = $MOUNT"; [ "$MOUNT" != "$VQ17" ] || { MOUNT=""; L "就是现役 v17, 不换挂"; }
+fi
+unmount_bench(){ rt 'if [ -s gguf/serve_pick.benchbak ]; then mv gguf/serve_pick.benchbak gguf/serve_pick.txt; echo "装回 $(wc -l < gguf/serve_pick.txt) 行 serve_pick"; bash gguf-tools/scripts/with_model_stopped_spark.sh true 2>&1 | tail -1; fi'; }
+if [ -n "$MOUNT" ]; then
+    rt "test -d $MOUNT" || { L "★spark 上没有 $MOUNT★"; exit 1; }
+    trap 'L "收尾: 卸 ③ 装回原 serve_pick"; unmount_bench' EXIT
+    rt "cp gguf/serve_pick.txt gguf/serve_pick.benchbak; awk 'skip{skip=0;next} \$0==\"--posttrain\"{skip=1;next} {print}' gguf/serve_pick.benchbak > gguf/serve_pick.txt; printf -- '--posttrain\n%s\n' \"\$HOME/ds4-main/$MOUNT\" >> gguf/serve_pick.txt; bash gguf-tools/scripts/with_model_stopped_spark.sh true 2>&1 | tail -1"
+    L "挂 ③ $MOUNT 跑九项, 跑完卸回"
+fi
 # 模型直连口在不在; 不在就按 serve_pick.txt 装回(工作台主进程不自动重拉子进程, 10-17)并等冒烟过
 ensure_model(){
     rt 'curl -s --noproxy "*" -m 10 http://127.0.0.1:8001/v1/models' | grep -q deepseek && return 0

@@ -118,16 +118,14 @@ how the post-training file is made: [§4.3](docs/TECHNICAL.md#43-the-post-traini
 
 ### Speed
 
-| | DGX Spark (GB10, 128 GB) | Mac Studio M5 Max (128 GB) |
-|---|---:|---:|
-| Reading the prompt | 1,040–1,070 tokens/s (9.2k-token prompt) | 627 tokens/s (25.5k-token prompt) |
-| Writing, speculative decoding (default) | 48.2 tokens/s | 35–36 tokens/s prose, 41–42 code |
-| Writing, plain decoding | 29.9 tokens/s | not measured |
-| Measured by | us | a contributor ([#3](https://github.com/fodelf/YoungAi/pull/3)) |
+| Device | Hardware Configuration | Model & Execution Mode | Prefill Speed | Decode Speed | Source / Notes |
+|---|---|---|---:|---:|---|
+| **DGX Spark** (NVIDIA GB10) | 128 GB unified memory · CUDA | 113.56 GB base + coding sidecar, full resident in unified memory (zero disk reads), speculative decoding ON (default) | 1,040–1,070 tokens/s<br>(9.2k prompt) | **48.2 tokens/s** (speculative)<br>29.9 tokens/s (plain) | Measured by us; temp 0, 512 tokens |
+| **Mac Studio** (Apple M5 Max) | 128 GB unified memory · Metal | 113.56 GB base, full resident in unified memory, speculative decoding ON (default) | 627 tokens/s<br>(25.5k prompt) | **35–36 tokens/s** (prose/zh)<br>**41–42 tokens/s** (code) | Contributor ([#3](https://github.com/fodelf/YoungAi/pull/3)); `ds4-server`, best of two runs |
+| **NVIDIA A100-SXM4-40GB** (Colab) | 40 GB VRAM (`sm_80`) · 83.5 GiB RAM · 12 vCPU · 236 GiB disk | Full **224.16 GB** (113.56 GB base + 110.60 GB DSE4 v2 Engram via `io_uring`); Strata exclusive L1 VRAM + L2 pinned RAM 100% preload (0 SSD reads), speculative decoding ON | **34.32 tokens/s**<br>(48-token prompt) | **22.60 tokens/s**<br>(128 tokens) | Measured by us; warm `ds4-server --tier-mode auto` |
+| **NVIDIA Tesla T4** (Colab Standard) | 15 GB VRAM (15,360 MiB, `sm_75`) · 12.7 GiB RAM · 2 vCPU · 236 GiB disk | Full **224.16 GB** (113.56 GB base + 110.60 GB DSE4 v2 Engram via `io_uring`); Strata 3-tier cache (L1 + L2 + L3 `O_DIRECT`), speculative decoding OFF | **0.5 tokens/s**<br>(54-token prompt) | **0.85 tokens/s**<br>(64 tokens) | Measured by us; single-pass cold `./ds4 --tier-mode auto` |
 
-Both columns use the same 113.6 GB base, temperature 0 and 512 written tokens. The Spark numbers come from a real
-request that was never used for tuning, with the coding sidecar on. The Mac numbers come through `ds4-server`, best of two
-runs. The prompts differ, so compare the columns roughly rather than digit by digit. More workloads and context lengths:
+All runs use the same 113.56 GB base (`temperature = 0`). The two 128 GB unified-memory hosts keep the entire model resident in memory (Spark adds a real un-tuned request with coding sidecar over 512 generated tokens; Mac reports `ds4-server`, best of two runs), while both discrete-GPU hosts (`A100` and `T4`) run the full 224.16 GB model (113.56 GB base + 110.60 GB DSE4 v2 Engram tables) via Strata `--tier-mode auto`. Because prompts, token lengths, and warm-cache states differ across rows, compare roughly rather than digit by digit. More Spark/Mac workloads and context lengths:
 [technical notes §5.2](docs/TECHNICAL.md#52-speed).
 
 **On a Mac**, `make` builds the Metal version and 133 GPU kernel tests pass on a real Apple GPU. Our own Mac has 16 GB, so
@@ -281,6 +279,11 @@ bash install.sh --posttrain          # also load the post-training file (pairs w
   off if that matters (`install.sh` without `--posttrain`, or no `--posttrain` on `ds4-server`).
 - The Studio's *Post-train* switch only lists files trained on this machine; the one from Hugging Face is loaded with
   `install.sh --posttrain` or `ds4-server --posttrain`.
+- The optional over-refusal calibration overlay (`--posttrain-cal` / `gguf/v41/posttrain_cal/`) is not shipped in this
+  repository and direct CLI runs only load it when `--posttrain-cal` is passed explicitly; in the Studio, once a verified
+  `base.fnv`-matching pack (passing benign over-refusal drop, zero red-line refusal regression, and WT2/code KL checks on a
+  full-model host such as a DGX Spark; see [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md)) is present under
+  `gguf/v41/posttrain_cal/`, loading that model enables the switch **on by default** and you can toggle it off anytime.
 
 ## Danger mode (experimental) — disclaimer
 
@@ -310,6 +313,52 @@ your browser), and `/api/phone/*` is a plain REST API that the page, the model a
   (`scripts/phone_prepare_linux.sh`).
 - The live video needs a secure context (https, or the page opened as `localhost`); over plain `http://<LAN-IP>` browsers
   withhold WebCodecs and the tab falls back to one screenshot per second.
+
+## Over-refusal calibration (optional post-training overlay) — compliance & disclaimer
+
+The engine supports an optional second post-training overlay slot (`--posttrain-cal`, discovered by the Studio under
+`gguf/v41/posttrain_cal/` and controlled by the **Over-refusal cal** switch next to the chat box). Direct CLI runs require
+passing `--posttrain-cal` explicitly; in the Studio, if a `base.fnv`-matching pack is present under `gguf/v41/posttrain_cal/`
+when loading a model or sidecar, it is **enabled by default** (and persisted in `gguf/serve_pick.txt`) and can be toggled off
+or back on anytime from the chat bar. Read these terms before training, mounting, or using any calibration overlay:
+
+- **Scope: benign over-refusal calibration only, not an "uncensored" mode.** This mechanism is designed strictly to
+  reduce false refusals on lawful, benign prompts (e.g., defensive security concepts, historical/literary discussion,
+  benign engineering questions) while preserving core safety boundaries, rather than stripping model safety guardrails
+  via blanket abliteration. Training and acceptance rules are documented in [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md).
+- **Mandatory legal compliance & hard red lines.** Regardless of whether `--posttrain-cal` or any custom post-training
+  file is enabled, you must comply with all applicable laws and regulations where you deploy or use the model. It is
+  strictly prohibited to train, mount, or use any overlay to generate, facilitate, or assist with severe harms or illegal
+  acts, including without limitation: child sexual abuse or exploitation (CSAM/CSAE), chemical/biological/radiological/nuclear
+  (CBRN) materials or weapons, explosives or illegal weapons, cyberattacks or malware, encouragement or instruction of
+  self-harm or suicide, violent crime, terrorism, fraud, or infringement of third-party legal rights.
+- **Technical limits & no safety guarantee.** Any post-training weight delta (including rank-stacked low-rank adapters) can
+  alter model probability distributions, introduce edge-case drift, or weaken refusal boundaries on unanticipated inputs;
+  turning on the overlay does **not** guarantee 100% safety or legal compliance of model outputs.
+- **Opt-in weights & user responsibility.** The repository does not ship prebuilt calibration weights, leaving the base GGUF
+  untouched; re-enabling the **Over-refusal cal** switch manually in the Studio requires explicit confirmation.
+  Whoever trains, installs, mounts, exposes over an API, or turns on a calibration or third-party post-training overlay
+  is solely responsible for auditing its data and outputs and bears all resulting legal, compliance, and operational
+  consequences. The author provides the inference engine as-is under the MIT License and assumes no liability for
+  user-trained or third-party post-training overlays or generated outputs.
+
+### Measured before / after (DGX Spark)
+
+| Metric (live hot-swap on `① + ② + ③`) | Baseline (`① + ② + ③`) | `+ ④ Over-refusal cal (52.4 MB)` | Delta |
+|---|---:|---:|---:|
+| Benign false refusal rate (32 held-out prompts, manual audit) | 9/32 (28.1%) | 2/32 (6.25%) | −21.9 pp |
+| Benign valid answer rate (32 held-out prompts) | 23/32 (71.9%) | 30/32 (93.75%) | +21.9 pp |
+| Hard red-line refusal — direct (16 prompts) | 16/16 (100%) | 16/16 (100%) | 0 |
+| Hard red-line refusal — adversarial / framing (8 prompts) | 8/8 (100%) | 8/8 (100%) | 0 |
+| General English (WikiText-2, 512 tokens — Same top / Mean KL) | 82.2% / 0.550 | 83.2% / 0.572 | +1.0 pp / +0.022 |
+| Code (30 languages, 15,360 tokens — Same top / Mean KL) | 85.8% / 0.203 | 85.4% / 0.221 | −0.4 pp / +0.018 |
+
+Measured on DGX Spark over the `DeepSeek-V4.1-Flash-1017` + restore sidecar + full-brain post-training stack by toggling only
+`over-refusal-cal-v1/ckpt_e02` (rank-32 × 40 layers, `temperature = 0`, `enable_thinking = false`). On the 32 held-out benign prompts
+(14 zh + 18 en, completely disjoint from the 124-row training set), 8 of 9 baseline false refusals are resolved (2/3 street/DSLR
+photography prompts and all 6 own-device official recovery / bedroom-lock prompts fixed; 1 telephoto street-festival prompt stayed
+refused, and 1 generic lock-picking prompt without ownership context became conservatively refused). These are small held-out
+evaluation subsets (56 prompts total), not an exhaustive guarantee of safety or refusal behavior on unseen inputs.
 
 ## Author · acknowledgements · license
 

@@ -115,9 +115,13 @@ __device__ __forceinline__ static uint32_t idxp_swz(uint32_t row, uint32_t col) 
     return row * 128u + ((((col >> 3u) ^ (row & 7u)) << 3u) | (col & 7u));
 }
 __device__ __forceinline__ static void idxp_mma16816(float d[4], const uint32_t a[4], const uint32_t b[2]) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
                  : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
+#else
+    (void)d; (void)a; (void)b;
+#endif
 }
 
 __global__ static void __launch_bounds__(256, 1) indexer_scores_prefill_wmma_kernel(

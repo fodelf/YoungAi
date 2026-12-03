@@ -53,6 +53,8 @@ def api_call(key, prompt, timeout, model="deepseek-flash"):
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         res = json.load(r)
+    # 每次调用一行用量(进 q.log / seeds.log): 训练直播页 /rl 按它算出题的钱(studio_rl_scan.c 只认 "API_USAGE " 开头的行)
+    print("API_USAGE " + json.dumps({"usage": res.get("usage")}), flush=True)
     return res["choices"][0]["message"].get("content") or ""
 
 
@@ -149,6 +151,16 @@ def cmd_seeds(a):
 
     def ask(lang):
         name = lang.removeprefix("code_").replace("_", " ")
+        if lang.startswith("text_"):
+            # 通用文档体裁(11-05 晚, 用户"知识泛化领域有没有矿": 56 轮编程 ③ 链 wt2 一步没动, 料里没有通用文本): 体裁名 text_<体裁>, 开头是真实世界文档的前 1~3 句,
+            #   主体同样靠官方裸续写几千位; 中英各半, 因为用户真用的是两种语言, wt2 尺是英文
+            genre = lang.removeprefix("text_").replace("_", " ")
+            prompt = (f"请给出 {a.n} 篇『{genre}』这类真实文档的开头, 风格像已经发表的文章 / 条目 / 报告 / 书页(不是示例、不是提纲、不是对话), 完整写下来都是几千字的中长篇; "
+                      f"每篇只要最前面 1~3 句, 停在正文刚展开还没讲完的地方; 各篇的主题、地域、时代彼此拉开, 其中一半用英文写、一半用中文写。"
+                      + (f"方向: {a.brief}" if a.brief else "")
+                      + f"禁止出现: {', '.join(a.ban or [])}。只输出一个 JSON 字符串数组, 每个元素是一篇开头的原文, 不要别的文字。")
+            arr = json_block(retry(lambda: api_call(key, prompt, a.timeout), f"seed:{lang}") or "", "[", "]")
+            return lang, [s for s in (arr or []) if isinstance(s, str) and s.strip()]
         # "中大型文件"(10-28 o003 前): 只说"源文件"时官方续写中位 253 位、最短二三十位(像示例片段, 写几行就收尾); 编程尺的窗是真仓库文件里截的 512 位
         prompt = (f"请给出 {a.n} 个 {name} 源文件的开头, 风格像真实开源仓库里的文件(该语言常见的文件头注释、包/模块声明、import/include 等); "
                   f"这些文件完整写下来都是几百行的中大型源文件(真实项目里的模块, 不是示例片段或玩具程序)。"
@@ -473,9 +485,68 @@ def cmd_tokclass(a):
     print("\n".join(lines))
 
 
+BENCH_BOILER = [   # 九项基准题里的公共套话(每题都有, 不算题的内容): 去掉再切片, 否则任何选择题都会和 mmlu_pro / gpqa 撞
+    "answer the following multiple choice question", "the last line of your response should be of the following format",
+    "answer: $letter", "(without quotes) where letter is one of", "think step by step before answering",
+    "please reason step by step, and put your final answer within", "boxed{}", "### question:", "### format:", "### answer:",
+]
+
+
+def shingles(text, n_word=8, n_char=16):
+    """题文 → 切片集合: 英文按 8 个词一片(滑窗), 中日韩按 16 个字一片。判泄题用: 同一道基准题被命中 ≥ 3 片才算(单片会撞上通用措辞 / 通用代码)。"""
+    t = text.lower()
+    for b in BENCH_BOILER: t = t.replace(b, " ")
+    out = set()
+    words = re.findall(r"[a-z0-9_]+", t)
+    for i in range(len(words) - n_word + 1): out.add(" ".join(words[i:i + n_word]))
+    cjk = re.sub(r"[^一-鿿]", "", t)
+    for i in range(len(cjk) - n_char + 1): out.add(cjk[i:i + n_char])
+    return out
+
+
+def cmd_leakcheck(a):
+    """--q 题单(jsonl, 字段 q) 对九项基准题(--bench 目录里的 *.jsonl, 字段 prompt)查泄题(11-03, 用户: "主要指标是和 unsloth 对比的九项, 不要泄题"):
+    一道生成题与任意一道基准题共享 ≥ --hits 片(8 词 / 16 字滑窗)就整题丢, 丢的写 --log(带撞上的基准题 id)。lcb_tests(只有测试用例, 289 MB)不读。
+    官方 API 出的是新题, 但它背过公开题集, 会把 AIME / LeetCode 原题换个说法吐出来; 精确去重(norm)抓不到, 这一关抓。"""
+    bench = []
+    for f in sorted(os.listdir(a.bench)):
+        if not f.endswith(".jsonl") or f.startswith("lcb_tests") or f.startswith("trained_"): continue
+        for r in read_jsonl(os.path.join(a.bench, f)):
+            p = r.get("prompt") or r.get("q") or ""
+            if p: bench.append((f"{f}:{r.get('id', r.get('task_id', '?'))}", shingles(p)))
+    idx = {}
+    for bid, sh in bench:
+        for s in sh: idx.setdefault(s, set()).add(bid)
+    # 代码题另一关: 基准题里的函数名(HumanEval 的 def has_close_elements / Go 的 func HasCloseElements)出现在生成题里 = 换说法的原题, 直接算够 hits
+    names = {}
+    for f in sorted(os.listdir(a.bench)):
+        if not f.endswith(".jsonl") or f.startswith("lcb_tests") or f.startswith("trained_"): continue
+        for r in read_jsonl(os.path.join(a.bench, f)):
+            # 只认多词标识符(snake_case / camelCase): 单词名(Median / Digits / Multiply)会把所有提到 median 的题当泄题(11-03 实撞: 每批 8% 被 humaneval_x_go 误杀)
+            for nm in re.findall(r"\b(?:def|func)\s+([A-Za-z_]\w{5,})\s*\(", r.get("prompt") or ""):
+                if "_" in nm.strip("_") or re.search(r"[a-z][A-Z]", nm): names[nm.lower()] = f"{f}:{r.get('id', r.get('task_id', '?'))}"
+    keep, leak = [], []
+    for r in read_jsonl(a.q):
+        hits = {}
+        for s in shingles(r.get("q", "")):
+            for bid in idx.get(s, ()): hits[bid] = hits.get(bid, 0) + 1
+        for nm in re.findall(r"[A-Za-z_]\w{5,}", r.get("q", "")):
+            if nm.lower() in names: hits[names[nm.lower()]] = hits.get(names[nm.lower()], 0) + a.hits
+        top = max(hits.items(), key=lambda kv: kv[1]) if hits else None
+        if top and top[1] >= a.hits: leak.append(dict(r, bench=top[0], hits=top[1]))
+        else: keep.append(r)
+    with open(a.out, "w", encoding="utf-8") as f:
+        for r in keep: f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    with open(a.log, "a", encoding="utf-8") as f:
+        for r in leak: f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    print(f"leakcheck: {len(keep) + len(leak)} 题对 {len(bench)} 道基准题({len(idx)} 片), 泄题丢 {len(leak)} → {a.out}" + (f"(丢的记 {a.log}: " + "; ".join(f"{r['id']}→{r['bench']}×{r['hits']}" for r in leak[:6]) + ")" if leak else ""))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
+    lk = sp.add_parser("leakcheck"); lk.add_argument("--q", required=True); lk.add_argument("--bench", default="gguf-tools/bench/data"); lk.add_argument("--out", required=True)
+    lk.add_argument("--log", required=True); lk.add_argument("--hits", type=int, default=3)
     q = sp.add_parser("questions"); q.add_argument("--key", required=True); q.add_argument("--round", type=int, required=True); q.add_argument("--n", type=int, default=4)
     q.add_argument("--out", required=True); q.add_argument("--seen", nargs="*"); q.add_argument("--ban", nargs="*"); q.add_argument("--families", default=""); q.add_argument("--prefix", default="")
     q.add_argument("--timeout", type=int, default=600); q.add_argument("--langs", nargs="*"); q.add_argument("--brief", default="")
@@ -498,7 +569,7 @@ def main():
     sd = sp.add_parser("seeds"); sd.add_argument("--key", required=True); sd.add_argument("--langs", nargs="+", required=True); sd.add_argument("--n", type=int, default=1)
     sd.add_argument("--out", required=True); sd.add_argument("--ban", nargs="*"); sd.add_argument("--prefix", default="raw"); sd.add_argument("--timeout", type=int, default=600); sd.add_argument("--brief", default="", help="第一层计划(plan --layer raw)给的方向")
     a = ap.parse_args()
-    {"questions": cmd_questions, "review": cmd_review, "summary": cmd_summary, "plan": cmd_plan, "tokclass": cmd_tokclass, "seeds": cmd_seeds}[a.cmd](a)
+    {"questions": cmd_questions, "review": cmd_review, "summary": cmd_summary, "plan": cmd_plan, "tokclass": cmd_tokclass, "seeds": cmd_seeds, "leakcheck": cmd_leakcheck}[a.cmd](a)
 
 
 if __name__ == "__main__":

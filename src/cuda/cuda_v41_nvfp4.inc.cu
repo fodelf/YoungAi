@@ -101,6 +101,7 @@ static const size_t V41_LT_WS = 64u << 20;
 
 static int v41_gemm_nvfp4(const uint8_t *Anib, const uint8_t *Asc, const uint8_t *Bnib, const uint8_t *Bsc,
                           float *D, int m, int n, int k, int ldd, const char *what) {
+#if defined(CUBLAS_VER_MAJOR) && (CUBLAS_VER_MAJOR > 12 || (CUBLAS_VER_MAJOR == 12 && CUBLAS_VER_MINOR >= 8))
     if (!g_v41_lt_ws && cudaMalloc(&g_v41_lt_ws, V41_LT_WS) != cudaSuccess) {
         (void)cudaGetLastError(); fprintf(stderr, "ds4: [v41] NVFP4 工作区分配失败\n"); return 0;
     }
@@ -157,6 +158,11 @@ static int v41_gemm_nvfp4(const uint8_t *Anib, const uint8_t *Asc, const uint8_t
     if (ld) cublasLtMatrixLayoutDestroy(ld);
     if (op) cublasLtMatmulDescDestroy(op);
     return rc;
+#else
+    (void)Anib; (void)Asc; (void)Bnib; (void)Bsc; (void)D; (void)m; (void)n; (void)k; (void)ldd;
+    fprintf(stderr, "ds4: [v41] %s NVFP4 需要 CUDA 12.8+ cuBLASLt 头\n", what ? what : "gemm");
+    return 0;
+#endif
 }
 
 /* 稠密 fp4x32 权重 × f32 激活 → f32 出口, 全程 NVFP4 张量核。in_dim 必须 32 的倍数(盘上格式保证)。 */

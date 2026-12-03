@@ -172,6 +172,11 @@ typedef struct { uint8_t *dst; const uint8_t *src; size_t n; } v41_stage_job;
 static void *v41_stage_copy(void *a) { v41_stage_job *j = (v41_stage_job *)a; memcpy(j->dst, j->src, j->n); return NULL; }
 /* [reg, reg+bytes) 页对齐的整层范围拷进暂存; 成功返回 1。线程数取在线核数的一半(内存带宽先饱和, 另一半留给引擎自己的线程)。 */
 static void v41_vsp_stage_apply(uintptr_t reg, uint64_t bytes, uint8_t *stage);   /* 定义在 cuda_vq_vstep.inc.cu(本 TU 后面) */
+static int  cuda_tier_handles_layer(uint32_t layer);
+static int  cuda_tier_routed_moe(ds4_gpu_tensor *out, uint32_t in_dim, uint32_t mid_dim, uint32_t out_dim,
+                                 const ds4_gpu_tensor *selected, const ds4_gpu_tensor *weights,
+                                 uint32_t n_total_expert, uint32_t n_expert_used, float clamp,
+                                 const ds4_gpu_tensor *x, uint32_t layer, uint32_t n_tok);
 static int v41_stage_fill(uintptr_t reg, uint64_t bytes, uint32_t layer) {
     (void)cudaDeviceSynchronize();   /* 侧流 lane 可能还在读暂存里的上一层; 覆盖前必须全部落地 */
     g_v41_stage.valid = 0;
@@ -222,6 +227,12 @@ int ds4_gpu_v41_routed_moe_tensor(ds4_gpu_tensor *out, const void *model_map, ui
     /* 引擎启动若已把整个 mmap 注册成设备可见(spark 实测: offload 模式下也注册了 103 GiB 整映射),
      * blob 就直接拿 range 指针 —— 再 cudaHostRegister 同一段会报 AlreadyRegistered(09-12 首跑即此)。
      * 只有整映射未注册时才走下面"自己注册→算→注销→DONTNEED"的流式路。 */
+    /* Strata 三层热池快速分流: 必须在解引用主机侧 model_map header 之前检查, 避免唤醒已 MADV_DONTNEED 的映射页 */
+    const uint8_t *blob = (const uint8_t *)cuda_model_range_cached_ptr(model_map, blob_offset, blob_bytes);
+    if (!blob && cuda_tier_handles_layer(layer)) {
+        return cuda_tier_routed_moe(out, in_dim, mid_dim, out_dim, selected, weights,
+                                    n_total_expert, n_expert_used, clamp, x, layer, n_tok);
+    }
     /* 码本词数与【盘上版本】都从主机侧 blob 头读: 词数在专家 0 的 w1 载荷 +6 处(u16), 版本在 blob 头 +4(u32)。
      * ★版本必须读, 不许猜★(2026-09-21): v2 与 v3 的载荷布局不同(v3 码本一层一本、位流 12 位主流 + 位平面),
      * 选错实例不报错、只出一整套假权重。ver 不在白名单就硬停 —— 加载期的错要在加载期炸。 */
@@ -239,7 +250,6 @@ int ds4_gpu_v41_routed_moe_tensor(ds4_gpu_tensor *out, const void *model_map, ui
     }
     /* 缓存命中优先(2026-09-20): 封顶模式下整映射不注册, 装进缓存的层仍从设备副本读; 未命中而整映射已注册/已拷
      * ⇒ 旧路(UVA 映射指针, 与改前逐字节同); 两者皆无 ⇒ 下面的逐层流式路 —— 封顶模式装不下的层就靠这一条。 */
-    const uint8_t *blob = (const uint8_t *)cuda_model_range_cached_ptr(model_map, blob_offset, blob_bytes);
     if (!blob && (g_model_registered || g_model_device_owned)) {
         blob = (const uint8_t *)cuda_model_range_ptr(model_map, blob_offset, blob_bytes, "v41 vq blob");
         if (!blob) return 0;

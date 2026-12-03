@@ -324,7 +324,7 @@ static bool rb_aux_log(rb_aux *ax, const pt_cfg *c, pt_run *r, const uint8_t *ma
 
 int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
     if (!e || !spec || !ds4_engine_is_v41(e) || !e->metal_ready) { fprintf(stderr, "ds4: --restore-b 要 V4.1 模型 + GPU 后端\n"); return 1; }
-    if (g_ds4_v41_pt_dir) { fprintf(stderr, "ds4: --restore-b 不接 --posttrain\n"); return 1; }
+    if (g_ds4_v41_pt_dir || g_ds4_v41_cal_dir) { fprintf(stderr, "ds4: --restore-b 不接 --posttrain / --posttrain-cal\n"); return 1; }
     rb_cfg b; pt_cfg c; char ptpath[1200];
     if (!rb_cfg_load(spec, &b, &c, ptpath, sizeof ptpath)) return 1;
     c.nopack = 1; c.expand = 0;   /* 逐题过(损失要逐位权重, 合批路的损失没有这个口); 不改写问法(料是原文段) */

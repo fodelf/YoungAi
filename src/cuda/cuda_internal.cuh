@@ -21,6 +21,16 @@ static unsigned ds4_sm_count(void) {
 /* 网格封顶 = SM 数 × 8。08-20 阶梯审判在 decode 形状上定的 384(384 比 192 +4~8 GB/s)就是 48 SM × 8;
  * 2026-10-07 前写死 384(DS4_CUDA_GRID_CAP 旋钮删后的残值), 换一块卡就按 GB10 的 SM 数封顶 —— 改按本卡 SM 数自量, GB10 上仍 384。 */
 static unsigned ds4_grid_cap(void) { return ds4_sm_count() * 8u; }
+static int ds4_cc_major(void) {
+    static int maj = 0;
+    if (maj == 0) {
+        int dev = 0, m = 8;
+        (void)cudaGetDevice(&dev);
+        if (cudaDeviceGetAttribute(&m, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess || m <= 0) { (void)cudaGetLastError(); m = 8; }
+        maj = m;
+    }
+    return maj;
+}
 /* 统一内存判据(运行时; 2026-10-07 前是编译宏 DS4_CUDA_SPARK_HBM_CACHE, make cuda-spark 才开): GPU 经主机页表访问整机内存
  * (GB10/Grace 的 ATS)或 iGPU 共享内存(Jetson)时, "显存"就是整机内存 —— 启动缓存按整机内存减余量收编全部权重含专家;
  * 独显(含开了 HMM 的: pageable access 可为 1 但 ATS 为 0)显存是独立池, 只缓骨架、预算按显存算。 */
@@ -37,6 +47,7 @@ static int cuda_unified_memory_host(void) {
 }
 
 #include <cuda_fp16.h>
+#include <cuda_bf16.h>
 #include <cuda_pipeline_primitives.h>
 #include <mma.h>
 #include <cublas_v2.h>
@@ -79,7 +90,8 @@ static int attention_static_gemm_launch(float *heads, const float *sinks, const 
 #include <unistd.h>
 #include <unordered_map>
 #include <unordered_set>
-
+#include <algorithm>
+#include <utility>
 #include <vector>
 
 /* v2.2 VQ 码本解析(DQVL/DQVQ)。纯 C、零依赖、static inline —— 量化器/Metal/CUDA
@@ -126,9 +138,11 @@ static inline cudaError_t ds4_launch_pdl(void (*kern)(KArgs...), dim3 grid, dim3
     cudaLaunchConfig_t cfg = {};
     cfg.gridDim = grid; cfg.blockDim = block; cfg.dynamicSmemBytes = shm; cfg.stream = st;
     cudaLaunchAttribute attr[1];
-    attr[0].id = cudaLaunchAttributeProgrammaticStreamSerialization;
-    attr[0].val.programmaticStreamSerializationAllowed = 1;
-    cfg.attrs = attr; cfg.numAttrs = 1;
+    if (ds4_cc_major() >= 9) {
+        attr[0].id = cudaLaunchAttributeProgrammaticStreamSerialization;
+        attr[0].val.programmaticStreamSerializationAllowed = 1;
+        cfg.attrs = attr; cfg.numAttrs = 1;
+    }
     return cudaLaunchKernelEx(&cfg, kern, args...);
 }
 
@@ -203,7 +217,45 @@ static int q4k_hc_expand_launch(float *out_hc, float *block_out, const float *re
  * 不经 PDL 发射(直发路/没被改边)时 griddepcontrol.wait 立即返回, 所以同一个核两条路都能用。
  * ★出错会怎样★: 登记了却漏了 wait(或 wait 之前就读了激活/写了全局)⇒ 读到上一步的半成品, 不报错, 输出悄悄变。
  * 门 = 走图 vs 直发逐字节同(d0a 的 prof.out 与 nsys.out)。 */
-__device__ __forceinline__ static void v41_pdl_wait(void) { asm volatile("griddepcontrol.wait;" ::: "memory"); }
+__device__ __forceinline__ static void v41_pdl_wait(void) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900) && (CUDART_VERSION >= 12030)
+    asm volatile("griddepcontrol.wait;" ::: "memory");
+#endif
+}
+/* 跨架构 E4M3x2 → half2 打包位型: sm_89+(L4/4090/H100/5090/Spark)走单指令硬件转换; sm_75~sm_86(T4/A100/3090)走全定义域逐位精确无分支位算 */
+__device__ __forceinline__ static uint32_t ds4_e4m3_byte_to_f16_u16(uint32_t b) {
+    const uint32_t s = (b & 0x80u) << 8, a = b & 0x7fu, e = a >> 3, m = a & 7u;
+    if (a == 0u) return s;
+    if (a == 0x7fu) return 0x7e00u;
+    if (e > 0u) return s | ((a + 0x40u) << 7);
+    const uint32_t clz = (uint32_t)__clz(m) - 29u;
+    return s | ((8u - clz) << 10) | ((m << (clz + 8u)) & 0x3ffu);
+}
+__device__ __forceinline__ static uint32_t ds4_e4m3x2_to_f16x2_u32(uint32_t two) {
+#if defined(__CUDA_ARCH__) && ((__CUDA_ARCH__ >= 900) || ((__CUDA_ARCH__ >= 890) && (CUDART_VERSION >= 12010)))
+    uint32_t h;
+    asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(h) : "h"((unsigned short)(two & 0xffffu)));
+    return h;
+#else
+    return ds4_e4m3_byte_to_f16_u16(two & 0xffu) | (ds4_e4m3_byte_to_f16_u16((two >> 8) & 0xffu) << 16);
+#endif
+}
+__device__ __forceinline__ static uint16_t ds4_bf16_as_ushort(__nv_bfloat16 v) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+    return __bfloat16_as_ushort(v);
+#else
+    uint16_t u; memcpy(&u, &v, 2); return u;
+#endif
+}
+__device__ __forceinline__ static float2 ds4_bf162_to_float2(__nv_bfloat162 v) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+    return __bfloat1622float2(v);
+#else
+    uint32_t raw; memcpy(&raw, &v, 4);
+    uint32_t lo = (raw & 0xffffu) << 16, hi = raw & 0xffff0000u;
+    float2 r; memcpy(&r.x, &lo, 4); memcpy(&r.y, &hi, 4); return r;
+#endif
+}
 #define V41_PDL_MAX 64
 static const void *g_v41_pdl_ready[V41_PDL_MAX];
 static int g_v41_pdl_n = 0;

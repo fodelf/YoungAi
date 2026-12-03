@@ -97,8 +97,8 @@ static bool pt_in_eval(const pt_data *d, const pt_sample *s, int which, int hold
 }
 
 /* 决策位读数的开关(pt_run.dec_*, 累计在 pt_loss_rows): begin 清零开闸, end 出均值并关闸 */
-static void pt_dec_begin(pt_run *r) { r->dec_on = 1; r->dec_kl = r->dec_tp = 0.0; r->dec_n = 0; }
-static void pt_dec_end(pt_run *r, double *kl, double *tp, uint32_t *n) {
+void pt_dec_begin(pt_run *r) { r->dec_on = 1; r->dec_kl = r->dec_tp = 0.0; r->dec_n = 0; }
+void pt_dec_end(pt_run *r, double *kl, double *tp, uint32_t *n) {
     *n = r->dec_n; *kl = r->dec_n ? r->dec_kl / r->dec_n : 0.0; *tp = r->dec_n ? r->dec_tp / r->dec_n : 0.0; r->dec_on = 0;
 }
 
@@ -130,14 +130,16 @@ static void pt_paired_gain(const double *prev, const double *cur, const uint32_t
     *se = (q > 1 && sm > 0) ? sqrt(ss * q / (q - 1)) / sm : 0.0;
 }
 
-/* 逐题留出 KL 落盘(out/heldout_eNN.tsv: 块名 / 样本号 / 答案 token 数 / KL 和 / 决策位 KL 和(没有决策位 = -1)): 事后任意两轮配对比、按块看哪块学会了又被挤掉
- * (10-02 全量: 601069、603881 的探针第 1 轮答对、第 3 轮答错, 只有 12 道探针时说不清是挤掉还是探针抽样) */
+/* 逐题留出 KL 落盘(out/heldout_eNN.tsv: 块名 / 样本号 / 答案 token 数 / KL 和 / 决策位 KL 和(没有决策位 = -1) / 篇号): 事后任意两轮配对比、按块看哪块学会了又被挤掉
+ * (10-02 全量: 601069、603881 的探针第 1 轮答对、第 3 轮答错, 只有 12 道探针时说不清是挤掉还是探针抽样)。
+ * 篇号(pt_sample.doc, 11-05 夜加): 前缀形态的长文档被切成若干段, 缺口探索器(gguf-tools/scripts/gap_scan.py)要把段聚回题、再按题族看差在哪 ——
+ * 没有篇号只能按段长猜(四行猜错), 有了就是精确映射。 */
 static void pt_heldout_dump(const pt_cfg *c, const pt_data *d, const double *li, const uint32_t *ni, const double *di, const char *tag) {
     char p[1200]; snprintf(p, sizeof p, "%s/heldout_%s.tsv", c->out, tag);
     FILE *f = fopen(p, "w");
     if (!f) { fprintf(stderr, "ds4: [ptrain] 写不了 %s\n", p); return; }
     for (uint32_t i = 0, k = 0; i < d->ns; i++)
-        if (pt_in_eval(d, &d->s[i], 1, 0)) { fprintf(f, "%s\t%u\t%u\t%.6f\t%.6f\n", d->ch[d->s[i].chunk].name, i, ni[k], li[k], di[k]); k++; }
+        if (pt_in_eval(d, &d->s[i], 1, 0)) { fprintf(f, "%s\t%u\t%u\t%.6f\t%.6f\t%u\n", d->ch[d->s[i].chunk].name, i, ni[k], li[k], di[k], d->s[i].doc); k++; }
     fclose(f);
 }
 
@@ -264,7 +266,7 @@ int ds4_engine_ptrain(ds4_engine *e, const char *spec) {
     pt_cfg c;
     if (!pt_cfg_load(&c, spec)) return 1;
     mkdir(c.out, 0755);
-    if (g_ds4_v41_pt_dir) { fprintf(stderr, "ds4: --ptrain 不接 --posttrain(训练的就是 ③; 起点恒为 ①+②)\n"); return 1; }
+    if (g_ds4_v41_pt_dir || g_ds4_v41_cal_dir) { fprintf(stderr, "ds4: --ptrain 不接 --posttrain / --posttrain-cal(起点恒为 ①+②)\n"); return 1; }
     pt_data d;
     if (!pt_data_load(e, &c, &d)) { pt_data_free(&d); return 1; }
     if (c.dumpids[0]) { const bool ok = pt_dump_ids(&c, &d); pt_data_free(&d); return ok ? 0 : 1; }   /* 只导教师序列给 FP 打分, 不训 */
@@ -275,8 +277,10 @@ int ds4_engine_ptrain(ds4_engine *e, const char *spec) {
     if (!pt_run_alloc(e, &c, &r)) { pt_data_free(&d); return 1; }
     if (!pt_frozen_vq_load(&c)) { pt_run_free(&r); pt_data_free(&d); return 1; }
     r.dec_ids[0] = ds4_token_eos(e); r.dec_ids[1] = ds4_token_think_end(e);   /* 决策位 = 答案里的 EOS / </think>(pt_loss_rows 在 dec_on 期间单独累计) */
+    /* 边际项(pt_cfg.margin)从这里起一直开着(训练步 / 梯度检查 / 步 2 都算它), 只有 pt_eval 进出时关再开 ⇒ 留出与"训练前 64 题"仍是纯 KL 口径 */
     if (!pt_loss_mode(&c, true)) { fprintf(stderr, "ds4: [ptrain] 这个后端不支持所选排序项\n"); pt_run_free(&r); pt_data_free(&d); return 1; }
     if (c.rankprob > 0.f) fprintf(stderr, "ds4: [ptrain] 概率排序开: λ %.3g，T=1，仅教师严格偏好且学生榜首错排\n", (double)c.rankprob);
+    if (c.margin > 0.f) fprintf(stderr, "ds4: [ptrain] 边际项开: λ %.3g, 教师 p1 ≥ %.2f 的位, 目标领先 min(%.2f, 教师 log(p1/p2)) nat\n", (double)c.margin, (double)c.margin_p1, (double)c.margin_gap);
     fprintf(stderr, "ds4: [ptrain] 梯度归一: loss_norm=%s\n", c.token_mean ? "token(本批有效目标等权)" : "sample(各段等权)");
     fprintf(stderr, "ds4: [ptrain] 训练缓冲分配后可用内存 %ld MB\n", pt_mem_mb());
     uint32_t *ord = xmalloc((size_t)d.ns * 4), ntr = 0, nev = 0, nevg = 0;

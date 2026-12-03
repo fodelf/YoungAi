@@ -35,6 +35,7 @@ __device__ __forceinline__ static void dk_gather(__nv_bfloat16 *ks, int *valid, 
 __global__ static void dk_attn_seg_kernel(float *pacc, float *pmax, float *psum, const float *q, const float *hist, uint32_t hbase,
                                           const float *blk, const int32_t *bpos, uint32_t r0, uint32_t B, uint32_t window,
                                           uint32_t n_head, float scale, uint32_t nseg) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     namespace wmma = nvcuda::wmma;
     extern __shared__ char ds4_attn_mma_smem[];
     __nv_bfloat16 *qs = (__nv_bfloat16 *)ds4_attn_mma_smem;
@@ -100,6 +101,9 @@ __global__ static void dk_attn_seg_kernel(float *pacc, float *pmax, float *psum,
     }
     __syncthreads();
     if (threadIdx.x < DS4_ATTN_MMA_HEADS) { pmax[pbase + threadIdx.x] = rmax[threadIdx.x]; psum[pbase + threadIdx.x] = rsum[threadIdx.x]; }
+#else
+    (void)pacc; (void)pmax; (void)psum; (void)q; (void)hist; (void)hbase; (void)blk; (void)bpos; (void)r0; (void)B; (void)window; (void)n_head; (void)scale; (void)nseg;
+#endif
 }
 
 /* 合并(逐式照抄 v41_sparse_attn_merge_kernel 的直发分支), 另出 lse = m + log(den) 给反向。grid (头, 本片行数) */

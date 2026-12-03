@@ -730,7 +730,7 @@
         <button class="hold" id="btn-hold" type="button"></button>
         <div class="tools">
           <button class="ghost" id="btn-attach" title="附件">📎</button><input type="file" id="attach-in" multiple style="display:none">
-          <select id="plug" class="picked" style="display:none"></select><button class="ghost pickbtn" id="plug-btn" style="display:none"></button><label id="pt-sw" class="switch" style="display:none"><input type="checkbox" id="pt-on"><span class="knob"></span><span data-i18n="pt">后训练</span></label><span class="muted" id="plug-st" style="font-size:12px"></span>
+          <select id="plug" class="picked" style="display:none"></select><button class="ghost pickbtn" id="plug-btn" style="display:none"></button><label id="pt-sw" class="switch" style="display:none"><input type="checkbox" id="pt-on"><span class="knob"></span><span data-i18n="pt">后训练</span></label><label id="cal-sw" class="switch" style="display:none"><input type="checkbox" id="cal-on"><span class="knob"></span><span data-i18n="pt_cal">宽松合规</span></label><span class="muted" id="plug-st" style="font-size:12px"></span>
           <div class="spacer"></div>
           <button class="primary" id="btn-send"></button>
         </div>
@@ -1129,7 +1129,7 @@ const I18N = {
     mo_totals: "自 {0}: {1} 条请求 · 读提示 {2} token{3}(复用 {4}) · 生成 {5} token{6}{7}", mo_tot_speed: " · {0} t/s", mo_tot_drafts: " · 草稿接受 {0}%",
     mo_cc: "磁盘 KV 缓存", mo_cc_budget: "占用预算", mo_cc_mem: "{0} / {1} GB", mo_cc_sum: "{0} / {1} 条请求复用了提示前缀", mo_cc_parked: "盘上检查点", mo_cc_pr: "存盘 / 装回", mo_cc_evicted: " · 逐出 {0}",
     hint_models: "本机模型与侧车, 一键加载; 从 Hugging Face 下载发布包", hint_train: "上下文蒸馏 + 答案 NLL, 写进独立的 ③ 文件", hint_data: "上传问答料、原文料或文档",
-    load_model: "加载模型", pt: "后训练", clear: "清空", send: "发送", stop: "停止", updated: "更新 {0}",
+    load_model: "加载模型", pt: "后训练", pt_cal: "宽松合规", clear: "清空", send: "发送", stop: "停止", updated: "更新 {0}",
     eng_unreachable: "连不上", eng_connecting: "连接中", eng_switching: "切换中", eng_switching_sub: "停模型 / 装模型, 稍等", eng_unloading_sub: "卸下当前模型, 稍等",
     eng_serving: "模型已加载", eng_port: "端口 {0}", eng_loading: "加载模型中", eng_loading_sub: "装完、冒烟过了就能聊",
     eng_train_gate: "训练中 · 选轮", eng_training: "训练中", eng_handover: "交接中", eng_train_sub: "训完自动加载模型",
@@ -1168,8 +1168,8 @@ const I18N = {
     server_err: "服务端错误", gen_stopped: "已停止", gen_stats: "{0} token · {1} t/s · 首字 {2} s",
     dom_finance: "金融", dom_code: "编程", dom_law: "法律", dom_medicine: "医疗", dom_science: "科研", dom_other: "其他", dom_none: "无",
     mem_ok: "内存装得下(本机 {0} GB)", mem_bad: "内存不够(本机 {0} GB)",
-    m_using: "正在使用", m_sidecar: "侧车: {0}", m_nosc: "不挂侧车(只装基座)", m_pt: " · 后训练: {0}", m_live: " · 侧车可在聊天页直接切, 不用重装",
-    m_busy_train: "训练中, 模型被训练占着", m_busy_load: "正在加载…", m_none: "没有装着的模型", m_next: "下次起服用: {0}", m_next_pt: " + 后训练 {0}",
+    m_using: "正在使用", m_sidecar: "侧车: {0}", m_nosc: "不挂侧车(只装基座)", m_pt: " · 后训练: {0}", m_cal: " · 宽松合规: {0}", m_live: " · 侧车可在聊天页直接切, 不用重装",
+    m_busy_train: "训练中, 模型被训练占着", m_busy_load: "正在加载…", m_none: "没有装着的模型", m_next: "下次起服用: {0}", m_next_pt: " + 后训练 {0}", m_next_cal: " + 宽松合规 {0}",
     ms_serving: "服务中", ms_training: "训练中", ms_loading: "加载中", ms_lobby: "未加载", m_loadlog: "最近一次加载的日志",
     m_mem: "本机内存 {0} GB", m_local: "本机模型", m_nolocal: "gguf/ 下还没有模型(≥8 GB 的 .gguf)。在下面从 Hugging Face 下载。",
     m_pkg: "下载包", m_inuse: "使用中", m_load: "加载", m_del: "删除这个模型", m_del_using: "正在用的模型不能删, 先换成别的", m_del_picked: "这是下次要装的模型, 先换成别的再删",
@@ -1187,6 +1187,8 @@ const I18N = {
     ld_confirm: "换成 {0}?\n要先卸下当前模型再装新的(大约 2~3 分钟), 期间聊天用不了。", ld_fail: "加载失败: {0}",
     ld_deferred: "训练中, 不打断: 已记下, 训完按这一套装回来", ld_started: "开始加载(约 2~3 分钟, 装完会打一条冒烟问答)",
     pl_after: "这条回答结束后切换", pl_fail: "切换失败: {0}", pl_on: "挂着: {0}", pl_newer: "(有更新的: {0}, 关再开换上)", pl_can: "可挂: {0}", pl_tip: "挂/卸自己训出来的后训练件",
+    cal_on: "宽松合规已挂: {0}", cal_can: "可挂宽松合规校准件: {0}（默认关闭，仅用于减少良性过度拒答）", cal_tip: "挂/卸过度拒答校准后训练件（保留安全红线，须合规使用）",
+    cal_confirm: "启用「宽松合规」后训练校准件？\n该叠加件仅用于减少合法、良性场景下的过度拒答，须遵守当地法律法规及安全红线，严禁用于违法、危险或侵权用途；生成结果及使用后果由开启者自行承担。", cal_on_btn: "确认启用",
     pl_switching: "切换中…", pl_err: "侧车没切成: {0}",
     tab_mem: "记忆", tab_act: "活动", hint_chat: "住在这台机器上的个人助理: 记忆是你能改的纯文本, 每次动手都在沙盒里, 越界先问你", hint_mem: "助理记得的事与你给它的规矩(新开的对话生效)", hint_act: "沙盒、允许的目录、永久授权、每一次工具调用",
     tab_tasks: "任务", hint_tasks: "交给助理持续跟着的事: 它到点自己再看一遍, 进展都在这里; 点卡片进它的对话, 能看它每一次做了什么",
@@ -1305,7 +1307,7 @@ const I18N = {
     mo_totals: "Since {0}: {1} requests · {2} prompt tokens read{3} ({4} reused) · {5} written{6}{7}", mo_tot_speed: " at {0} t/s", mo_tot_drafts: " · drafts accepted {0}%",
     mo_cc: "Disk KV cache", mo_cc_budget: "Budget used", mo_cc_mem: "{0} / {1} GB", mo_cc_sum: "{0} of {1} requests reused part of their prompt", mo_cc_parked: "Checkpoints on disk", mo_cc_pr: "Parked / restored", mo_cc_evicted: " · {0} evicted",
     hint_models: "Local models and sidecars, one-click load; download the release from Hugging Face", hint_train: "Context distillation + answer NLL, written to a separate ③ file", hint_data: "Upload Q&A data, raw text or documents",
-    load_model: "Load model", pt: "Post-train", clear: "Clear", send: "Send", stop: "Stop", updated: "Updated {0}",
+    load_model: "Load model", pt: "Post-train", pt_cal: "Over-refusal cal", clear: "Clear", send: "Send", stop: "Stop", updated: "Updated {0}",
     eng_unreachable: "Unreachable", eng_connecting: "Connecting", eng_switching: "Switching", eng_switching_sub: "Stopping / loading the model, hold on", eng_unloading_sub: "Unloading the current model, hold on",
     eng_serving: "Model loaded", eng_port: "port {0}", eng_loading: "Loading model", eng_loading_sub: "Chat opens once it loads and passes the smoke test",
     eng_train_gate: "Training · picking epoch", eng_training: "Training", eng_handover: "Handing over", eng_train_sub: "Model reloads when training ends",
@@ -1342,8 +1344,8 @@ const I18N = {
     server_err: "Server error", gen_stopped: "Stopped", gen_stats: "{0} tokens · {1} t/s · first token {2} s",
     dom_finance: "Finance", dom_code: "Code", dom_law: "Law", dom_medicine: "Medicine", dom_science: "Science", dom_other: "Other", dom_none: "None",
     mem_ok: "Fits in memory ({0} GB here)", mem_bad: "Not enough memory ({0} GB here)",
-    m_using: "In use", m_sidecar: "Sidecar: {0}", m_nosc: "No sidecar (base only)", m_pt: " · post-train: {0}", m_live: " · sidecars can be switched on the Chat page without reloading",
-    m_busy_train: "Training; the model is in use by training", m_busy_load: "Loading…", m_none: "No model loaded", m_next: "Next start uses: {0}", m_next_pt: " + post-train {0}",
+    m_using: "In use", m_sidecar: "Sidecar: {0}", m_nosc: "No sidecar (base only)", m_pt: " · post-train: {0}", m_cal: " · cal: {0}", m_live: " · sidecars can be switched on the Chat page without reloading",
+    m_busy_train: "Training; the model is in use by training", m_busy_load: "Loading…", m_none: "No model loaded", m_next: "Next start uses: {0}", m_next_pt: " + post-train {0}", m_next_cal: " + cal {0}",
     ms_serving: "Serving", ms_training: "Training", ms_loading: "Loading", ms_lobby: "Not loaded", m_loadlog: "Log of the last load",
     m_mem: "{0} GB memory", m_local: "Local models", m_nolocal: "No models under gguf/ yet (.gguf ≥8 GB). Download one from Hugging Face below.",
     m_pkg: "Downloaded", m_inuse: "In use", m_load: "Load", m_del: "Delete this model", m_del_using: "The model in use can't be deleted; switch to another first", m_del_picked: "This is the model loaded next; switch to another first",
@@ -1361,6 +1363,8 @@ const I18N = {
     ld_confirm: "Switch to {0}?\nThe current model is unloaded first, then the new one is loaded (about 2–3 min); chat is unavailable meanwhile.", ld_fail: "Load failed: {0}",
     ld_deferred: "Training in progress, not interrupting: noted, this setup will be loaded after training", ld_started: "Loading (about 2–3 min; a smoke-test Q&A runs once it's up)",
     pl_after: "Will switch after this answer finishes", pl_fail: "Switch failed: {0}", pl_on: "Attached: {0}", pl_newer: " (newer one available: {0}; toggle off and on to use it)", pl_can: "Available: {0}", pl_tip: "Attach / detach the post-train file you trained",
+    cal_on: "Calibration attached: {0}", cal_can: "Available calibration pack: {0} (off by default; reduces benign over-refusal only)", cal_tip: "Attach / detach over-refusal calibration overlay (preserves red lines; compliant use required)",
+    cal_confirm: "Enable the Over-Refusal Calibration post-training overlay?\nThis optional layer is intended only to reduce false refusals on lawful, benign prompts while preserving core safety red lines. You must comply with applicable laws and regulations and never use it for illegal, dangerous, or harmful purposes. Whoever enables it bears full responsibility for its use.", cal_on_btn: "Enable",
     pl_switching: "Switching…", pl_err: "Sidecar switch failed: {0}",
     tab_mem: "Memory", tab_act: "Activity", hint_chat: "A personal assistant living on this machine: memory is plain text you can edit, every action runs in a sandbox, anything outside asks you first", hint_mem: "What the assistant remembers and the rules you give it (new conversations pick up changes)", hint_act: "Sandbox, allowed folders, standing approvals, every tool call",
     tab_tasks: "Tasks", hint_tasks: "Things the assistant keeps following: it comes back on its own, progress shows here; tap a card to open its conversation and see what it did each time",
@@ -3337,7 +3341,7 @@ const GB = b => (b / 1e9).toFixed(1) + " GB";   /* 十进制 GB: 与 Finder / HF
 const modelName = p => (p || "").split("/").pop().replace(/\.gguf$/, "");
 /* 侧车目录名里认领域的子串 → 领域键(= hf 清单 sidecars[].domain 的取值); 显示名 = t("dom_<键>")。
  * 数组顺序 = 助理页领域下拉的顺序: 编程排第一(10-13 用户定) */
-const DOMAIN = [[/code/, "code"], [/fin/, "finance"], [/law/, "law"], [/med/, "medicine"], [/sci/, "science"]];
+const DOMAIN = [[/code|restore/, "code"], [/fin/, "finance"], [/law/, "law"], [/med/, "medicine"], [/sci/, "science"]];
 const domLabel = k => I18N.zh["dom_" + k] ? t("dom_" + k) : k;
 function sidecarLabel(gguf, sc) {   /* 侧车目录名去掉模型名前缀; 认得出领域就在前面标领域名 */
   const tail = sc.split("/").pop().slice(modelName(gguf).length + 1), d = DOMAIN.find(x => x[0].test(tail));
@@ -3373,10 +3377,13 @@ function renderModels() {
   if (d.loaded) {
     info.appendChild(node("div", "nm", modelName(d.loaded.gguf)));
     info.appendChild(node("div", "muted", (d.loaded.zchain ? t("m_sidecar", sidecarLabel(d.loaded.gguf, d.loaded.zchain)) : t("m_nosc")) +
-      (d.loaded.posttrain ? t("m_pt", ptLabel(d.loaded.posttrain)) : "") + (d.live ? t("m_live") : "")));
+      (d.loaded.posttrain ? t("m_pt", ptLabel(d.loaded.posttrain)) : "") +
+      (d.loaded.posttrain_cal ? t("m_cal", calLabel(d.loaded.posttrain_cal)) : "") + (d.live ? t("m_live") : "")));
   } else info.appendChild(node("div", "nm", mode === "training" ? t("m_busy_train") : mode === "loading" ? t("m_busy_load") : t("m_none")));
-  if (d.pick && (!d.loaded || d.pick.gguf !== d.loaded.gguf || d.pick.zchain !== d.loaded.zchain || d.pick.posttrain !== d.loaded.posttrain))
-    info.appendChild(node("div", "muted", t("m_next", modelName(d.pick.gguf) + (d.pick.zchain ? " + " + sidecarLabel(d.pick.gguf, d.pick.zchain) : "")) + (d.pick.posttrain ? t("m_next_pt", ptLabel(d.pick.posttrain)) : "")));
+  if (d.pick && (!d.loaded || d.pick.gguf !== d.loaded.gguf || d.pick.zchain !== d.loaded.zchain || d.pick.posttrain !== d.loaded.posttrain || d.pick.posttrain_cal !== d.loaded.posttrain_cal))
+    info.appendChild(node("div", "muted", t("m_next", modelName(d.pick.gguf) + (d.pick.zchain ? " + " + sidecarLabel(d.pick.gguf, d.pick.zchain) : "")) +
+      (d.pick.posttrain ? t("m_next_pt", ptLabel(d.pick.posttrain)) : "") +
+      (d.pick.posttrain_cal ? t("m_next_cal", calLabel(d.pick.posttrain_cal)) : "")));
   row.appendChild(info);
   const col = { serving: "blue", training: "green", loading: "amber", lobby: "" }[mode], lab = col == null ? "–" : t("ms_" + mode);
   row.appendChild(node("span", "badge " + (col || ""), lab)); cur.appendChild(row);
@@ -3503,6 +3510,7 @@ async function loadModel(gguf, sidecar) {
    ③ 只能挂在它训练时用的那份 ② 上(③ 的 base.fnv = 那份 ② 的指纹), 所以下拉里 ③ 只出现在指纹对得上的侧车下面。 */
 let plugBusy = false;
 const ptLabel = p => p.split("/").slice(-2).join(" · ").replace(/^kd-/, "").replace(/ckpt_/, "");
+const calLabel = p => { const a = p.split("/"); return a[a.length - 2] === "posttrain_cal" ? a[a.length - 1] : ptLabel(p); };
 /* 下拉只写领域两个字(10-10 用户: "下拉框里面就显示金融这些两个字不要加其他的"), 一个领域一项。
    同领域有好几份侧车(金融有 gr / grrb / 实验件)时挑一份代表: 正在用的 > 训过 ③ 的(③ 的 base.fnv 对得上) > 按名字第一份。
    认不出领域的侧车、"不挂侧车"只在模型页出现。③ 不进下拉, 旁边一个"后训练"开关(10-10 用户定的语义): 每份侧车关联的 ③ = 对着它训出来的
@@ -3513,10 +3521,15 @@ function bestPt(z) {
   const n = want ? (mdata.posttrains || []).find(p => p.fnv === want) : null;   /* posttrains 按新到旧排: 关联 = 最新一份 */
   return n ? n.path : "";
 }
-async function sendPlug(z, p) {
+function bestCal(z) {
+  const want = mdata.fnv ? mdata.fnv[z || ""] : null;
+  const n = want ? (mdata.cal_posttrains || []).find(p => p.fnv === want) : null;
+  return n ? n.path : "";
+}
+async function sendPlug(z, p, c) {
   plugBusy = true; renderPlug();
   try {
-    const r = await getJSON("/api/models/plugins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zchain: z || "none", posttrain: p }) });
+    const r = await getJSON("/api/models/plugins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zchain: z || "none", posttrain: p, posttrain_cal: c || "" }) });
     if (r.ok) { if (busy()) toast(t("pl_after")); } else toast(t("pl_fail", r.error), true);
   } catch (e) { toast(t("not_sent", e), true); }
   plugBusy = false; await loadModels(true);
@@ -3531,7 +3544,8 @@ function plugOptions() {
   const d = mdata; if (!d || !d.loaded) return [];
   const g = d.loaded.gguf, m = d.local.find(x => x.path === g), list = m ? m.sidecars : [], by = {};
   const dom = s => { const t = s.split("/").pop().slice(modelName(g).length + 1), x = DOMAIN.find(r => r[0].test(t)); return x ? x[1] : null; };
-  const rank = s => s === d.loaded.zchain ? 0 : (d.posttrains || []).some(p => d.fnv && p.fnv === d.fnv[s]) ? 1 : 2;
+  const ptIdx = s => { const w = d.fnv && d.fnv[s]; return w ? (d.posttrains || []).findIndex(p => p.fnv === w) : -1; };
+  const rank = s => { if (s === d.loaded.zchain) return -1; const i = ptIdx(s); return i >= 0 ? i : 1e9; };
   list.forEach(s => { const k = dom(s); if (k && (!by[k] || rank(s) < rank(by[k]))) by[k] = s; });
   const out = DOMAIN.map(x => x[1]).filter(k => by[k]).map(k => ({ z: by[k], label: domLabel(k) }));
   const cur = d.loaded.zchain;   /* 正挂着的不是任何一项的代表(没挂 / 认不出领域)也要显示出来, 不然下拉显示的不是真相 */
@@ -3539,22 +3553,26 @@ function plugOptions() {
   return out;
 }
 function renderPlug() {
-  const sel = $("plug"), st = $("plug-st"), d = mdata, sw = $("pt-sw"), on = $("pt-on");
+  const sel = $("plug"), st = $("plug-st"), d = mdata, sw = $("pt-sw"), on = $("pt-on"), csw = $("cal-sw"), con = $("cal-on");
   const live = !!(d && d.live && d.loaded && status && status.mode === "serving" && !switching);
   sel.style.display = live ? "" : "none";
-  if (!live) { st.textContent = ""; sw.style.display = "none"; $("plug-btn").style.display = "none"; return; }
-  /* 开关只在有 ③ 可挂(配得上当前侧车)或正挂着 ③ 时出现; 没训过的机器上聊天页跟原来一样干净 */
-  const want = bestPt(d.loaded.zchain), pend = !!(d.switch && d.switch.pending);
+  if (!live) { st.textContent = ""; sw.style.display = "none"; csw.style.display = "none"; $("plug-btn").style.display = "none"; return; }
+  /* 开关只在有 ③/④ 可挂(配得上当前侧车)或正挂着时出现; 没训过的机器上聊天页跟原来一样干净 */
+  const want = bestPt(d.loaded.zchain), wantCal = bestCal(d.loaded.zchain), pend = !!(d.switch && d.switch.pending);
   sw.style.display = (d.loaded.posttrain || want) ? "" : "none";
+  csw.style.display = (d.loaded.posttrain_cal || wantCal) ? "" : "none";
   /* 切换排队期间(等当前回答结束)不按"真装着的"刷开关, 否则刚点的开关会先弹回去、切成了再跳过来 */
   if (document.activeElement !== on && !pend && !plugBusy) on.checked = !!d.loaded.posttrain;
+  if (document.activeElement !== con && !pend && !plugBusy && !askDone) con.checked = !!d.loaded.posttrain_cal;
   sw.title = d.loaded.posttrain ? t("pl_on", ptLabel(d.loaded.posttrain)) + (want && want !== d.loaded.posttrain ? t("pl_newer", ptLabel(want)) : "")
                                 : want ? t("pl_can", ptLabel(want)) : t("pl_tip");
+  csw.title = d.loaded.posttrain_cal ? t("cal_on", calLabel(d.loaded.posttrain_cal)) + (wantCal && wantCal !== d.loaded.posttrain_cal ? t("pl_newer", calLabel(wantCal)) : "")
+                                     : wantCal ? t("cal_can", calLabel(wantCal)) : t("cal_tip");
   const key = o => o.z, opts = plugOptions(), sig = opts.map(o => key(o) + o.label).join();
   if (sel.dataset.sig !== sig) { sel.replaceChildren(); opts.forEach(o => { const e = node("option", null, o.label); e.value = key(o); sel.appendChild(e); }); sel.dataset.sig = sig; }
   if (document.activeElement !== sel) sel.value = d.loaded.zchain;
   sel.title = (sel.selectedOptions[0] || {}).textContent || "";
-  sel.disabled = on.disabled = pend || plugBusy;
+  sel.disabled = on.disabled = con.disabled = pend || plugBusy;
   const pb = $("plug-btn"); pb.style.display = ""; pb.textContent = (sel.title || "–") + " ▾"; pb.disabled = sel.disabled;   /* app 外壳里替 select 露面的按钮 */
   st.textContent = pend ? t("pl_switching") : "";
   const err = d.switch ? d.switch.error : "";
@@ -3572,10 +3590,10 @@ function noteAutoReload() {
   prevNewest = n;
 }
 $("plug").onchange = async () => {
-  /* 换侧车: 开关开着就带上配新侧车的 ③(没有就空 = 卸下), 关着就不挂 —— 配不上的 ③ 挂上去引擎会拒 */
+  /* 换侧车: 开关开着就带上配新侧车的 ③/④(没有就空 = 卸下), 关着就不挂 —— 配不上的 ③/④ 挂上去引擎会拒 */
   const z = $("plug").value;
   $("plug").blur();
-  await sendPlug(z, $("pt-on").checked ? bestPt(z) : "");
+  await sendPlug(z, $("pt-on").checked ? bestPt(z) : "", $("cal-on").checked ? bestCal(z) : "");
 };
 /* 小菜单: 列出 select 的选项, 点一项 = 改 select 的值并发 change(原有的切换逻辑一行不改)。贴着按钮往上弹(按钮在屏幕底部的输入框里), 上面放不下就往下 */
 /* btn = 菜单贴着谁弹(手机外壳的侧车按钮, 或 select 自己), sel = 值存在哪个 <select>。选中 = 改 sel.value + 发 change, 各页的 onchange 照旧接 */
@@ -3632,7 +3650,14 @@ document.addEventListener("keydown", e => {
 $("pick").onclick = e => { if (e.target === $("pick")) closePick(); };   /* 点菜单外面 = 关 */
 window.addEventListener("resize", closePick);
 $("plug-btn").onclick = () => pickMenu($("plug-btn"), $("plug"));
-$("pt-on").onchange = async () => { const z = mdata.loaded.zchain; await sendPlug(z, $("pt-on").checked ? bestPt(z) : ""); };
+$("pt-on").onchange = async () => { const z = mdata.loaded.zchain; await sendPlug(z, $("pt-on").checked ? bestPt(z) : "", mdata.loaded.posttrain_cal || ""); };
+$("cal-on").onchange = async e => {
+  const wantOn = e.target.checked;
+  if (wantOn && !(await ask(t("cal_confirm"), false, t("cal_on_btn")))) { e.target.checked = false; return; }
+  e.target.checked = wantOn;
+  const z = mdata.loaded.zchain;
+  await sendPlug(z, mdata.loaded.posttrain || "", wantOn ? bestCal(z) : "");
+};
 
 /* 确认框: 替掉浏览器自带的 confirm()。返回 Promise<bool>; danger = 确定键标红(删除 / 停训练这类收不回的), yes = 确定键上的字。
    Esc / 点框外 = 取消; 确定键开框就聚焦, 回车直接确定。Esc 在捕获阶段截住, 免得从设置弹窗里弹的确认把设置弹窗也一起关了 */

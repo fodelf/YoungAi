@@ -73,8 +73,7 @@ __device__ __forceinline__ static v41_vq_mat v41_vq_open(const uint8_t *blob, in
  * sm_89+ 有 `cvt.rn.f16x2.e4m3x2`(GB10 = sm_121): 一条指令把 2 个 E4M3 字节变成 2 个 f16, 4 条覆盖一个码字。
  * 数值上是精确转换(E4M3 ⊂ f16), 与标量实现逐位同 —— 换的是指令数不是语义。 */
 __device__ __forceinline__ static __half2 v41_e4m3x2_to_half2(uint32_t two) {
-    uint32_t h;
-    asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(h) : "h"((unsigned short)(two & 0xffffu)));
+    const uint32_t h = ds4_e4m3x2_to_f16x2_u32(two);
     __half2 out; memcpy(&out, &h, 4);
     return out;
 }

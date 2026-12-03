@@ -103,12 +103,17 @@
 #include "src/cuda/cuda_zchain_2.inc.cu"
 #include "src/cuda/cuda_amp_route.inc.cu"   /* 带路由的低秩放大器(10-29 段 B 试验件): 前向 + 反向 */
 #include "src/cuda/cuda_bwd_dense.inc.cu"   /* 后训练反传的稠密原语(2026-10-01): 借 q4k/fp4/fp8 → bf16 解码核, 必须在 v41_q4k / gemv_highprec 之后 */
+#include "src/cuda/cuda_bwd_kl.inc.cu"      /* 出口损失核(top-K 余量桶 KL + 尾权/边际项, 教师 top-K): 用上面的块内归约小工具 */
 #include "src/cuda/cuda_bwd_comp.inc.cu"    /* 后训练反传: 压缩行梯度 / 压缩器池化 / engram 门(分界层以下用; 借 v41_ckv_get), 必须在 bwd_attn 之前 */
 #include "src/cuda/cuda_bwd_attn.inc.cu"    /* 后训练反传: 稀疏注意力 + RoPE(借 v41_rope_freq / KV 打包常量) */
 #include "src/cuda/cuda_bwd_hc.inc.cu"      /* 后训练反传: mHC 混合系数(sinkhorn 重算倒推) */
 #include "src/cuda/cuda_bwd_vq.inc.cu"      /* 后训练反传: routed 专家的 VQ 直读两种核(行点积 / 转置累加), 不落稠密阵 */
 #include "src/cuda/cuda_bwd_vgrad.inc.cu"   /* V 步按组权重梯度(11-02): 借 cuda_bwd_vq 的 vqb_code/vqb_gain 与 vq_prefill_mma 的 vqm_mma, 被 bwd_moe 调 */
 #include "src/cuda/cuda_vq_vstep.inc.cu"    /* V 步设备侧(11-02): 近邻表 / 按组选码 / 索引补丁; 借 vqb_code 与 v41_3 的锁页暂存 g_v41_stage(被 v41_stage_fill 调) */
+#include "src/cuda/cuda_tier_io.inc.cu"     /* Strata 专家级三层全局缓存: 元数据/slab锁页 L2/O_DIRECT L3(借 vq_vstep 的 g_vsp 补丁) */
+#include "src/cuda/cuda_tier_init.inc.cu"   /* Strata 专家级三层全局缓存: blob 解析与显存池/RAM slab 初始化 */
+#include "src/cuda/cuda_tier_cache.inc.cu"  /* Strata 专家级三层全局缓存: Clock-LFU 淘汰与流式搬运执行器 */
+#include "src/cuda/cuda_tier_prefetch.inc.cu" /* Strata 专家级三层全局缓存: 注意力前瞻预取与耗时账本 */
 #include "src/cuda/cuda_bwd_moe.inc.cu"     /* 后训练反传: SwiGLU / 路由 / routed 专家(借 v41_vq_open·v41_vq_cw 解码与 g_v41_gr 增益覆盖) */
 #include "src/cuda/cuda_draft_attn.inc.cu"  /* 草稿器蒸馏(2026-10-07): 批量全可见块注意力前向(借 sparse_attn_mma 的打分/统计积木与 attn_split 的分段公式)/反向、陪审团、批量取行 */
 #include "src/cuda/cuda_v41_vision.inc.cu"  /* 视觉塔(2026-10-13): bias / 2D RoPE / 稠密注意力 / SwiGLU 对 / GELU / unfold / 行替换(借 v41_1 的暂存与 bf16 舍入) */

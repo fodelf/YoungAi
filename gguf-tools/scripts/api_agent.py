@@ -245,9 +245,27 @@ def cmd_step2(a):
     print(f"step2: {n} 个第二步请求体 → {a.out}(跳过 {skip})")
 
 
+def cmd_tasks(a):
+    """题单 → 抓包目录(11-03; 11-01 agentvis/agentani 两批是手敲 python 做的, 这里固化): 拿一份 dsh 真发出的首请求体(req_002.json: 系统提示 + 25 个工具
+    + 运行时快照)当模板, 只换第一个文本块(任务句), 每题一个 <out>/task_NNN/req_002.json + tasks.txt; 之后 resample → step2 → resample → rows --head 就是 v002 那条路。
+    为什么不跑 dsh 整趟抓包: 一趟 9 分钟 40 轮, 要的只是官方在这个上下文里的头两步。模板里声称的工作目录原样留着(step2 真跑工具后把临时目录路径换回它)。"""
+    body = json.load(open(a.template, encoding="utf-8"))
+    c = body["messages"][0]["content"]
+    if not (isinstance(c, list) and c and c[0].get("type") == "text"): sys.exit("★模板首条消息不是文本块开头, 不是 dsh 首请求体★")
+    tasks = [l.strip() for l in open(a.tasks, encoding="utf-8") if l.strip() and not l.startswith("#")]
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(a.out, "tasks.txt"), "w", encoding="utf-8") as f: f.write("\n".join(tasks) + "\n")
+    for i, t in enumerate(tasks, 1):
+        d = os.path.join(a.out, f"task_{i:03d}"); os.makedirs(d, exist_ok=True)
+        b = json.loads(json.dumps(body)); b["messages"][0]["content"][0]["text"] = t
+        json.dump(b, open(os.path.join(d, "req_002.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    print(f"tasks: {len(tasks)} 道 → {a.out}/task_NNN/req_002.json(模板 {a.template})")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
+    tk = sp.add_parser("tasks"); tk.add_argument("--template", required=True); tk.add_argument("--tasks", required=True); tk.add_argument("--out", required=True)
     r = sp.add_parser("resample"); r.add_argument("--key", required=True); r.add_argument("--captures", required=True); r.add_argument("--out", required=True); r.add_argument("--hf", required=True)
     r.add_argument("--model", default="deepseek-flash"); r.add_argument("--jobs", type=int, default=4); r.add_argument("--timeout", type=int, default=3600)
     w = sp.add_parser("rows"); w.add_argument("--raw", required=True); w.add_argument("--out", required=True); w.add_argument("--gguf", required=True); w.add_argument("--server", default="./ds4-server")
@@ -255,7 +273,7 @@ def main():
     s2 = sp.add_parser("step2"); s2.add_argument("--raw", required=True); s2.add_argument("--captures", required=True); s2.add_argument("--out", required=True)
     a = ap.parse_args()
     if a.cmd == "rows" and a.head and not (a.hf and a.head_raw): ap.error("--head 要同时给 --hf 和 --head-raw")
-    {"resample": cmd_resample, "rows": cmd_rows, "step2": cmd_step2}[a.cmd](a)
+    {"resample": cmd_resample, "rows": cmd_rows, "step2": cmd_step2, "tasks": cmd_tasks}[a.cmd](a)
 
 
 if __name__ == "__main__":

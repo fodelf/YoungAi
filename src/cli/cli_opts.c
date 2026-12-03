@@ -29,6 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "cli_internal.h"
+#include "src/core/core_tier_plan.h"
 
 int parse_int(const char *s, const char *opt) {
     char *end = NULL;
@@ -193,6 +194,8 @@ cli_config parse_options(int argc, char **argv) {
             exit(2);
         }
         if (dist_parse == DS4_DIST_CLI_MATCHED) continue;
+        if (!strcmp(arg, "--v41-no-engram")) { c.gen.v41_no_engram = 1; ds4_engine_v41_set_no_engram(1); continue; }
+        if (ds4_tier_parse_cli_arg(arg, &i, argc, argv)) continue;
 
         if (!strcmp(arg, "-p") || !strcmp(arg, "--prompt")) {
             if (c.gen.prompt) {
@@ -266,6 +269,8 @@ cli_config parse_options(int argc, char **argv) {
             /* 三文件部署的第三件(V4.1 形态): 与 --zchain 同构的增益目录, 表逐元素相乘。
              * 走全局 setter(同 --zchain-scale): ds4.h 已 500 行顶格, 不进 ds4_engine_opts。 */
             ds4_engine_v41_set_posttrain_dir(need_arg(&i, argc, argv, arg));
+        } else if (!strcmp(arg, "--posttrain-cal")) {
+            ds4_engine_v41_set_posttrain_cal_dir(need_arg(&i, argc, argv, arg));
         } else if (!strcmp(arg, "--engram-dir")) {
             ds4_engine_v41_set_engram_dir(need_arg(&i, argc, argv, arg));
         } else if (!strcmp(arg, "--score-nll")) {
@@ -373,22 +378,13 @@ cli_config parse_options(int argc, char **argv) {
             c.gen.dcap_path = need_arg(&i, argc, argv, arg);
         } else if (!strcmp(arg, "--dspark-capture-prompt")) {
             c.gen.dcap_prompt = parse_int(need_arg(&i, argc, argv, arg), arg);
-        } else if (!strcmp(arg, "--v41-no-engram")) {
-            c.gen.v41_no_engram = 1;
-        } else if (!strcmp(arg, "--v41-chunk")) {
-            c.gen.v41_chunk = atoi(need_arg(&i, argc, argv, arg));
-        } else if (!strcmp(arg, "--decoder-full")) {
-            c.gen.decoder_full = 1;
-        } else if (!strcmp(arg, "--no-dspark")) {
-            c.gen.no_dspark = 1;
-        } else if (!strcmp(arg, "--no-graph")) {
-            c.gen.no_graph = 1;
-        } else if (!strcmp(arg, "--no-vq-group")) {
-            c.gen.no_vq_group = 1;
-        } else if (!strcmp(arg, "--dspark")) {
-            c.gen.dspark = 1;
-        } else if (!strcmp(arg, "--emit-trace")) {
-            c.gen.emit_trace = 1;
+        } else if (!strcmp(arg, "--v41-chunk")) { c.gen.v41_chunk = atoi(need_arg(&i, argc, argv, arg));
+        } else if (!strcmp(arg, "--decoder-full")) { c.gen.decoder_full = 1;
+        } else if (!strcmp(arg, "--no-dspark")) { c.gen.no_dspark = 1;
+        } else if (!strcmp(arg, "--no-graph")) { c.gen.no_graph = 1;
+        } else if (!strcmp(arg, "--no-vq-group")) { c.gen.no_vq_group = 1;
+        } else if (!strcmp(arg, "--dspark")) { c.gen.dspark = 1;
+        } else if (!strcmp(arg, "--emit-trace")) { c.gen.emit_trace = 1;
         } else if (!strcmp(arg, "--dspark-block")) {
             c.gen.dspark_block = parse_int(need_arg(&i, argc, argv, arg), arg);
         } else if (!strcmp(arg, "--dspark-verify")) {

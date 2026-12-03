@@ -10,6 +10,7 @@
 #include "studio_internal.h"
 #include <dirent.h>
 #include <pthread.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -38,7 +39,16 @@ static long bj_time(const char *s) {
     return 0;
 }
 
+/* "2026-11-23T16:55:41+08:00"(北京时间 ISO-8601)→ 秒 */
+static long iso_time(const char *s) {
+    int y, mo, d, h, mi, se;
+    if (sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &se) != 6) return 0;
+    struct tm t = { 0 }; t.tm_year = y - 1900; t.tm_mon = mo - 1; t.tm_mday = d; t.tm_hour = h; t.tm_min = mi; t.tm_sec = se;
+    return (long)timegm(&t) - BJ_OFFSET;
+}
+
 static long mtime_of(const char *p) { struct stat st; return stat(p, &st) ? 0 : (long)st.st_mtime; }
+static long size_of(const char *p) { struct stat st; return stat(p, &st) ? 0 : (long)st.st_size; }
 
 /* ---- 官方 API 用量: 每个文件扫一遍记下来, 大小与修改时间不变就不再扫(rows/raw.jsonl 带 top-20 logprob, 32 轮合计 600+ MB) ---- */
 typedef struct { char path[TR_PATH]; long size, mt; double hit, miss, out; int calls; } use_ent;
@@ -113,17 +123,25 @@ static void clear_round(rl_round *r) {
     r->secs = r->eval0 = r->eval1 = r->gain = r->se = r->gen0 = r->gen1 = r->dec0 = r->dec1 = r->rows = RL_NONE;
 }
 static double cell_num(const char *c) { return (c && *c && *c != '-' && *c != '?') ? atof(c) : RL_NONE; }
-/* ckpt / 起点路径 → 标签: .../pt-vl029/ckpt_e01 → vl029; .../vstep-v17/ckpt_v04 → v17 */
+/* ckpt / 起点路径 → 标签: .../pt-vl029/ckpt_e01 → vl029; .../vstep-v17/ckpt_v04 → v17; .../vloop/r196a-... → r196a */
 static void path_tag(const char *p, char *out, size_t n) {
     out[0] = 0;
-    const char *s = strstr(p, "posttrain/"); if (!s) return;
-    s += 10; if (!strncmp(s, "pt-", 3)) s += 3; else if (!strncmp(s, "vstep-", 6)) s += 6;
-    snprintf(out, n, "%.*s", (int)strcspn(s, "/"), s);
+    const char *s = strstr(p, "posttrain/");
+    if (s) {
+        s += 10; if (!strncmp(s, "pt-", 3)) s += 3; else if (!strncmp(s, "vstep-", 6)) s += 6;
+        snprintf(out, n, "%.*s", (int)strcspn(s, "/"), s);
+        return;
+    }
+    if ((s = strstr(p, "vloop/"))) {
+        s += 6;
+        snprintf(out, n, "%.*s", (int)strcspn(s, "/"), s);
+    }
 }
 static const char *verdict_key(const char *v) {
     static const char *const M[][2] = { { "接力", "relay" }, { "起点", "chain" }, { "丢", "drop" }, { "留出升", "holdout" }, { "无ckpt", "nockpt" },
                                         { "料失败", "datafail" }, { "prep失败", "prepfail" }, { "当前最好", "base" } };
     for (size_t i = 0; i < sizeof M / sizeof M[0]; i++) if (!strcmp(v, M[i][0])) return M[i][1];
+    if (!strncmp(v, "丢/", strlen("丢/"))) return "drop";
     return "other";
 }
 static rl_round *round_slot(rl_state *s, int n) {
@@ -174,26 +192,40 @@ static void read_loop_log(rl_state *s, const char *vl) {
     free(ln); if (f) fclose(f);
 }
 
-/* train.log(core_ptrain.c 的 lf): 同一标签重跑会追加, 遇到新的 "step 0 " 就从头记 */
-static void read_train_log(rl_state *s, rl_round *r, rl_step **st, int *ns, int *cap) {
+static bool step_push(rl_step **st, int *ns, int *cap, rl_step v) {
+    if (*ns >= *cap) {
+        int nc = *cap ? *cap * 2 : 4096;
+        rl_step *nst = realloc(*st, (size_t)nc * sizeof **st);
+        if (!nst) return false;
+        *st = nst; *cap = nc;
+    }
+    (*st)[(*ns)++] = v;
+    return true;
+}
+
+/* train.log(core_ptrain.c 的 lf): 同一标签重跑会追加, 遇到新的 "step 0 " 就从头记; 也兜底读 rNNN-* 目录的 out/train.log */
+static void read_train_log(rl_state *s, rl_round *r, const char *rdir, rl_step **st, int *ns, int *cap) {
     char p[TR_PATH + 64]; snprintf(p, sizeof p, "%s/pt-%s/train.log", tr_ftd, r->tag);
     long mt = mtime_of(p);
     if (!mt) { snprintf(p, sizeof p, "%s/vstep-%s/train.log", tr_ftd, r->tag); mt = mtime_of(p); }
+    if (!mt && rdir && rdir[0]) { snprintf(p, sizeof p, "%.980s/out/train.log", rdir); mt = mtime_of(p); }
+    if (!mt && rdir && rdir[0]) { snprintf(p, sizeof p, "%.980s/train.log", rdir); mt = mtime_of(p); }
     FILE *f = mt ? fopen(p, "rb") : NULL;
     if (!f) return;
     const int first = *ns; char ln[512]; double tlast = 0; int ep_seen = 0;
     while (fgets(ln, sizeof ln, f)) {
-        unsigned step, ep; float loss, gn, t; double a, b, c, g, se, rows, gk; unsigned nq;
-        if (sscanf(ln, "step 0 eval_kl %lf train_kl %lf hold_kl %lf gen_kl %lf", &a, &b, &c, &gk) == 4) {
+        unsigned step, ep, moved; float loss, gn, t; double a, b, c, g, se, rows, gk; unsigned nq; int k;
+        if ((k = sscanf(ln, "step 0 eval_kl %lf train_kl %lf hold_kl %lf gen_kl %lf", &a, &b, &c, &gk)) >= 3) {
             *ns = first; r->steps = 0; ep_seen = 0; tlast = 0;
-            r->eval0 = a; r->gen0 = gk; r->eval1 = r->gen1 = r->gain = r->se = r->rows = r->dec1 = RL_NONE; r->nq = 0;
+            r->eval0 = a; r->gen0 = k == 4 ? gk : RL_NONE; r->eval1 = r->gen1 = r->gain = r->se = r->rows = r->dec1 = RL_NONE; r->nq = 0;
         } else if (sscanf(ln, "step %u ep %u loss %f gnorm %f t %f", &step, &ep, &loss, &gn, &t) == 5) {
-            if (*ns >= *cap) { *cap = *cap ? *cap * 2 : 4096; rl_step *nst = realloc(*st, (size_t)*cap * sizeof **st); if (!nst) break; *st = nst; }
-            (*st)[(*ns)++] = (rl_step){ r->n, (int)step, loss, gn, (long)t };   /* t 先存相对秒, 读完再换墙上时间 */
+            if (!step_push(st, ns, cap, (rl_step){ r->n, (int)step, loss, gn, (long)t })) break;   /* t 先存相对秒, 读完再换墙上时间 */
             r->steps = (int)step; tlast = t;
-        } else if (sscanf(ln, "epoch %u eval_kl %lf train_kl %lf hold_kl %lf gain %lf se %lf nq %u rows %lf gen_kl %lf", &ep, &a, &b, &c, &g, &se, &nq, &rows, &gk) == 9) {
+        } else if (sscanf(ln, "vround %u eval_kl %lf moved %u pred %lf batch_loss %lf after %lf frac %lf", &step, &a, &moved, &b, &c, &g, &se) == 7) {
+            r->eval1 = a;
+        } else if ((k = sscanf(ln, "epoch %u eval_kl %lf train_kl %lf hold_kl %lf gain %lf se %lf nq %u rows %lf gen_kl %lf", &ep, &a, &b, &c, &g, &se, &nq, &rows, &gk)) >= 8) {
             ep_seen = (int)ep;
-            if (!r->ep || (int)ep <= r->ep) { r->eval1 = a; r->gain = g; r->se = se; r->gen1 = gk; }   /* 选中的那轮(ckpt_eNN)的读数; 没选中信息就取最后一轮 */
+            if (!r->ep || (int)ep <= r->ep) { r->eval1 = a; r->gain = g; r->se = se; if (k == 9) r->gen1 = gk; }   /* 选中的那轮(ckpt_eNN)的读数; 没选中信息就取最后一轮 */
             r->nq += (int)nq; r->rows = (r->rows > RL_NONE / 2 ? r->rows : 0) + rows;
         } else if (sscanf(ln, "decision e%u kl %lf", &ep, &a) == 2) {
             if (ep == 0) r->dec0 = a; else if (!r->ep || (int)ep <= r->ep) r->dec1 = a;
@@ -201,9 +233,179 @@ static void read_train_log(rl_state *s, rl_round *r, rl_step **st, int *ns, int 
     }
     fclose(f);
     (void)ep_seen;
-    r->secs = tlast > 0 ? tlast : RL_NONE; r->train_end = mt;
-    for (int i = first; i < *ns; i++) (*st)[i].t = mt - (long)(tlast - (double)(*st)[i].t);   /* 最后一步 ≈ 文件最后写入; 往前按相对秒推 */
+    r->train_end = mt;
+    if (tlast > 0) {
+        r->secs = tlast;
+        if (!r->start && mt > (long)tlast) r->start = mt - (long)tlast;
+        for (int i = first; i < *ns; i++) (*st)[i].t = mt - (long)(tlast - (double)(*st)[i].t);   /* 最后一步 ≈ 文件最后写入; 往前按相对秒推 */
+    } else if (*ns > first) {
+        const int cnt = *ns - first; const long t0 = r->start && mt > r->start ? r->start : 0; const long dur = t0 ? mt - t0 : 0;
+        if (dur > 0) r->secs = (double)dur;
+        for (int i = 0; i < cnt; i++) (*st)[first + i].t = dur > 0 ? (t0 + (long)((double)(i + 1) / (double)cnt * (double)dur)) : mt;
+    } else r->secs = RL_NONE;
     (void)s;
+}
+
+/* ---- 独立复验目录(verify-vlNNN-*): diag=* / V 步补齐 timing.env / phases.log / train.log / verdict.txt ---- */
+typedef struct {
+    int n, score, chunks; long mt, train_start;
+    char path[TR_PATH], phase[48];
+    bool alive, active, vstep;
+} vdir_ent;
+
+static bool kv_num(const char *s, const char *key, double *out) {
+    const size_t kl = strlen(key);
+    for (const char *k = s; (k = strstr(k, key)); k += kl) {
+        if (k > s && ((k[-1] >= 'a' && k[-1] <= 'z') || (k[-1] >= 'A' && k[-1] <= 'Z') || (k[-1] >= '0' && k[-1] <= '9') || k[-1] == '_')) continue;
+        char *end = NULL; double v = strtod(k + kl, &end);
+        if (end != k + kl) { *out = v; return true; }
+    }
+    return false;
+}
+
+static vdir_ent *vdir_find(vdir_ent *vd, int nv, int n) {
+    for (int i = 0; i < nv; i++) if (vd[i].n == n) return &vd[i];
+    return NULL;
+}
+
+static int vdir_score(const char *dir, long *mt_out) {
+    char p[TR_PATH + 32]; int sc = 0; long mt = 0, t;
+    snprintf(p, sizeof p, "%.990s/train.log", dir); if (size_of(p) > 0) { sc += 4; if ((t = mtime_of(p)) > mt) mt = t; }
+    snprintf(p, sizeof p, "%.990s/verdict.txt", dir); if ((t = mtime_of(p))) { sc += 2; if (t > mt) mt = t; }
+    snprintf(p, sizeof p, "%.990s/result.json", dir); if ((t = mtime_of(p))) { sc += 2; if (t > mt) mt = t; }
+    snprintf(p, sizeof p, "%.990s/phases.log", dir); if ((t = mtime_of(p))) { sc += 1; if (t > mt) mt = t; }
+    snprintf(p, sizeof p, "%.990s/timing.env", dir); if (mtime_of(p)) sc += 1;
+    *mt_out = mt ? mt : mtime_of(dir);
+    return sc;
+}
+
+static void read_verify_meta(rl_round *r, vdir_ent *vd) {
+    char p[TR_PATH + 32]; size_t n = 0; char *t;
+    snprintf(p, sizeof p, "%.990s/timing.env", vd->path);
+    if ((t = tr_slurp(p, &n))) {
+        double v = 0;
+        if (!r->start && (kv_num(t, "START_TS=", &v) || kv_num(t, "START=", &v)) && v > 1e9) r->start = (long)v;
+        free(t);
+    }
+    snprintf(p, sizeof p, "%.990s/train.cfg", vd->path);
+    const bool has_cfg = mtime_of(p) > 0;
+    if (!r->from[0] && (t = tr_slurp(p, &n))) {
+        for (char *ln = t, *nl; ln && *ln; ln = nl ? nl + 1 : NULL) {
+            nl = strchr(ln, '\n'); if (nl) *nl = 0;
+            if (!strncmp(ln, "init=", 5)) { path_tag(ln + 5, r->from, sizeof r->from); break; }
+        }
+        free(t);
+    }
+    snprintf(p, sizeof p, "%.990s/phases.log", vd->path);
+    if ((t = tr_slurp(p, &n))) {
+        for (char *ln = t, *nl; ln && *ln; ln = nl ? nl + 1 : NULL) {
+            nl = strchr(ln, '\n'); if (nl) *nl = 0;
+            const long ts = iso_time(ln);
+            if (ts && !r->start) r->start = ts;
+            const char *ph = strstr(ln, "phase=");
+            if (ph) {
+                ph += 6;
+                snprintf(vd->phase, sizeof vd->phase, "%.*s", (int)strcspn(ph, " \t\r\n"), ph);
+                if (!strncmp(vd->phase, "train", 5) && ts > vd->train_start) vd->train_start = ts;
+            }
+        }
+        free(t);
+    }
+    snprintf(p, sizeof p, "%.990s/result.json", vd->path);
+    const long res_mt = mtime_of(p);
+    snprintf(p, sizeof p, "%.990s/verdict.txt", vd->path);
+    const long vd_mt = mtime_of(p);
+    if (vd_mt && (t = tr_slurp(p, &n))) {
+        char *nl = strchr(t, '\n'); if (nl) *nl = 0;
+        double cand = 0, tot = 0, kl = 0, d0 = 0, d1 = 0;
+        if (r->same <= RL_NONE / 2 && (kv_num(t, "candidate=", &cand) || kv_num(t, "cand_fp4=", &cand) || kv_num(t, "cand_full=", &cand))
+            && kv_num(t, "total=", &tot) && tot > 0 && cand >= 1 && cand <= tot) r->same = 100.0 * cand / tot;
+        if (r->kld <= RL_NONE / 2 && (kv_num(t, "main_kl=", &kl) || kv_num(t, "fp4_kl=", &kl) || kv_num(t, "full_kl=", &kl)) && kl > 0) r->kld = kl;
+        if (r->eval0 <= RL_NONE / 2 && kv_num(t, "dev_base=", &d0) && d0 > 0) r->eval0 = d0;
+        if (r->eval1 <= RL_NONE / 2 && kv_num(t, "dev_candidate=", &d1) && d1 > 0) r->eval1 = d1;
+        if (!r->verdict[0]) {
+            if (!strncmp(t, "REJECT", 6)) snprintf(r->verdict, sizeof r->verdict, "drop");
+            else if (!strncmp(t, "DIAGNOSTIC", 10) || strstr(t, "diagnostic=")) snprintf(r->verdict, sizeof r->verdict, "other");
+            else if (!strncmp(t, "REVIEW_READY", 12) && res_mt) snprintf(r->verdict, sizeof r->verdict, "drop");
+        }
+        free(t);
+    }
+    if (!r->verdict[0] && res_mt) {
+        const char *vk = "other"; snprintf(p, sizeof p, "%.990s/result.json", vd->path);
+        if ((t = tr_slurp(p, &n))) {
+            if (strstr(t, "TRUST_REGION_REVERT")) vk = "holdout";
+            else if (strstr(t, "TIMEOUT") || strstr(t, "MEM_WATCHDOG")) vk = "nockpt";
+            else if (strstr(t, "\"REJECT")) vk = "drop";
+            free(t);
+        }
+        snprintf(r->verdict, sizeof r->verdict, "%s", vk);
+    }
+    if (r->smin <= RL_NONE / 2) {
+        static const char *const MF[] = { "main_fp4.metrics", "main_candidate.metrics" };
+        for (int mi = 0; mi < 2 && r->smin <= RL_NONE / 2; mi++) {
+            snprintf(p, sizeof p, "%.990s/%s", vd->path, MF[mi]);
+            if ((t = tr_slurp(p, &n))) {
+                const char *q = strstr(t, "Σmin = ");
+                if (q) { const double v = atof(q + strlen("Σmin = ")); if (v > 0 && v <= 1.0) r->smin = v; }
+                free(t);
+            }
+        }
+    }
+    if (r->verdict[0] && !r->end) r->end = res_mt ? res_mt : vd_mt;
+    if (!r->kind[0]) snprintf(r->kind, sizeof r->kind, "%s", has_cfg ? "pt" : "diag");
+    if (!r->verdict[0] && !res_mt) {
+        snprintf(p, sizeof p, "%.990s/entry.pid", vd->path);
+        if ((t = tr_slurp(p, &n))) { const int pid = atoi(t); free(t); if (pid > 1 && kill((pid_t)pid, 0) == 0) vd->alive = true; }
+    }
+}
+
+/* diag=* / V 步的实时输出在 verify-vlNNN-<desc>/train.log: 识别 [tail] / [keep] / [optcheck] / [V步] 与实时前向块数 */
+static void read_verify_train_log(rl_round *r, vdir_ent *vd, rl_step **st, int *ns, int *cap, bool want_steps, bool want_live) {
+    char p[TR_PATH + 32]; snprintf(p, sizeof p, "%.990s/train.log", vd->path);
+    const long mt = mtime_of(p);
+    if (!mt || size_of(p) <= 0) return;
+    FILE *f = fopen(p, "rb");
+    if (!f) return;
+    const int first = *ns; char *ln = NULL; size_t lcap = 0;
+    int kstep = 0; double total_tok = 0;
+    while (getline(&ln, &lcap, f) > 0) {
+        const char *q;
+        if (!vd->active && (strstr(ln, "[keep]") || strstr(ln, "[tail]") || strstr(ln, "[optcheck]") || strstr(ln, "[v41] pos "))) vd->active = true;
+        if (!vd->vstep && strstr(ln, "[V步]")) vd->vstep = true;
+        if (want_live) for (q = ln; (q = strstr(q, "L39 ok ")); q += 7) vd->chunks++;
+        if (!r->nq && (q = strstr(ln, "ds4: [ptrain] 料:"))) { const char *tr = strstr(q, "训练 "); if (tr) r->nq = atoi(tr + strlen("训练 ")); }
+        if (!want_steps) continue;
+        if ((q = strstr(ln, "[keep] frozen_base ")) || (q = strstr(ln, "[tail] baseline="))) kv_num(q, "total=", &total_tok);
+        if ((q = strstr(ln, "[tail] step="))) {
+            double snum = 0, loss = 0, gn = 0;
+            if (kv_num(q, "step=", &snum) && kv_num(q, "after=", &loss) && kv_num(q, "gnorm=", &gn) && snum > 0) {
+                if (!step_push(st, ns, cap, (rl_step){ r->n, (int)snum, (float)loss, (float)gn, 0 })) break;
+                r->steps = (int)snum;
+            }
+        } else if ((q = strstr(ln, "[keep] candidate objective_before="))) {
+            double loss = 0, gn = 0;
+            if (kv_num(q, "after=", &loss) && kv_num(q, "gnorm=", &gn)) {
+                if (!step_push(st, ns, cap, (rl_step){ r->n, ++kstep, (float)loss, (float)gn, 0 })) break;
+                r->steps = kstep;
+            }
+        } else if ((q = strstr(ln, "[optcheck] arm=1 step="))) {
+            double snum = 0, loss = 0, gn = 0;
+            if (kv_num(q, "step=", &snum) && kv_num(q, "loss=", &loss) && kv_num(q, "gnorm=", &gn) && snum > 0) {
+                if (!step_push(st, ns, cap, (rl_step){ r->n, (int)snum, (float)loss, (float)gn, 0 })) break;
+                r->steps = (int)snum;
+            }
+        }
+    }
+    free(ln); fclose(f);
+    const long t0 = vd->train_start ? vd->train_start : r->start;
+    const long dur = (t0 && mt > t0) ? (mt - t0) : 0;
+    if (mt > r->train_end) r->train_end = mt;
+    if (dur > 0 && (r->secs <= RL_NONE / 2 || want_live)) r->secs = (double)dur;
+    if (want_steps) {
+        if (r->rows <= RL_NONE / 2 && total_tok > 0 && r->steps > 0) r->rows = total_tok * (double)r->steps;
+        const int cnt = *ns - first;
+        for (int i = 0; i < cnt; i++) (*st)[first + i].t = (t0 && dur > 0) ? (t0 + (long)((double)(i + 1) / (double)cnt * (double)dur)) : mt;
+    }
 }
 
 /* 料的题数: rows.log "短行: 题 60 / ok 47" ; raw.log "→ 11 篇" */
@@ -215,26 +417,134 @@ static void read_data_counts(rl_round *r, const char *rdir) {
     if ((t = tr_slurp(p, &n))) { const char *m = strstr(t, "裸续写流: "); m = m ? strstr(m, "→ ") : NULL; if (m) r->docs = atoi(m + strlen("→ ")); free(t); }
 }
 
+/* ---- 实验目录(rNNN / rNNN-*): 兜底补齐 train.log、eval am.txt、data cfg ---- */
+typedef struct { int n, score; long mt; char path[TR_PATH]; } rdir_ent;
+
+static rdir_ent *rdir_find(rdir_ent *rd, int nr, int n) {
+    for (int i = 0; i < nr; i++) if (rd[i].n == n) return &rd[i];
+    return NULL;
+}
+
+static int rdir_score(const char *dir, long *mt_out) {
+    char p[TR_PATH + 32]; int sc = 0; long mt = 0, t;
+    snprintf(p, sizeof p, "%.980s/out/train.log", dir); if (size_of(p) > 0) { sc += 4; if ((t = mtime_of(p)) > mt) mt = t; }
+    snprintf(p, sizeof p, "%.980s/train.log", dir); if (size_of(p) > 0) { sc += 3; if ((t = mtime_of(p)) > mt) mt = t; }
+    snprintf(p, sizeof p, "%.980s/eval", dir); if ((t = mtime_of(p))) { sc += 2; if (t > mt) mt = t; }
+    snprintf(p, sizeof p, "%.980s/GEN_DONE", dir); if ((t = mtime_of(p))) { sc += 1; if (t > mt) mt = t; }
+    snprintf(p, sizeof p, "%.980s/rows.log", dir); if ((t = mtime_of(p))) { sc += 1; if (t > mt) mt = t; }
+    *mt_out = mt ? mt : mtime_of(dir);
+    return sc;
+}
+
+static void parse_am_txt(const char *path, double *kld, double *same, double *smin) {
+    size_t n = 0; char *t = tr_slurp(path, &n);
+    if (!t) return;
+    const char *q;
+    if (kld && *kld <= RL_NONE / 2 && (q = strstr(t, "Mean KLD"))) {
+        const char *eq = strchr(q, '=');
+        if (eq) { const double v = atof(eq + 1); if (v > 0 && v < 10.0) *kld = v; }
+    }
+    if (same && *same <= RL_NONE / 2 && (q = strstr(t, "Same top token"))) {
+        const char *eq = strchr(q, '=');
+        if (eq) { const double v = atof(eq + 1); if (v > 0 && v <= 100.0) *same = v; }
+    }
+    if (smin && *smin <= RL_NONE / 2 && (q = strstr(t, "Σmin = "))) {
+        const double v = atof(q + strlen("Σmin = "));
+        if (v > 0 && v <= 1.0) *smin = v;
+    }
+    free(t);
+}
+
+static void read_rdir_meta(rl_round *r, const rdir_ent *rd) {
+    char p[TR_PATH + 64], pat[32];
+    snprintf(pat, sizeof pat, "r%d", r->n);
+    if (!r->from[0]) {
+        snprintf(p, sizeof p, "%.980s/data", rd->path);
+        DIR *d = opendir(p); struct dirent *de;
+        while (d && (de = readdir(d))) {
+            const size_t L = strlen(de->d_name);
+            if (L <= 4 || strcmp(de->d_name + L - 4, ".cfg")) continue;
+            char cp[TR_PATH + 128]; snprintf(cp, sizeof cp, "%.960s/%.120s", p, de->d_name);
+            size_t n = 0; char *t = tr_slurp(cp, &n);
+            if (t) {
+                for (char *ln = t, *nl; ln && *ln; ln = nl ? nl + 1 : NULL) {
+                    nl = strchr(ln, '\n'); if (nl) *nl = 0;
+                    if (!strncmp(ln, "init=", 5)) { path_tag(ln + 5, r->from, sizeof r->from); break; }
+                }
+                free(t);
+            }
+            if (r->from[0]) break;
+        }
+        if (d) closedir(d);
+    }
+    if (r->kld <= RL_NONE / 2 || r->same <= RL_NONE / 2 || r->smin <= RL_NONE / 2
+        || r->wkld <= RL_NONE / 2 || r->wsame <= RL_NONE / 2) {
+        char ev[TR_PATH + 32]; snprintf(ev, sizeof ev, "%.980s/eval", rd->path);
+        DIR *d = opendir(ev); struct dirent *de;
+        char best_cj[TR_PATH + 128] = "", best_wt[TR_PATH + 128] = "";
+        long cj_mt = 0, wt_mt = 0; int cj_pri = -1, wt_pri = -1;
+        while (d && (de = readdir(d))) {
+            const size_t L = strlen(de->d_name);
+            if (L <= 7 || strcmp(de->d_name + L - 7, ".am.txt")) continue;
+            if (strstr(de->d_name, "_init") || strstr(de->d_name, "grclamp")) continue;
+            char fp[TR_PATH + 128]; snprintf(fp, sizeof fp, "%.960s/%.120s", ev, de->d_name);
+            const long mt = mtime_of(fp);
+            const int pri = strstr(de->d_name, pat) ? 1 : 0;
+            if (strstr(de->d_name, "code_judge")) {
+                if (pri > cj_pri || (pri == cj_pri && mt > cj_mt)) { cj_pri = pri; cj_mt = mt; snprintf(best_cj, sizeof best_cj, "%s", fp); }
+            } else if (strstr(de->d_name, "wt2")) {
+                if (pri > wt_pri || (pri == wt_pri && mt > wt_mt)) { wt_pri = pri; wt_mt = mt; snprintf(best_wt, sizeof best_wt, "%s", fp); }
+            }
+        }
+        if (d) closedir(d);
+        if (best_cj[0]) parse_am_txt(best_cj, &r->kld, &r->same, &r->smin);
+        if (best_wt[0]) parse_am_txt(best_wt, &r->wkld, &r->wsame, NULL);
+    }
+    if (!r->kind[0] && (r->steps > 0 || r->kld > RL_NONE / 2)) snprintf(r->kind, sizeof r->kind, "pt");
+}
+
 static int cmp_round(const void *a, const void *b) { return ((const rl_round *)a)->n - ((const rl_round *)b)->n; }
 
 /* 正在跑的那一轮在哪一步: 料 → (FP 锚) → 装载与第 0 步评估 → 训练 → 判决(轮末评估 + 四把尺)。只看文件, 不看进程内部 */
-static void live_phase(rl_state *s, const char *vl) {
-    rl_round *r = NULL;
-    for (int i = 0; i < s->nr; i++) if (!s->r[i].verdict[0] && (!r || s->r[i].n < r->n)) r = &s->r[i];
+static void live_phase(rl_state *s, const char *vl, vdir_ent *vd, int nv, rdir_ent *rd_arr, int nrd) {
+    rl_round *r = NULL; vdir_ent *rvd = NULL;
+    for (int i = 0; i < s->nr; i++) {
+        if (s->r[i].verdict[0]) continue;
+        vdir_ent *v = vdir_find(vd, nv, s->r[i].n);
+        if (v && v->alive) { r = &s->r[i]; rvd = v; break; }
+        if (!r || s->r[i].train_end > r->train_end || (s->r[i].train_end == r->train_end && s->r[i].n > r->n)) { r = &s->r[i]; rvd = v; }
+    }
     if (!r) return;
-    char rd[TR_PATH + 64], p[TR_PATH * 2]; snprintf(rd, sizeof rd, "%.960s/r%03d", vl, r->n);
+    rdir_ent *rde = rdir_find(rd_arr, nrd, r->n);
+    char rd[TR_PATH + 64], p[TR_PATH * 2];
+    if (rde) snprintf(rd, sizeof rd, "%s", rde->path); else snprintf(rd, sizeof rd, "%.960s/r%03d", vl, r->n);
     s->live_n = r->n; snprintf(s->live_tag, sizeof s->live_tag, "%s", r->tag);
+    s->live_eval0 = r->eval0;
     const char *ph = "data";
-    snprintf(p, sizeof p, "%s/GEN_DONE", rd);
-    if (mtime_of(p) || (r->train_end && r->train_end >= r->start)) {   /* 复验复用旧料, 没有本轮 GEN_DONE, 但已有训练日志。 */
+    if (rvd) {
         ph = "load";
-        snprintf(p, sizeof p, "%s/fp/anchor.log", rd); const long an = mtime_of(p);
-        snprintf(p, sizeof p, "%s/fp/teacher.ptf", rd);
-        if (an && !mtime_of(p) && !r->train_end) ph = "anchor";
-        if (r->train_end && (!r->start || r->train_end >= r->start)) {
-            ph = r->steps ? (r->eval1 > RL_NONE / 2 ? "judge" : "train") : "eval0";
-            for (int i = s->ns - 1; i >= 0; i--) if (s->st[i].n == r->n) { s->live_step = s->st[i].step; s->live_loss = s->st[i].loss; break; }
-            s->live_t = r->secs > RL_NONE / 2 ? r->secs : 0;
+        if (!strncmp(rvd->phase, "margin", 6) || !strncmp(rvd->phase, "eval", 4) || !strncmp(rvd->phase, "main", 4) || !strncmp(rvd->phase, "promote", 7)) ph = "judge";
+        else if (r->steps > 0 || rvd->active) ph = "train";
+        else if (rvd->phase[0] && strncmp(rvd->phase, "train", 5)) ph = "eval0";
+        for (int i = s->ns - 1; i >= 0; i--) if (s->st[i].n == r->n) { s->live_step = s->st[i].step; s->live_loss = s->st[i].loss; break; }
+        s->live_t = r->secs > RL_NONE / 2 ? r->secs : (rvd->train_start && time(NULL) > rvd->train_start ? (double)(time(NULL) - rvd->train_start) : 0);
+        s->live_chunks = rvd->chunks;
+        if (rvd->vstep) snprintf(s->live_mode, sizeof s->live_mode, "vstep");
+    } else {
+        snprintf(p, sizeof p, "%s/GEN_DONE", rd);
+        const bool has_gen = mtime_of(p) > 0;
+        snprintf(p, sizeof p, "%s/onpolicy/fp.log", rd);
+        const bool has_fp = size_of(p) > 0;
+        if (has_gen || has_fp || (r->train_end && r->train_end >= r->start)) {   /* 复验复用旧料, 没有本轮 GEN_DONE, 但已有训练日志或 FP 锚日志。 */
+            ph = has_fp && !r->train_end ? "anchor" : "load";
+            snprintf(p, sizeof p, "%s/fp/anchor.log", rd); const long an = mtime_of(p);
+            snprintf(p, sizeof p, "%s/fp/teacher.ptf", rd);
+            if (an && !mtime_of(p) && !r->train_end) ph = "anchor";
+            if (r->train_end && (!r->start || r->train_end >= r->start)) {
+                ph = r->steps ? (r->eval1 > RL_NONE / 2 ? "judge" : "train") : "eval0";
+                for (int i = s->ns - 1; i >= 0; i--) if (s->st[i].n == r->n) { s->live_step = s->st[i].step; s->live_loss = s->st[i].loss; break; }
+                s->live_t = r->secs > RL_NONE / 2 ? r->secs : 0;
+            }
         }
     }
     snprintf(s->live_phase, sizeof s->live_phase, "%s", ph);
@@ -242,24 +552,65 @@ static void live_phase(rl_state *s, const char *vl) {
 }
 
 void rl_scan(rl_state *s) {
-    rl_step *keep = s->st; memset(s, 0, sizeof *s); s->st = keep;
+    rl_step *keep = s->st; memset(s, 0, sizeof *s); s->st = keep; s->live_eval0 = RL_NONE;
     clear_round(&s->base);
     char vl[TR_PATH + 64]; snprintf(vl, sizeof vl, "%.900s/gguf/go-onebit/evo/vloop", tr_root);
     read_ledger(s, vl);
-    /* 盘上已有料目录但账本还没这一轮的(正在跑的、料在并行出的)也列出来: 花费要算进去 */
+    vdir_ent *vd = calloc(RL_MAX_ROUNDS, sizeof *vd); int nv = 0;
+    rdir_ent *rd_arr = calloc(RL_MAX_ROUNDS, sizeof *rd_arr); int nrd = 0;
+    /* 盘上已有料/实验目录(rNNN / rNNN-*)或复验目录(verify-vlNNN-*)但账本还没这一轮的也列出来 */
     DIR *d = opendir(vl); struct dirent *de;
-    while (d && (de = readdir(d))) if (de->d_name[0] == 'r' && de->d_name[1] >= '0' && de->d_name[1] <= '9') round_slot(s, atoi(de->d_name + 1));
+    while (d && (de = readdir(d))) {
+        if (de->d_name[0] == 'r' && de->d_name[1] >= '0' && de->d_name[1] <= '9') {
+            char fp[TR_PATH]; snprintf(fp, sizeof fp, "%.700s/%.250s", vl, de->d_name);
+            struct stat st; if (stat(fp, &st) || !S_ISDIR(st.st_mode)) continue;
+            const int n = atoi(de->d_name + 1);
+            if (n <= 0) continue;
+            round_slot(s, n);
+            if (rd_arr) {
+                long mt = 0; const int sc = rdir_score(fp, &mt);
+                rdir_ent *e = rdir_find(rd_arr, nrd, n);
+                if (!e && nrd < RL_MAX_ROUNDS) { e = &rd_arr[nrd++]; e->n = n; e->score = -1; }
+                if (e && (sc > e->score || (sc == e->score && mt > e->mt))) {
+                    e->score = sc; e->mt = mt; snprintf(e->path, sizeof e->path, "%s", fp);
+                }
+            }
+        } else if (vd && !strncmp(de->d_name, "verify-vl", 9) && de->d_name[9] >= '0' && de->d_name[9] <= '9') {
+            char fp[TR_PATH]; snprintf(fp, sizeof fp, "%.700s/%.250s", vl, de->d_name);
+            struct stat st; if (stat(fp, &st) || !S_ISDIR(st.st_mode)) continue;
+            long mt = 0; const int sc = vdir_score(fp, &mt);
+            if (sc <= 0) continue;
+            const int n = atoi(de->d_name + 9);
+            if (n <= 0) continue;
+            round_slot(s, n);
+            vdir_ent *e = vdir_find(vd, nv, n);
+            if (!e && nv < RL_MAX_ROUNDS) { e = &vd[nv++]; e->n = n; }
+            if (e && (sc > e->score || (sc == e->score && mt > e->mt))) {
+                e->score = sc; e->mt = mt; snprintf(e->path, sizeof e->path, "%s", fp);
+            }
+        }
+    }
     if (d) closedir(d);
     read_loop_log(s, vl);
     qsort(s->r, (size_t)s->nr, sizeof s->r[0], cmp_round);
     int cap = 0; s->ns = 0; free(s->st); s->st = NULL;
+    bool v_alive = false;
     for (int i = 0; i < s->nr; i++) {
-        rl_round *r = &s->r[i]; char rd[TR_PATH + 64]; snprintf(rd, sizeof rd, "%.960s/r%03d", vl, r->n);
-        read_train_log(s, r, &s->st, &s->ns, &cap);
+        rl_round *r = &s->r[i];
+        rdir_ent *rde = rd_arr ? rdir_find(rd_arr, nrd, r->n) : NULL;
+        char rd[TR_PATH + 64];
+        if (rde) snprintf(rd, sizeof rd, "%s", rde->path); else snprintf(rd, sizeof rd, "%.960s/r%03d", vl, r->n);
+        vdir_ent *v = vd ? vdir_find(vd, nv, r->n) : NULL;
+        if (v) { read_verify_meta(r, v); if (v->alive) v_alive = true; }
+        read_train_log(s, r, rde ? rde->path : NULL, &s->st, &s->ns, &cap);
+        if (v && (r->steps == 0 || !r->verdict[0] || r->secs <= RL_NONE / 2)) read_verify_train_log(r, v, &s->st, &s->ns, &cap, r->steps == 0, !r->verdict[0]);
+        if (rde) read_rdir_meta(r, rde);
         read_data_counts(r, rd); round_cost(rd, r);
         if (r->n == 1) { char p[TR_PATH * 2]; snprintf(p, sizeof p, "%s/q.log", rd); const long t = mtime_of(p); if (t && (!s->camp_start || t < s->camp_start)) s->camp_start = t; }
     }
-    tr_procs p; tr_proc_scan(&p);   /* 单轮复验直接起训练器, 判决时才进入 vstep_spark.sh。 */
-    s->running = p.training || tr_proc_kill("vstep_loop_spark.sh", 0) > 0 || tr_proc_kill("vstep_spark.sh", 0) > 0;
-    if (s->running) live_phase(s, vl);
+    tr_procs p; tr_proc_scan(&p);   /* 单轮复验直接起训练器或包在 with_model_stopped_spark.sh 里, 判决时才进入 vstep_spark.sh。 */
+    s->running = p.training || v_alive || tr_proc_kill("vstep_loop_spark.sh", 0) > 0
+                 || tr_proc_kill("vstep_spark.sh", 0) > 0 || tr_proc_kill("with_model_stopped_spark.sh", 0) > 0;
+    if (s->running) live_phase(s, vl, vd, nv, rd_arr, nrd);
+    free(rd_arr); free(vd);
 }

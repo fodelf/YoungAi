@@ -34,27 +34,54 @@ __device__ __forceinline__ static uint32_t vqs_code(uint32_t w0, uint32_t w1, ui
 }
 template <uint32_t N>
 __device__ __forceinline__ static void vqs_cp(uint8_t *dst, const void *src) {   /* N = 16 走 .cg(只进 L2), 8/4 走 .ca */
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     if (N == 16u) asm volatile("cp.async.cg.shared.global [%0], [%1], 16;" :: "r"((uint32_t)__cvta_generic_to_shared(dst)), "l"(src) : "memory");
     else asm volatile("cp.async.ca.shared.global [%0], [%1], %2;" :: "r"((uint32_t)__cvta_generic_to_shared(dst)), "l"(src), "n"(N) : "memory");
+#else
+    memcpy(dst, src, N);
+#endif
 }
-__device__ __forceinline__ static void vqs_commit() { asm volatile("cp.async.commit_group;" ::: "memory"); }
-template <int N> __device__ __forceinline__ static void vqs_wait() { asm volatile("cp.async.wait_group %0;" :: "n"(N) : "memory"); }
+__device__ __forceinline__ static void vqs_commit() {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
+    asm volatile("cp.async.commit_group;" ::: "memory");
+#endif
+}
+template <int N> __device__ __forceinline__ static void vqs_wait() {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
+    asm volatile("cp.async.wait_group %0;" :: "n"(N) : "memory");
+#endif
+}
 __device__ __forceinline__ static void vqs_pf_l2(const void *p, uint32_t bytes) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
     asm volatile("cp.async.bulk.prefetch.L2.global [%0], %1;" :: "l"(p), "r"(bytes) : "memory");
+#elif defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+    (void)bytes; asm volatile("prefetch.global.L2 [%0];" :: "l"(p));
+#else
+    (void)p; (void)bytes;
+#endif
 }
 __device__ __forceinline__ static uint32_t vqs_e4m3x2_bf16x2(uint32_t two) {
-    uint32_t hh, o;
-    asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(hh) : "h"((unsigned short)(two & 0xffffu)));
+    const uint32_t hh = ds4_e4m3x2_to_f16x2_u32(two);
     const float lo = __half2float(__ushort_as_half((unsigned short)(hh & 0xffffu))), hi = __half2float(__ushort_as_half((unsigned short)(hh >> 16)));
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
+    uint32_t o;
     asm("cvt.rn.bf16x2.f32 %0, %1, %2;" : "=r"(o) : "f"(hi), "f"(lo));
     return o;
+#else
+    const __nv_bfloat162 b2 = __floats2bfloat162_rn(lo, hi);
+    uint32_t o; memcpy(&o, &b2, 4); return o;
+#endif
 }
 /* D = A·B(C 恒 +0, 输出单独一组寄存器)。不用 vqm_mma(t, …) 配 t = {0}: 那是 "+f" 读写约束, ptxas 把 D 排进 A 那组寄存器,
  * A 片段在多片 token 间复用时每条 HMMA 前要 4 条 MOV 重拼 A(10-03 SASS: 一段 32 条 HMMA 配 128 条 MOV)。数值同(C = +0)。 */
 __device__ __forceinline__ static void vqs_mma0(float *d, const uint32_t *a, uint32_t b0, uint32_t b1) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%10,%10,%10,%10};"
                  : "=f"(d[0]), "=f"(d[1]), "=f"(d[2]), "=f"(d[3])
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1), "f"(0.f));
+#else
+    (void)a; (void)b0; (void)b1; d[0] = d[1] = d[2] = d[3] = 0.f;
+#endif
 }
 /* shared 字节: 码本(E4M3 nc×8) + S 段 × (位流 256 行 × 12·RS B + 位平面 256 × 4 B + 激活 NTM × 128·RS B) */
 static constexpr uint32_t vqs_smem(uint32_t cbb, int ext, uint32_t rs, uint32_t s) {

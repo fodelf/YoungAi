@@ -76,6 +76,7 @@ __device__ __forceinline__ static void ds4_attn_mma_gather_keys(
 __device__ __forceinline__ static void ds4_attn_mma_scores(
         float *stile, float *spart, const __nv_bfloat16 *qs, const __nv_bfloat16 *ks,
         const int *valid, uint32_t nt, float scale) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     namespace wmma = nvcuda::wmma;
     const uint32_t warp = threadIdx.x >> 5;
     wmma::fragment<wmma::matrix_a, 16, 16, 16, __nv_bfloat16, wmma::row_major> a;
@@ -98,8 +99,12 @@ __device__ __forceinline__ static void ds4_attn_mma_scores(
         stile[e] = (k < nt && valid[k]) ? v * scale : -1e30f;
     }
     __syncthreads();
+#else
+    (void)stile; (void)spart; (void)qs; (void)ks; (void)valid; (void)nt; (void)scale;
+#endif
 }
 
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
 /* 同上, 但 A 片(Q)来自调用方寄存器里常驻的 4 个 fragment, 不再每个键块从 shared 重载(2026-10-20, 解码 seg 核用; 微基准 V11)。
  * 为什么另写一份而不改上面: cuda_draft_attn.inc.cu(草稿器蒸馏的批量块注意力)还在用 qs 住 shared 的那份, 它一个字没动。
  * ★逐位同★: qa[s] 的内容就是上面 load_matrix_sync(a, qs + d0) 装出来的同一片, k 步序、spart 固定序相加全同。 */
@@ -128,6 +133,7 @@ __device__ __forceinline__ static void ds4_attn_mma_scores_rq(
     }
     __syncthreads();
 }
+#endif
 
 /* 一个键块的在线 max/sum, 并行版(2026-09-29, 微基准 V7): warp w 管头 2w(lane 0..15)与 2w+1(lane 16..31), 每 lane 一个键。
  * 原来 16 个线程各自串行做 16 次 fmaxf + 16 次 expf, 其余 240 个线程干等。
@@ -160,16 +166,28 @@ __device__ __forceinline__ static void ds4_attn_mma_stats(const float *stile, fl
  * 门 = 五指标/PPL(与 09-15 mma 版落地同一规矩)。解码 seg 核(cuda_v41_attn_mma_decode.inc.cu)一个字没动, 投机 == 纯解码逐字节门照旧。 */
 #define DS4_ATTN_FA_LD 520u   /* 键片行距(bf16 元素) */
 __device__ __forceinline__ static void ds4_fa_ldsm4(uint32_t *r, const void *p) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     const uint32_t a = (uint32_t)__cvta_generic_to_shared(p);
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];" : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3]) : "r"(a));
+#else
+    (void)p; r[0] = r[1] = r[2] = r[3] = 0u;
+#endif
 }
 __device__ __forceinline__ static void ds4_fa_ldsm4t(uint32_t *r, const void *p) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     const uint32_t a = (uint32_t)__cvta_generic_to_shared(p);
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0,%1,%2,%3}, [%4];" : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3]) : "r"(a));
+#else
+    (void)p; r[0] = r[1] = r[2] = r[3] = 0u;
+#endif
 }
 __device__ __forceinline__ static void ds4_fa_mma(float *c, const uint32_t *a, uint32_t b0, uint32_t b1) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
                  : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3]) : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+#else
+    (void)c; (void)a; (void)b0; (void)b1;
+#endif
 }
 __device__ __forceinline__ static uint32_t ds4_fa_bf16x2(float lo, float hi) {
     return (__float_as_uint(v41_bf16r(lo)) >> 16) | (__float_as_uint(v41_bf16r(hi)) & 0xffff0000u);
@@ -338,7 +356,7 @@ static int ds4_sparse_attn_mma_launch(float *o, const float *q, const float *kvw
                                       const int32_t *idx, const float *sink, uint32_t n_tok, uint32_t pos0,
                                       uint32_t window, uint32_t ng, uint32_t topk, uint32_t n_head,
                                       uint32_t head_dim, float scale, uint32_t win_lo) {
-    if (head_dim != DS4_ATTN_MMA_HD || (n_head % DS4_ATTN_MMA_HEADS) || n_tok < 64u) return 0;
+    if (ds4_cc_major() < 8 || head_dim != DS4_ATTN_MMA_HD || (n_head % DS4_ATTN_MMA_HEADS) || n_tok < 64u) return 0;
     static int s_ok = 0;   /* 0 未试 / 1 可用 / -1 抬不上去 */
     const size_t smem = ds4_attn_mma_smem_bytes();
     if (s_ok == 0) {

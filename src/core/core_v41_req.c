@@ -74,7 +74,7 @@ static bool v41_req_setup(struct ds4_v41_req *r) {
     r->samp = (ds4_gpu_sample_params){ .temperature = r->sp.temperature, .top_p = r->sp.top_p, .min_p = r->sp.min_p,
                                        .top_k = r->sp.top_k, .seed = r->rng };
     /* 投机: 惩罚路不接(与 generate_argmax 同: 惩罚要按 token 史改 logits); 没三塔的 GGUF dr.ready=0 就是纯解码 */
-    r->spec = (g_ds4_v41_dspark && !penal && v41_draft_alloc(r->e, &r->dr)) ? 1 : 0;
+    r->spec = (ds4_engine_v41_dspark() && !penal && v41_draft_alloc(r->e, &r->dr)) ? 1 : 0;
     if (r->spec && r->dev_sample) { r->dr.dev_sample = 1; r->dr.samp = r->samp; r->dr.samp.stream = 1u; }
     v41_req_bind(r);
     return r->am != NULL;

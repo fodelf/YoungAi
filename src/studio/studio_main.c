@@ -15,6 +15,7 @@ static asst_req to_asst(const tr_req *rq) {
 }
 
 static int handle(const tr_req *rq, ds4_buf *out, const char **ctype) {
+    { const int c = rl_api(rq, out, ctype); if (c >= 0) return c; }  /* 训练直播页 /rl(公开只读, studio_rl.c) */
     { const int c = tr_keys_api(rq, out); if (c >= 0) return c; }   /* API 密钥管理(只在主进程; 闸已验过登录) */
     { const int c = tr_net_api(rq, out); if (c >= 0) return c; }    /* 设置弹窗: 云服务器 / 穿透 / 证书(只在主进程) */
     if (asst_api_path(rq->path)) {   /* 个人助理(src/assistant/): 只在主进程, 先过鉴权 */

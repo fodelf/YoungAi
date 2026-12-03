@@ -181,6 +181,8 @@ static void v41_vsp_stage_apply(uintptr_t reg, uint64_t bytes, uint8_t *stage) {
     }
 }
 
+static void cuda_tier_on_vsp_patch(const uint8_t *hb, const vq_prec *recs, uint32_t n, uint32_t IN, uint32_t MID, uint32_t OUT);
+
 /* apply=1 盖补丁并逐条回读; recs 的 code 高 16 位是旧码(还原时调用方把新旧对调再调一次)。*mismatch = 回读与目标不同的条数(调用方不为 0 就停) */
 int ds4_gpu_v41_vq_code_patch(const void *model_map, uint64_t model_size, uint64_t blob_offset, uint64_t blob_bytes, uint32_t IN, uint32_t MID, uint32_t OUT,
                               const uint32_t *recs, uint32_t n, uint32_t *mismatch) {
@@ -229,5 +231,6 @@ int ds4_gpu_v41_vq_code_patch(const void *model_map, uint64_t model_size, uint64
             if (!vs_host_apply(g_v41_stage.host + (h - g_v41_stage.reg), (const vq_prec *)recs, n, IN, MID, OUT)) return 0;
         }
     }
+    cuda_tier_on_vsp_patch(hb, (const vq_prec *)recs, n, IN, MID, OUT);
     return 1;
 }

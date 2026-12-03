@@ -108,7 +108,7 @@ COMMON_FMT_OBJS := src/common/ds4_quantfmt.o src/common/ds4_json.o src/common/ds
 # 模型模块(src/model/, 总纲 docs/modules.md): 模型子进程起停 + 模型清单/侧车 + 后训练作业与选轮 + /api/train|models 路由; ds4-server 与 ds4-train 共用。
 # 要在 ds4-server 的依赖行之前定义 —— 依赖列表在解析时就展开, 定义在后面 Linux 那条 $^ 就是空的(10-10 实撞)
 MODEL_OBJS := src/model/model_api.o src/model/model_train_runs.o src/model/model_proc.o src/model/model_catalog.o \
-              src/model/model_child.o src/model/model_serve.o src/model/model_train_job.o src/model/model_train_pick.o
+              src/model/model_plugins.o src/model/model_child.o src/model/model_serve.o src/model/model_train_job.o src/model/model_train_pick.o
 # 跟模型说话的 HTTP 客户端: 还靠助理的小 JSON 取值(asst_json.c), 只有 ds4-train 链; 小 JSON 并进 src/common 后并入 MODEL_OBJS
 MODEL_CLIENT_OBJS := src/model/model_llm.o
 # 语音识别(src/model/asr/, 方案稿 docs/assistant_asr.md): 住 ds4-server(要 GPU 原语 ds4_gpu_asr.h); ds4_test 的 --asr 门也链。CPU 变体只会报"要 GPU 构建"。
@@ -149,7 +149,7 @@ AGENT_OBJS = $(AGENT_SRCS:.c=.o)
 AGENT_CPU_OBJS = $(AGENT_SRCS:.c=_cpu.o)
 AGENT_HDRS = src/agent/agent_internal.h src/agent/agent_types.h ds4.h ds4_distributed.h ds4_kvstore.h ds4_web.h linenoise.h
 
-.PHONY: all help clean test linecount cpu cuda cuda-spark cuda-generic cuda-regression e0
+.PHONY: all help clean test linecount cpu cuda cuda-spark cuda-generic cuda-fatbin cuda-regression e0
 
 ifeq ($(UNAME_S),Darwin)
 all: ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-train ds4-seg modules
@@ -210,13 +210,19 @@ help:
 # 编译期是 750, sm_80+ 才有的指令(mma.m16n8k16 / ldmatrix / cp.async)一律编不进去 —— indexer 打分核的 #if >= 800 分支
 # 被整个吃掉, 发出去的是空核(剖面 9.8 µs/发), 静默失效。改 native = 直出 sm_121 SASS。
 cuda-generic:
-	$(MAKE) -B ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-train ds4-seg CUDA_ARCH=native
+	$(MAKE) -B ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-train ds4-seg ds4-phone CUDA_ARCH=native
 
 # 2026-10-07: cuda-spark 不再是独立配方。原来它比 cuda-generic 多带 -DDS4_CUDA_SPARK_HBM_CACHE(启动权重缓存 / 专家收编 /
 # 预算公式)和 -default-stream per-thread, cuda-generic 编出来的二进制放到 GB10 上会退化成"只缓骨架、每次专家读跨 C2C"。
 # 现在统一内存与否由引擎运行时按设备属性判(ds4_gpu_unified_memory_host), per-thread 默认流进了 NVCCFLAGS, 两个目标同义;
 # 保留这个名字只是给 sync_spark.sh 等脚本用。
 cuda-spark: cuda-generic
+
+cuda-fatbin:
+	$(MAKE) -B ds4 ds4-server ds4_test engram-pack-fp4 gen-mini-v41 \
+	    CUDA_ARCH= NATIVE_CPU_FLAG=-march=x86-64-v3 DEBUG_FLAGS= \
+	    NVCC_ARCH_FLAGS="-gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90" \
+	    NVCCFLAGS="-O3 --use_fast_math -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90 -Xcompiler -march=x86-64-v3 -Xcompiler -pthread -I. -default-stream per-thread"
 
 cuda:
 	@if [ -z "$(strip $(CUDA_ARCH))" ]; then \
@@ -280,9 +286,10 @@ src/model/asr/%.o: src/model/asr/%.c src/model/asr/ds4_asr.h src/model/asr/asr_i
 src/model/asr/%_cpu.o: src/model/asr/%.c src/model/asr/ds4_asr.h src/model/asr/asr_internal.h
 	$(CC) $(CFLAGS) -DDS4_NO_GPU -c -o $@ $<
 src/model/model_llm.o: src/assistant/asst_internal.h
-src/model/model_catalog.o: src/common/ds4_gr_fnv.h
+src/model/model_catalog.o src/model/model_plugins.o: src/common/ds4_gr_fnv.h
 # 登录(studio_auth.o, 只有主进程有): ds4-server 不链它 —— 模型子进程只绑 127.0.0.1, 外面进来的请求都先过主进程的闸
-STUDIO_AUTH_OBJS := src/studio/studio_auth.o src/studio/studio_keys.o src/common/ds4_sha256.o
+# 训练直播页(studio_rl*.o)跟着登录走: 闸要问它哪几条路公开(rl_path), 单测链登录时也得有它
+STUDIO_AUTH_OBJS := src/studio/studio_auth.o src/studio/studio_keys.o src/studio/studio_rl.o src/studio/studio_rl_scan.o src/studio/studio_rl_visit.o src/common/ds4_sha256.o
 src/studio/studio_auth.o src/studio/studio_keys.o: src/common/ds4_sha256.h
 # 设置弹窗(云服务器 / frp 穿透 / HTTPS 证书, 只有主进程): 外部命令 ssh curl tar unzip openssl 都是 fork+exec, 不链任何库
 STUDIO_NET_OBJS := src/studio/studio_net.o src/studio/studio_phone.o src/studio/studio_exec.o src/studio/studio_frp.o src/studio/studio_frps.o src/studio/studio_sshtun.o src/studio/studio_tunnel.o src/studio/studio_cert.o
@@ -577,6 +584,15 @@ clean:
 e0: e0-pingpong
 e0-pingpong: tools/e0_pingpong.c
 	$(CC) $(CFLAGS) -o $@ tools/e0_pingpong.c -lm
+
+# Strata 三级分层辅助工具: DSE4 紧凑 FP4 engram 打包器(203 GB → 104.5 GB)与紧凑 V4.1 Mini 对拍模型生成器
+engram-pack-fp4: engram_pack_fp4
+engram_pack_fp4: gguf-tools/quantize/engram_pack_fp4.c src/common/ds4_engram4.h src/common/ds4_quantfmt.o
+	$(CC) $(CFLAGS) -o $@ gguf-tools/quantize/engram_pack_fp4.c src/common/ds4_quantfmt.o $(LDLIBS)
+
+gen-mini-v41: gen_mini_v41_gguf
+gen_mini_v41_gguf: tools/gen_mini_v41_gguf.c vq_fmt.h src/common/ds4_quantfmt.o
+	$(CC) $(CFLAGS) -o $@ tools/gen_mini_v41_gguf.c src/common/ds4_quantfmt.o $(LDLIBS)
 
 # 不加载模型的损失梯度门；与训练器链接同一套 CUDA 对象。
 ds4_cuda.o src/core/core_ptrain_rankprob.o: ds4_gpu_rankprob.h

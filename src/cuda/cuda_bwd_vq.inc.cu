@@ -153,7 +153,7 @@ __global__ static void vqt_prescale_kernel(uint16_t *g16, const float *g, const 
         const float gn = vqb_gain(m, r);
         for (uint32_t t = 0; t < nt; t++) {
             const uint64_t o = (uint64_t)(base + t) * R + r;
-            g16[o] = __bfloat16_as_ushort(__float2bfloat16_rn(g[o] * gn));
+            g16[o] = ds4_bf16_as_ushort(__float2bfloat16_rn(g[o] * gn));
         }
     }
 }

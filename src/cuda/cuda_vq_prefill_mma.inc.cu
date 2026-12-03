@@ -42,29 +42,40 @@
  * f16 正规数右移 3 位 = 指数落到 bf16 的指数位、尾数高 7 位落到 bf16 尾数(E4M3 只有高 3 位非零, 丢的全是 0),
  * 再加 (127-15)<<7 = 0x3800 改偏置。零要单独保住(否则变成 2^-15)。 */
 __device__ __forceinline__ static uint32_t vqm_e4m3x2_to_bf16x2(uint32_t two) {
-    uint32_t h;
-    asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(h) : "h"((unsigned short)(two & 0xffffu)));
+    const uint32_t h = ds4_e4m3x2_to_f16x2_u32(two);
     const uint32_t mag = h & 0x7fff7fffu, nz = __vcmpne2(mag, 0u);
     return (h & 0x80008000u) | ((((mag >> 3) & 0x0fff0fffu) + 0x38003800u) & nz);
 }
 __device__ __forceinline__ static void vqm_ldsm4(uint32_t *r, const uint8_t *p) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     const uint32_t a = (uint32_t)__cvta_generic_to_shared(p);
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];"
                  : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3]) : "r"(a));
+#else
+    (void)p; r[0] = r[1] = r[2] = r[3] = 0u;
+#endif
 }
 __device__ __forceinline__ static void vqm_mma(float *c, const uint32_t *a, uint32_t b0, uint32_t b1) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
                  : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+#else
+    (void)c; (void)a; (void)b0; (void)b1;
+#endif
 }
 /* 瓦片一行 = 64 个 bf16 = 8 个 16 B 块; 块号与行号低 3 位异或, ldmatrix 一次取 8 行同一列块时落在 8 个不同 bank 组 */
 __device__ __forceinline__ static uint32_t vqm_swz(uint32_t row, uint32_t chunk) { return row * 128u + ((chunk ^ (row & 7u)) << 4); }
 /* 反传用(cuda_bwd_vq / cuda_bwd_attn): 转置取片 + 一行 128 个 bf16(16 个块)的交织。A 片存成 [K 行][M 列] 时用 .trans 取出 [M][K] 片段;
  * 交织同上(块号低 3 位与行号低 3 位异或), 写入与取址必须同一个式子, 写错不报错只出垃圾梯度。 */
 __device__ __forceinline__ static void vqm_ldsm4t(uint32_t *r, const uint8_t *p) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     const uint32_t a = (uint32_t)__cvta_generic_to_shared(p);
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0,%1,%2,%3}, [%4];"
                  : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3]) : "r"(a));
+#else
+    (void)p; r[0] = r[1] = r[2] = r[3] = 0u;
+#endif
 }
 __device__ __forceinline__ static uint32_t vqm_swz256(uint32_t row, uint32_t chunk) { return row * 256u + ((chunk ^ (row & 7u)) << 4); }
 /* 一个码字 → 8 个 bf16(16 B): CB=0 码本是 E4M3(8 B/词)现场转; CB=1 码本进 shared 时已转成 bf16(16 B/词), 直接取 */

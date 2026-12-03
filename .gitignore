@@ -133,3 +133,6 @@ gguf-tools/bench/data/hmmt_feb26.jsonl
 gguf-tools/bench/data/ifeval.jsonl
 gguf-tools/bench/data/lcb_v6.jsonl
 gguf-tools/bench/data/mmlu_pro.jsonl
+/engram_pack_fp4
+/gen_mini_v41_gguf
+/gguf-tools/amp/amp_avg

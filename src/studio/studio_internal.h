@@ -99,4 +99,29 @@ bool tr_cert_present(char *crt, size_t cn, char *key, size_t kn);   /* 装着的
 void tr_cert_json(ds4_buf *out);                    /* 往 JSON 对象里接 "cert":{…} 或 "cert":null */
 bool tr_cert_domain(char *out, size_t n);           /* 证书里第一个不是通配的域名(公网地址用) */
 
+/* studio_rl.c + studio_rl_scan.c: 训练提升直播页(/rl, 公开只读; 总述见 studio_rl.c 文件头) */
+#define RL_NONE (-1e30)   /* "没有这个数": 全仓 -ffast-math 下 NaN 判不出来, 用有限负哨兵(gain 可以是负的, 所以不用 -1) */
+#define RL_MAX_ROUNDS 1000
+typedef struct {
+    int n, ep, steps, nq, q, ok, docs, calls;   /* ep = 选中的 ckpt 轮(ckpt_eNN; 0 = 不知道 → 用最后一轮) */
+    char tag[16], kind[8], verdict[16], from[24];
+    double kld, same, smin, wkld, wsame, think, dec;          /* 四把尺 + 思考留出 + 决策位(账本) */
+    double secs, eval0, eval1, gain, se, gen0, gen1, dec0, dec1, rows;   /* train.log */
+    double hit, miss, out, cny;                               /* 官方 API 用量与折价(元) */
+    long start, end, train_end;   /* 秒; 0 = 不知道。start = 停模型窗口开始(loop.log "== 轮 N"), end = 账本时间, train_end = train.log 最后写入 */
+} rl_round;
+typedef struct { int n, step; float loss, gnorm; long t; } rl_step;   /* t = 这一步落盘的墙上时间(秒) */
+typedef struct {
+    int nr, ns, live_n, live_step, live_chunks; bool running, has_base;
+    rl_round base, r[RL_MAX_ROUNDS];
+    rl_step *st;                  /* malloc, ns 个 */
+    char live_phase[12], live_tag[16], live_mode[12];
+    long camp_start, live_since; double live_t, live_loss, live_eval0;
+} rl_state;
+void rl_scan(rl_state *s);    /* 读盘填满 s(s->st 由调用方 free) */
+void rl_status_json(ds4_buf *out);   /* /api/rl/status 的整条 JSON(带缓存, 见 studio_rl.c) */
+bool rl_path(const char *path);      /* 归直播页的路(登录闸放行) */
+int rl_api(const tr_req *rq, ds4_buf *out, const char **ctype);   /* 不是这条路返回 -1 */
+void rl_visit(const char *id, bool first, ds4_buf *out);          /* 记一次(id 不合规不记), 往 out 接 "visits":{uv,pv,online}(studio_rl_visit.c) */
+
 #endif

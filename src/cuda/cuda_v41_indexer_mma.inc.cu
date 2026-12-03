@@ -54,10 +54,14 @@ __device__ __forceinline__ static bool v41_cand_live(const int32_t *cl, uint32_t
     return c < ns && gg < ng && gg < vis;
 }
 __device__ __forceinline__ static void v41_mma_s8(int32_t *d, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t b0, uint32_t b1) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     const int32_t z = 0;
     asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%10,%11,%12,%13};\n"
                  : "=r"(d[0]), "=r"(d[1]), "=r"(d[2]), "=r"(d[3])
                  : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1), "r"(z), "r"(z), "r"(z), "r"(z));
+#else
+    (void)a0; (void)a1; (void)a2; (void)a3; (void)b0; (void)b1; d[0] = d[1] = d[2] = d[3] = 0;
+#endif
 }
 /* 2^n 的 f32 位型(块缩放 e 来自正规的 amax, 不会出 f32 正规范围) */
 __device__ __forceinline__ static float v41_pow2i(int n) { uint32_t u = (uint32_t)(n + 127) << 23; float f; memcpy(&f, &u, 4); return f; }

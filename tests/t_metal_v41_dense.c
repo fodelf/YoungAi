@@ -195,6 +195,7 @@ void test_metal_v41_dense(void) {
     test_grouped_type(V41_WT_FP4X32); test_grouped_type(V41_WT_Q4K); test_grouped_type(V41_WT_FP8BLK);
     test_sgemm();
     test_embed_colnorm();
+    test_v41_amp_stack3();
 }
 #else
 typedef int ds4_t_metal_v41_dense_nonempty_tu;

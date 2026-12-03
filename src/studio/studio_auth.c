@@ -152,7 +152,8 @@ static bool bearer_ok(const tr_req *rq) {
 static int jerr(ds4_buf *out, int code, const char *e) { ds4_buf_puts(out, "{\"error\":"); ds4_json_escape(out, e); ds4_buf_putc(out, '}'); return code; }
 
 /* 要票的路: 数据接口。页面不拦, /v1 另走 API 密钥(理由见文件头) */
-static bool guarded(const char *p) { return (!strncmp(p, "/api/", 5) && strncmp(p, "/api/auth/", 10)) || !strcmp(p, "/metrics"); }
+/* 训练直播页(studio_rl.c)公开只读: 它的数据接口不进闸, 页面上只有数和标签 */
+static bool guarded(const char *p) { return (!strncmp(p, "/api/", 5) && strncmp(p, "/api/auth/", 10) && !rl_path(p)) || !strcmp(p, "/metrics"); }
 
 static int auth_route(const tr_req *rq, auth_state st, const auth_rec *r, ds4_buf *out) {
     const char *op = rq->path + 10;   /* "/api/auth/" 之后 */

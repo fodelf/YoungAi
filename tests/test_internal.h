@@ -73,6 +73,7 @@ float test_v41_rms(const float *g, uint64_t n);
 void test_v41_bwd_attn(void);   /* t_v41_bwd_attn.c: 两后端通用(64 头), suite --bwd-attn */
 void test_ptrain_norm(void);
 void test_metal_v41_dense(void);
+void test_v41_amp_stack3(void);
 void test_metal_v41_layer(void);
 void test_metal_v41_attn(void);
 void test_metal_v41_vq(void);
@@ -136,5 +137,8 @@ void test_tp_allreduce(void);
 /* ---- t_units.c: 无模型离线单测(采样/惩罚 API + rax 基数树) ---- */
 void test_engine_units(void);
 void test_rax_units(void);
+
+/* ---- t_tier_plan.c: Strata 三级分层动态规划器 + DSE4 紧凑 engram 离线单测 ---- */
+void test_tier_plan_units(void);
 
 #endif /* DS4_TEST_INTERNAL_H */

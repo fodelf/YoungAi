@@ -67,6 +67,7 @@ bool tr_static_path(const char *path);             /* 是 web/ 下的静态文�
 /* 盘上根目录(tr_init 设) */
 extern char tr_root[TR_PATH];       /* 仓库根 */
 extern char tr_ftd[TR_PATH];        /* $ROOT/gguf/v41/posttrain */
+extern char tr_cald[TR_PATH];       /* $ROOT/gguf/v41/posttrain_cal (可选第二后训练叠加件) */
 extern char tr_datad[TR_PATH];      /* $ROOT/gguf-tools/data/posttrain */
 
 /* model_train_runs.c: 盘上产物 → JSON */
@@ -81,7 +82,7 @@ char *tr_slurp(const char *path, size_t *len); /* 整文件读进 malloc 缓冲(
 typedef struct { bool scanned, ds4, server, dl, training; } tr_procs;   /* ds4 = 任何 ./ds4 --cuda|--metal; training = ds4 --ptrain; server = ds4-server; dl = hf_install.sh */
 void tr_proc_scan(tr_procs *p);                /* 非 Linux: scanned=false 全 false */
 int tr_proc_kill(const char *prog, int sig);   /* 给名叫 prog 的进程(程序本身或 bash 跑的同名脚本)发信号, 返回个数 */
-bool tr_server_model(char *gguf, size_t gn, char *zch, size_t zn, char *pt, size_t pn);   /* 跑着的 ds4-server 的 -m / --zchain / --posttrain(没有就空串); 返回有没有扫到 */
+bool tr_server_model(char *gguf, size_t gn, char *zch, size_t zn, char *pt, size_t pn, char *cal, size_t cn);   /* 跑着的 ds4-server 的 -m / --zchain / --posttrain / --posttrain-cal; 返回有没有扫到 */
 bool tr_spawn_download(const char *const args[], char *err, size_t errn);   /* bash hf_install.sh download args…, 日志 ui_logs/hub_*.log */
 bool tr_cancel_download(const char *hub, char *err, size_t errn);            /* 杀 hf_install.sh + 它在 hub 下的 hf download; 半截留着续传 */
 bool tr_ui_log_path(const char *tag, char *out, size_t n);                   /* ui_logs/<tag>_<时间>.log 的路径(逐层建目录) */
@@ -131,12 +132,20 @@ int tr_models_api(const tr_req *rq, ds4_buf *out, int serving, int port);
  * 热切换 = 不重装底座, 只换 ②侧车 / ③后训练件(聊天页的切换, 10-10 用户 "chat 页面再加一个切换不同侧车的功能")。 */
 typedef struct {
     const char *gguf;   /* 服务装着的 GGUF(-m 原样) */
-    int (*request)(const char *amp_dir, const char *pt_dir, char *err, size_t errn);   /* 排一个切换任务就返回; 0 = 已排上 */
-    /* 当前挂着的 ②③(没挂给空串) + 有没有排着没做的切换 + 上一次切换失败的原因(成功是空串) */
-    void (*status)(char *amp, size_t an, char *pt, size_t pn, int *pending, char *err, size_t en);
+    int (*request)(const char *amp_dir, const char *pt_dir, const char *cal_dir, char *err, size_t errn);   /* 排一个切换任务就返回; 0 = 已排上 */
+    /* 当前挂着的 ②③④(没挂给空串) + 有没有排着没做的切换 + 上一次切换失败的原因(成功是空串) */
+    void (*status)(char *amp, size_t an, char *pt, size_t pn, char *cal, size_t cn, int *pending, char *err, size_t en);
 } tr_live_t;
 extern tr_live_t tr_live;
-/* 写 gguf/serve_pick.txt(第 1 行 ①, 第 2 行 ② 或 none, 之后每行一个额外引擎参数; serve_1m_spark.sh pick 同一格式): 下次起模型子进程就按它。n-gram 目录自动带 */
-bool tr_pick_write(const char *gguf_abs, const char *zch_abs, const char *pt_abs, char *err, size_t errn);
+/* model_plugins.c: ③/④ 发现、serve_pick.txt 读写与目录校验 */
+const char *tr_rel(const char *p);
+void tr_engram_of(const char *gguf_abs, char *out, size_t n);
+void tr_read_fnv_file(const char *dir_abs, char *out, size_t n);
+void tr_emit_posttrains(ds4_buf *b);
+bool tr_best_cal_for(const char *want_fnv, char *out_abs, size_t out_n);
+void tr_pick_read_all(char *g, size_t gn, char *z, size_t zn, char *pt, size_t pn, char *cal, size_t cn);
+bool tr_pick_write(const char *gguf_abs, const char *zch_abs, const char *pt_abs, const char *cal_abs, char *err, size_t errn);
+bool tr_validate_pt_dir(const char *rel_pt, const char *label, const char *want_fnv, bool need_weights,
+                        char *out_abs, size_t out_n, char *err, size_t errn);
 
 #endif

@@ -98,21 +98,21 @@ static bool dg_alloc(ds4_v41_state *st) {
 /* 能走图的条件: 标志开、主路(不是草稿塔)、暖过一步直发(懒分配全建好了)、没有要读回主机的探针/钩子/夹具。 */
 bool v41_graph_ready(const ds4_v41_state *st) {
     const decode_graph *g = (const decode_graph *)st->dgraph;
-    return g_ds4_v41_graph && !st->draft && st->n_direct1 > 0 && !g_ds4_v41_prof && !g_ds4_v41_hook && !st->dump_prefix &&
-           !(g && g->n1_off);
+    return g_ds4_v41_graph && !ds4_gpu_tier_active() && !st->draft && st->n_direct1 > 0 && !g_ds4_v41_prof && !g_ds4_v41_hook &&
+           !st->dump_prefix && !(g && g->n1_off);
 }
 /* 草稿图用的"主路允许走图"(2026-10-07 实撞): 以前草稿图拿 v41_graph_ready 判, 它要求 n=1 直发暖过一步 —— 投机每轮 k≥1 时 n=1 一步都不跑,
  * 草稿图就永远开不了, 每轮 ~200 发核直发(nsys: 每发 3~4 µs 空隙 ≈ 0.8 ms/轮), 日志里一行"草稿图已捕获"都没有。验证批图 09-22 已按同样理由
  * 去掉了 n=1 暖过的要求(v41_graph_batch_ready), 草稿图漏了。草稿图自己的暖身由 dr->gwarm[rows] 守。 */
 bool v41_graph_allowed(const ds4_v41_state *st) {
     const decode_graph *g = (const decode_graph *)st->dgraph;
-    return g_ds4_v41_graph && !st->draft && !g_ds4_v41_prof && !g_ds4_v41_hook && !st->dump_prefix && !(g && g->n1_off);
+    return g_ds4_v41_graph && !ds4_gpu_tier_active() && !st->draft && !g_ds4_v41_prof && !g_ds4_v41_hook && !st->dump_prefix && !(g && g->n1_off);
 }
 /* 验证批同上, 且这个 n 直发暖过(每个 n 的暂存/核属性各自懒建)、这个批的快照缓冲建过(直发那一轮 v41_spec_snapshot 建) */
 bool v41_graph_batch_ready(const ds4_v41_state *st, uint32_t n) {
     const decode_graph *g = (const decode_graph *)st->dgraph;
     /* 不要求 n=1 暖过: 钉死 k 的趟(--dspark-verify)每一步都是投机轮, n=1 一次都不跑, 按 v41_graph_ready 判就永远开不了批图(09-22 实撞) */
-    return g_ds4_v41_graph && !st->draft && !g_ds4_v41_prof && !g_ds4_v41_hook && !st->dump_prefix &&
+    return g_ds4_v41_graph && !ds4_gpu_tier_active() && !st->draft && !g_ds4_v41_prof && !g_ds4_v41_hook && !st->dump_prefix &&
            n >= 2u && n < DGRAPH_NMAX && st->n_direct_n[n] > 0 && st->snap_win[0] && !(g && g->batch_off);
 }
 

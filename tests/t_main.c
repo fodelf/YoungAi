@@ -35,6 +35,7 @@ static const ds4_test_entry test_entries[] = {
     {"--tp-allreduce", "tp-allreduce", "tensor-parallel all-reduce transport loopback", test_tp_allreduce, 0},
     {"--engine-units", "engine-units", "sampler/penalty API unit tests (no model)", test_engine_units, 0},
     {"--rax", "rax", "rax radix tree unit tests (no model)", test_rax_units, 0},
+    {"--tier-plan", "tier-plan", "Strata 3-tier dynamic programming planner & DSE4 engram unit tests (no model)", test_tier_plan_units, 0},
 };
 
 static void test_print_help(const char *prog) {

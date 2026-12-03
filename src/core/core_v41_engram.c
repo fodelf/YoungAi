@@ -28,36 +28,7 @@ static int v41_edio_pread(int fd, uint8_t *bounce, void *dst, uint64_t off, uint
 }
 
 static bool v41_engram_open_shard(ds4_v41_state *st, uint32_t ei) {
-    if (st->eshard[ei].fd >= 0) return true;
-    const char *path = g_ds4_v41.engram_table_path[ei];
-    /* ★O_DIRECT(2026-09-15)★: 表 203 GB, 每块 512 token 要 ~49k 次 264 B 随机读 = 200 MB 灌进页缓存,
-     * 把引擎那 103 GiB 注册映射的模型页挤出去再回填 —— 09-12 定罪过的"回收压力下瞬时脏读"就是这么来的。
-     * 实撞后果不是变慢而是**温度 0 下两次输出不同**(09-15: 开 engram 两跑不同, --v41-no-engram 两跑逐字同)。
-     * 绕开页缓存 = 既不污染别人, 自己也不需要缓存(行号随机, 命中率本来就≈0)。
-     * 拿不到 O_DIRECT(文件系统不支持)就退普通读 + FADV_RANDOM, 并把话说在日志里, 不装作没事。 */
-    int fd = -1, dio = 1;
-#ifdef O_DIRECT
-    fd = open(path, O_RDONLY | O_DIRECT);
-#endif
-    if (fd < 0) { dio = 0; fd = open(path, O_RDONLY); }
-    if (fd < 0) {   /* 最常见的原因: GGUF 里记的是转换那台机器的绝对路径, 换了机器就不在 */
-        fprintf(stderr, "ds4: engram 表打不开 %s —— 用 --engram-dir 指向放官方分片(model-0004{7,8}-of-00048.safetensors)的目录\n", path);
-        return false;
-    }
-    struct stat sb; if (fstat(fd, &sb) != 0) { close(fd); return false; }
-    /* ★关预读(2026-09-15)★: 表是 203 GB 的 HF 分片, 每行只读 264 B 且行号随机, 而内核默认预读会把每次
-     * 读放大成 128 KB 灌进页缓存 —— 512 token 一块、两层、24 行就是 GB 级的churn, 把模型的 103 GiB 映射页
-     * 挤出去再回填。实撞的后果不是变慢而是**温度 0 下两次输出不同**(09-15: 开 engram 两跑不同, --v41-no-engram
-     * 两跑逐字同; 与 09-12 定罪的"映射页回收压力下瞬时脏读"同一条链)。FADV_RANDOM 让内核按请求大小读。 */
-    if (!dio) {
-#ifdef POSIX_FADV_RANDOM
-        (void)posix_fadvise(fd, 0, 0, POSIX_FADV_RANDOM);
-#endif
-        fprintf(stderr, "ds4: ★engram 表拿不到 O_DIRECT, 退普通读 —— 页缓存会被搅动, 输出可能不可复现★\n");
-    }
-    st->eshard[ei].dio = dio;
-    st->eshard[ei].fd = fd; st->eshard[ei].size = (uint64_t)sb.st_size;
-    return true;
+    return v41_engram_open_ext(st, ei);
 }
 
 /* 官方 NgramHashState.forward: tokens[shift] = compressed[p-shift](p-shift<0 → pad);
@@ -138,6 +109,7 @@ static void *v41_ejob_io_thread(void *arg) {
         pthread_mutex_unlock(&J->io_mu);
         for (uint32_t ei = 0; ei < J->n_eng; ei++) {
             const bool ok = v41_ejob_submit_ring(st, ei) && v41_ering_wait(J->ring);
+            if (ok) v41_engram4_unpack_ring_rows(st, ei, J->raw[ei], J->n * J->cols, J->HD);
             pthread_mutex_lock(&J->io_mu);
             if (!ok) { if (!J->err) J->err = 2; J->io_done = (1u << J->n_eng) - 1u; }   /* 失败: 全部置位, 等待方看 err 停车 */
             else J->io_done |= 1u << ei;
@@ -177,6 +149,10 @@ void *v41_eworker_run(void *arg) {
         const int64_t r = rows[c];
         if (r < 0 || (uint64_t)r >= v->engram_rows[ei]) { wk->err = 1; return NULL; }
         uint8_t *dst = J->raw[ei] + ((size_t)p * J->cols + c) * stride;
+        if (st->eshard[ei].fp4 || st->eshard[ei].ram_map) {
+            if (part == 0 && !v41_engram_fetch_row_ext(st, ei, r, J->HD, wk->bounce, dst)) { wk->err = 2; return NULL; }
+            continue;
+        }
         const int fd = st->eshard[ei].fd;
         const uint64_t off = part ? v->engram_scale_off[ei] + (uint64_t)r * J->nsc : v->engram_weight_off[ei] + (uint64_t)r * J->HD;
         const uint32_t len = part ? J->nsc : J->HD;
@@ -218,10 +194,16 @@ static v41_ejob *v41_ejob_create(ds4_v41_state *st) {
     J->HD = v->engram_head_dim; J->nsc = J->HD / 32u;
     pthread_mutex_init(&J->io_mu, NULL); pthread_cond_init(&J->io_cv, NULL);
     st->ejob = J;
+    int use_ring = 1;
     for (uint32_t ei = 0; ei < J->n_eng; ei++) {
         if (!v41_engram_open_shard(st, ei)) return NULL;
-        if (v->engram_weight_off[ei] + v->engram_rows[ei] * J->HD > st->eshard[ei].size ||
-            v->engram_scale_off[ei] + v->engram_rows[ei] * J->nsc > st->eshard[ei].size) { fprintf(stderr, "ds4: engram 表偏移越界\n"); return NULL; }
+        if (!st->eshard[ei].fp4 &&
+            (v->engram_weight_off[ei] + v->engram_rows[ei] * J->HD > st->eshard[ei].size ||
+             v->engram_scale_off[ei] + v->engram_rows[ei] * J->nsc > st->eshard[ei].size)) {
+            fprintf(stderr, "ds4: engram 表偏移越界\n");
+            return NULL;
+        }
+        if (st->eshard[ei].ram_map) use_ring = 0;
         J->raw[ei] = ds4_gpu_host_alloc((uint64_t)J->cap * J->cols * (J->HD + J->nsc));
         J->rows[ei] = xmalloc((size_t)J->cap * J->cols * sizeof(int64_t));
         if (!J->raw[ei]) { fprintf(stderr, "ds4: engram 行缓冲(pinned)分配失败\n"); return NULL; }
@@ -229,19 +211,19 @@ static v41_ejob *v41_ejob_create(ds4_v41_state *st) {
     J->flags = ds4_gpu_host_alloc((uint64_t)(DS4_V41_MAX_ENGRAM + 2) * sizeof(int32_t));
     if (!J->flags) { fprintf(stderr, "ds4: engram 标志槽(pinned)分配失败\n"); return NULL; }
     memset(J->flags, 0, (DS4_V41_MAX_ENGRAM + 2) * sizeof(int32_t));
-    /* io_uring 队列深度 = 一次能在飞的读数(落脚点 8 KB 一个)。09-18 定 512(解码一轮 48 次一批就走)。
-     * ★判负存档(2026-09-29)★: 抬到 4096 想让盘吃满队列 —— 块 2048 一轮 98304 次读, L0 那 ~150 ms 算不完, 第一个 engram 层前每块空转 60~70 ms;
-     * 4096 深时空转一样(6 块 349 ms 对 286 ms), 瓶颈不在队列深度而在单线程收发 + 盘的 IOPS ⇒ 解法是提前一块发(见 v41_engram_prefetch_next)。 */
-    J->ring = v41_ering_open(512u);
+    /* io_uring 服务盘上原装双偏移 FP8 与 DSE4 4-bit 单偏移紧凑行; RAM 常驻映射直接走线程池并发 memcpy */
+    J->ring = use_ring ? v41_ering_open(512u) : NULL;
     if (J->ring) J->reqs = xmalloc((size_t)J->cap * J->cols * 2u * sizeof(v41_ering_req));
     fprintf(stderr, "ds4: [engram] 取行走 %s\n", J->ring ? "io_uring(主线程一次提交整轮)" : "线程池(io_uring 不可用)");
     return J;
 }
 
-/* io_uring 版的一轮: 主线程算哈希、填请求(一行两条: 权重 256 B、缩放 8 B)、一次提交 */
+/* io_uring 版的一轮: 主线程算哈希、填请求(原装一行两条 256+8 B; DSE4 一行一条 136/144 B)、一次提交 */
 static bool v41_ejob_submit_ring(ds4_v41_state *st, uint32_t ei) {
     v41_ejob *J = (v41_ejob *)st->ejob; const ds4_v41_cfg *v = &g_ds4_v41;
     const uint32_t stride = J->HD + J->nsc;
+    const uint32_t fp4_rb = st->eshard[ei].fp4 ? v41_engram4_row_bytes_ext(st, ei, J->HD) : 0u;
+    const uint64_t fp4_hdr = v41_engram4_hdr_bytes_ext();
     uint32_t nreq = 0;
     for (uint32_t p = 0; p < J->n; p++) {
         int64_t *rows = J->rows[ei] + (size_t)p * J->cols;
@@ -251,8 +233,12 @@ static bool v41_ejob_submit_ring(ds4_v41_state *st, uint32_t ei) {
             if (r < 0 || (uint64_t)r >= v->engram_rows[ei]) { J->err = 1; return false; }
             uint8_t *dst = J->raw[ei] + ((size_t)p * J->cols + c) * stride;
             const int fd = st->eshard[ei].fd, dio = st->eshard[ei].dio;
-            J->reqs[nreq++] = (v41_ering_req){ fd, dio, J->HD, v->engram_weight_off[ei] + (uint64_t)r * J->HD, dst };
-            J->reqs[nreq++] = (v41_ering_req){ fd, dio, J->nsc, v->engram_scale_off[ei] + (uint64_t)r * J->nsc, dst + J->HD };
+            if (fp4_rb) {
+                J->reqs[nreq++] = (v41_ering_req){ fd, dio, fp4_rb, fp4_hdr + (uint64_t)r * fp4_rb, dst };
+            } else {
+                J->reqs[nreq++] = (v41_ering_req){ fd, dio, J->HD, v->engram_weight_off[ei] + (uint64_t)r * J->HD, dst };
+                J->reqs[nreq++] = (v41_ering_req){ fd, dio, J->nsc, v->engram_scale_off[ei] + (uint64_t)r * J->nsc, dst + J->HD };
+            }
         }
     }
     return v41_ering_submit(J->ring, J->reqs, nreq);
@@ -368,8 +354,10 @@ static bool v41_ejob_wait(ds4_v41_state *st, uint32_t ei) {
     }
     if (!J->joined[ei]) {
         const double t0 = now_sec();
-        if (J->ring) { if (!v41_ering_wait(J->ring)) J->err = 2; }
-        else v41_epool_wait();
+        if (J->ring) {
+            if (!v41_ering_wait(J->ring)) J->err = 2;
+            else v41_engram4_unpack_ring_rows(st, ei, J->raw[ei], J->n * J->cols, J->HD);
+        } else v41_epool_wait();
         const double t1 = now_sec();
         if (J->n == 1u) {   /* 只记解码步(预填一轮几百 ms); 提交→完成只记第 0 轮(它才在关键路径上) */
             st->eg_wait_s += t1 - t0;
@@ -388,8 +376,7 @@ void v41_engram_close(ds4_v41_state *st) {
                           st->eg_n, st->eg_job_s / st->eg_n * 1e3, st->eg_wait_s / st->eg_n * 1e3, st->eg_enter_s / st->eg_n * 1e3);
     v41_ejob_free(st);
     for (uint32_t i = 0; i < DS4_V41_MAX_ENGRAM; i++) {
-        if (st->eshard[i].fd >= 0) close(st->eshard[i].fd);
-        st->eshard[i].fd = -1;
+        v41_engram_close_ext(st, i);
         if (st->eraw[i]) { ds4_gpu_tensor_free(st->eraw[i]); st->eraw[i] = NULL; }
     }
     if (st->erows) { ds4_gpu_tensor_free(st->erows); st->erows = NULL; }

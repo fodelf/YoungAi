@@ -105,7 +105,7 @@ __device__ __forceinline__ static uint16_t v41_vq_swiglu(float gi, float ui, flo
  * 多个 token 选中的那几段交给分组核(cuda_vq_group.inc.cu)。判据从 order 的左右邻居读(同专家的对在 order 里相邻)。SORTED=0(n=1)
  * 那支这两个参数编译期就死了, 代码一个字不变。 */
 template <int NBIT, int V3, int EXT, int SORTED>
-__global__ static void v41_vq_gateup_kernel(uint16_t *h, const uint8_t *blob, const int32_t *sel, const uint32_t *x,
+__global__ static void __launch_bounds__(1024, 1) v41_vq_gateup_kernel(uint16_t *h, const uint8_t *blob, const int32_t *sel, const uint32_t *x,
                                             uint32_t IN, uint32_t MID, uint32_t K, float clamp, uint32_t cb_bytes, const int32_t *order,
                                             uint32_t np, uint32_t uniq_only) {
     extern __shared__ __align__(16) uint8_t vqsh[];
@@ -164,7 +164,7 @@ __global__ static void v41_vq_gateup_kernel(uint16_t *h, const uint8_t *blob, co
 }
 /* down: partial[pair][OUT] = bf16(W2·h) */
 template <int NBIT, int V3, int EXT, int SORTED>
-__global__ static void v41_vq_down_kernel(float *partial, const uint8_t *blob, const int32_t *sel, const uint32_t *h,
+__global__ static void __launch_bounds__(1024, 1) v41_vq_down_kernel(float *partial, const uint8_t *blob, const int32_t *sel, const uint32_t *h,
                                           uint32_t MID, uint32_t OUT, uint32_t K, uint32_t cb_bytes, const float *gr, const int32_t *order,
                                           uint32_t np, uint32_t uniq_only) {
     extern __shared__ __align__(16) uint8_t vqsh[];
@@ -286,9 +286,11 @@ static int v41_vq_fused_moe_n(float *out, const uint8_t *blob, uint32_t IN, uint
      * 两件事一起修: ①static 局部变量在函数模板里是**每个实例一份**, 正好对上"每个 (NBIT,V3,EXT) 是不同的
      * 核函数, 各批各的"; ②判据从"判定过没有"换成"已批的量够不够这一层用", 不够就按新的量再批一次。
      * 批不上去(超设备上限)时 s_*_optin 不动 ⇒ 这一层自动回全局 gather, 而已经批好的小码本层不受牵连。 */
+    static int s_sh_optin_cap = -1;
+    if (s_sh_optin_cap < 0) (void)cudaDeviceGetAttribute(&s_sh_optin_cap, cudaDevAttrMaxSharedMemoryPerBlockOptin, 0);
     static uint32_t s_gu_optin = 0u, s_dn_optin = 0u;   /* 这个实例已批到的动态 shared 字节; 0 = 还没批过 */
     if (s_gu_optin < cbb || s_dn_optin < cbb) {   /* 两个核各问各的: gateup 要两本(gate+up), down 只要一本 */
-        int cap = 0; (void)cudaDeviceGetAttribute(&cap, cudaDevAttrMaxSharedMemoryPerBlockOptin, 0);
+        int cap = s_sh_optin_cap > 0 ? s_sh_optin_cap : 0;
         /* ★占用率是被谁卡住的, 要有实数才能判★(2026-09-16): 一个 SM 同时挂几个 block, 由"线程槽 /
          * shared / 寄存器"里最紧的那个定。per-block 的 shared 上限(cap)只说这一个 block 能要多少,
          * 真正决定并行度的是 **per-SM 的 shared 总量** 与 per-SM 线程上限 —— 缺这两个数就只能猜。 */
@@ -305,9 +307,10 @@ static int v41_vq_fused_moe_n(float *out, const uint8_t *blob, uint32_t IN, uint
          * 的限额算, 会判"一个都挂不上"(返回 0) —— 第一版就这么打出个 0%, 差点据此下结论。 */
         cudaFuncAttributes fa; memset(&fa, 0, sizeof fa);
         (void)cudaFuncGetAttributes(&fa, v41_vq_gateup_kernel<NBIT, V3, EXT, 0>);
-        int blocks_sm = 0;
+        int blocks_sm = 0, blocks_sm_dn = 0;
         const int thr_blk = (int)(V41_VQ_WARPS * 32u);
         (void)cudaOccupancyMaxActiveBlocksPerMultiprocessor(&blocks_sm, v41_vq_gateup_kernel<NBIT, V3, EXT, 0>, thr_blk, (size_t)cbb);
+        (void)cudaOccupancyMaxActiveBlocksPerMultiprocessor(&blocks_sm_dn, v41_vq_down_kernel<NBIT, V3, EXT, 0>, thr_blk, (size_t)cbb);
         fprintf(stderr, "ds4: [v41] 设备: %d SM / 每 SM shared %d KB / 每 SM 线程 %d / 每 SM 寄存器 %d\n"
                         "ds4: [v41] VQ gateup 核: %d 线程/block, 每线程 %d 寄存器, 动态 shared %u KB"
                         " ⇒ 每 SM 挂 %d 个 block = %d 线程, **占用率 %.0f%%**\n"
@@ -317,10 +320,12 @@ static int v41_vq_fused_moe_n(float *out, const uint8_t *blob, uint32_t IN, uint
                 cbb ? sh_sm / (int)cbb : 0,
                 fa.numRegs ? regs_sm / (fa.numRegs * thr_blk) : 0, thr_sm / thr_blk);
         (void)cudaGetLastError();
-        if (og) s_gu_optin = cbb;   /* 批不上去就不动, 这一层自动回全局 gather(下一层码本小的照样走 shared) */
-        if (od) s_dn_optin = cbb;
+        const bool og_ok = og && blocks_sm > 0;
+        const bool od_ok = od && blocks_sm_dn > 0;
+        if (og_ok) s_gu_optin = cbb;   /* 批不上去或占用率为 0 就不动, 这一层自动回全局 gather(下一层码本小的照样走 shared) */
+        if (od_ok) s_dn_optin = cbb;
         fprintf(stderr, "ds4: [v41] VQ 码本 %u×16 B(%u KB/本, NBIT %d); 设备每 block 动态 shared 上限 %d KB ⇒ gate+up %s / down %s\n",
-                nc, cbb >> 10, NBIT, cap >> 10, og ? "进 shared(一块用两遍)" : "回全局 gather", od ? "进 shared" : "回全局 gather");
+                nc, cbb >> 10, NBIT, cap >> 10, og_ok ? "进 shared(一块用两遍)" : "回全局 gather", od_ok ? "进 shared" : "回全局 gather");
     }
     const bool shg = cbb <= s_gu_optin, shd = cbb <= s_dn_optin;
     /* ★2026-09-16 判负存档: "多 token 小批按专家去重, 让重复的专家权重只读一份"(mtp.md M3)★
@@ -366,7 +371,10 @@ static int v41_vq_fused_moe_n(float *out, const uint8_t *blob, uint32_t IN, uint
         grp = v41_vq_grp_launch<NBIT, V3, EXT>(0, n_tok, h, part, blob, sel, (const uint32_t *)xb, IN, MID, OUT, K, clamp, cbb, gr, ord, (uint32_t)np);
         if (grp < 0) return 0;
     }
-    const bool per = n_tok == 1u && V3 && shg && shd;
+    const uint32_t per_need_gu = cbb + IN * 2u;
+    const uint32_t per_need_dn = cbb + (uint32_t)np * MID * 2u;
+    const uint32_t per_need = per_need_gu > per_need_dn ? per_need_gu : per_need_dn;
+    const bool per = n_tok == 1u && V3 && shg && shd && s_sh_optin_cap >= (int)per_need;
     if (pern) { /* 已发 */ }
     else if (per) { if (!v41_vq_persist_launch<NBIT, EXT>(0, h, part, blob, sel, (const uint32_t *)xb, IN, MID, OUT, (uint32_t)np, clamp, cbb, gr)) return 0; }
     else if (ord) v41_vq_gateup_kernel<NBIT, V3, EXT, 1><<<dim3((MID + rg - 1u) / rg, (unsigned)np), tg, shg ? cbb : 0u, g_cur_stream>>>(

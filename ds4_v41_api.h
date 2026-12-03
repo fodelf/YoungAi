@@ -26,12 +26,14 @@ void ds4_engine_v41_set_verify_k(unsigned k);   /* --dspark-verify N: 每轮验�
 void ds4_engine_v41_set_amp_dir(const char *dir);   /* --zchain <dir>: V4.1 反修放大器目录(amp_Lnn.bin), 每层 MoE 出口 y += x·(B·A) */
 void ds4_engine_v41_set_amp_scale(float s);         /* --zchain-scale β: 加载时把 A 乘 β(修正整体缩到 β 倍); ≤0 = 1.0 */
 void ds4_engine_v41_set_posttrain_dir(const char *dir);   /* --posttrain <dir>: 三文件部署的第三件(后训练增益), 与 --zchain 的表逐元素相乘 */
-/* 服务里热切换 ②③(目录给 NULL/空 = 不挂): 先用试探状态真装一遍, 装不上就保持原样返回 -1(err 写原因)。
+void ds4_engine_v41_set_posttrain_cal_dir(const char *dir); /* --posttrain-cal <dir>: 可选第二后训练叠加件(过度拒答校准, 默认关), 与 ②+③ 按秩拼接 */
+/* 服务里热切换 ②③④(目录给 NULL/空 = 不挂): 先用试探状态真装一遍, 装不上就保持原样返回 -1(err 写原因)。
  * ★调用时不许有活着的 V4.1 状态★(进程级的路由偏置/增益表会被换掉), 见 core_v41_state.c */
-int ds4_engine_v41_switch_plugins(const char *amp_dir, const char *pt_dir, char *err, size_t errn);
-/* 当前挂着的 ②③ 目录(没挂 = NULL), 给服务端报给页面 */
+int ds4_engine_v41_switch_plugins(const char *amp_dir, const char *pt_dir, const char *cal_dir, char *err, size_t errn);
+/* 当前挂着的 ②③④ 目录(没挂 = NULL), 给服务端报给页面 */
 const char *ds4_engine_v41_amp_dir(void);
 const char *ds4_engine_v41_posttrain_dir(void);
+const char *ds4_engine_v41_posttrain_cal_dir(void);
 void ds4_engine_v41_set_engram_dir(const char *dir);      /* --engram-dir <dir>: n-gram 表分片所在目录, 顶替 GGUF 里记的转换机绝对路径 */
 /* --score-nll FILE / --score-topk K FILE / --score-no-logits: --score-ids 的三个小出口。
  * 与 V4 的 --eval-nll/--eval-topk 同一份实现(core_score_aux.c)、同一种字节。
@@ -170,6 +172,8 @@ typedef struct { const int *ids; uint32_t len; uint32_t max_tok; ds4_decode_samp
 typedef void (*ds4_v41_gen_done_fn)(void *ud, uint32_t job, const char *text, size_t len, const int *tok, int eos, uint32_t ntok);
 bool ds4_v41_gen_run(ds4_engine *e, const ds4_v41_gen_job *jobs, uint32_t n, uint32_t bcap, int refill, ds4_v41_gen_done_fn done, void *ud);
 void ds4_engine_v41_set_lanes(int on);              /* --no-lanes: 合批的缓存段不按路分流(默认分; 只作 A/B, 输出逐字节同) */
+void ds4_engine_v41_set_no_engram(int on);          /* --v41-no-engram: 全局跳过 engram 层(生成/服务/打分同口径, 250G 盘预算免装 203G 表) */
+int  ds4_engine_v41_no_engram(void);
 uint64_t ds4_v41_req_prefill_bytes(int n_prompt);   /* 预填期设备峰值字节(行缓冲 + KV + 索引草稿), 服务端准入用 */
 uint64_t ds4_v41_req_resident_bytes(void);          /* 预填完收缩后的常驻字节(KV 按模型上下文) */
 

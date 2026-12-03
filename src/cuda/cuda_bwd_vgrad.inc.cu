@@ -97,7 +97,15 @@ __global__ __launch_bounds__(128) static void vg_kernel(float *dw, const int32_t
         const float u0 = __shfl_xor_sync(0xffffffffu, s0, 1), u1 = __shfl_xor_sync(0xffffffffu, s1, 1);
         const float4 v = ev ? make_float4(acc[nt][0] * gn, acc[nt][1] * gn, u0 * gn, u1 * gn)
                             : make_float4(u0 * gn, u1 * gn, acc[nt][2] * gn, acc[nt][3] * gn);
-        atomicAdd((float4 *)(base + c0 + nt * 8u + db), v);   /* 跨批累加; 同一发里每个 (槽, 行, 列) 只有一个 lane 写, 原子只为跨发安全 */
+        float *dst4 = base + c0 + nt * 8u + db;
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900) && (CUDART_VERSION >= 12040)
+        atomicAdd((float4 *)dst4, v);   /* 跨批累加; 同一发里每个 (槽, 行, 列) 只有一个 lane 写, 原子只为跨发安全 */
+#else
+        atomicAdd(dst4 + 0u, v.x);
+        atomicAdd(dst4 + 1u, v.y);
+        atomicAdd(dst4 + 2u, v.z);
+        atomicAdd(dst4 + 3u, v.w);
+#endif
     }
 }
 

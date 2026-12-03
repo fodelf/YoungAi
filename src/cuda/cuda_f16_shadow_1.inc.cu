@@ -83,6 +83,8 @@ static uint64_t g_model_direct_align = 1;
 static uint64_t g_model_file_size;
 static int g_model_cache_full;
 static uint64_t g_model_cache_limit_override;   /* ds4_gpu_set_model_cache_limit_mb: 0 = 平台默认 */
+static uint64_t g_tier_vram_cache_cap;          /* ds4_gpu_tier_set_vram_cap: 分层规划器裁定的常驻显存上限 */
+static void cuda_tier_shutdown(void);
 static cudaStream_t g_model_prefetch_stream;
 static cudaStream_t g_model_upload_stream;
 static cublasHandle_t g_cublas;

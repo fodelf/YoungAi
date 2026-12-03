@@ -98,23 +98,27 @@ typedef struct { int32_t e, t0, nt; } vqp_item;
  * 代价是码本多载一遍(64 KB/block, 走 L2, 可忽略)。
  * which=0: 算 gate 落 g32; which=1: 算 up, 就地读 g32 做 clamp+SwiGLU 写 h32(官方 Expert 的顺序与舍入点)。 */
 template <int V3, int EXT>
-__global__ static void vqp_fused_gu_kernel(float *dst, const float *g32, const uint8_t *blob, const vqp_item *items,
+__global__ static void __launch_bounds__(1024, 1) vqp_fused_gu_kernel(float *dst, const float *g32, const uint8_t *blob, const vqp_item *items,
                                            const float *xs, const uint32_t *off, uint32_t IN, uint32_t MID,
                                            float clamp, uint32_t cb_bytes, int which) {
     extern __shared__ __align__(16) uint8_t vqsh[];
     const vqp_item it = items[blockIdx.y];
     const uint32_t nt = (uint32_t)it.nt, base = off[it.e] + (uint32_t)it.t0;
     const v41_vq_mat m = v41_vq_open<V3>(blob, it.e, which, MID, IN, NULL);
-    if (!m.ok || m.nc * (V3 ? 8u : 16u) != cb_bytes) return;
+    if (!m.ok || (cb_bytes && m.nc * (V3 ? 8u : 16u) != cb_bytes)) return;
     const uint32_t r0 = blockIdx.x * V41_VQP_ROWS + (threadIdx.x >> 5);
     const float *xb = xs + (uint64_t)base * IN;
-    v41_vq_cb_to_shared(vqsh, m.cb, cb_bytes);
-    __syncthreads();
+    const uint8_t *cbs = m.cb;
+    if (cb_bytes) {
+        v41_vq_cb_to_shared(vqsh, m.cb, cb_bytes);
+        __syncthreads();
+        cbs = vqsh;
+    }
     for (uint32_t i = 0; i < V41_VQP_ITERS; i++) {
         const uint32_t r = r0 + i * 32u;
         if (r >= MID) break;
         float acc[V41_VQP_NT];
-        v41_vq_row_dotN<V3, EXT>(m, r, xb, IN, nt, vqsh, acc);
+        v41_vq_row_dotN<V3, EXT>(m, r, xb, IN, nt, cbs, acc);
         if ((threadIdx.x & 31u) != 0) continue;
         for (uint32_t t = 0; t < nt; t++) {
             const uint64_t o = (uint64_t)(base + t) * MID + r;
@@ -129,14 +133,14 @@ __global__ static void vqp_fused_gu_kernel(float *dst, const float *g32, const u
 
 /* down: ys[排序位][OUT] = bf16(W2·h) —— 老路写的也是这个缓冲, 下游 reduce 一字不改 */
 template <int V3, int EXT>
-__global__ static void vqp_fused_down_kernel(float *ys, const uint8_t *blob, const vqp_item *items, const float *h,
+__global__ static void __launch_bounds__(1024, 1) vqp_fused_down_kernel(float *ys, const uint8_t *blob, const vqp_item *items, const float *h,
                                              const uint32_t *off, uint32_t MID, uint32_t OUT, uint32_t cb_bytes, const float *gr) {
     extern __shared__ __align__(16) uint8_t vqsh[];
     const vqp_item it = items[blockIdx.y];
     const uint32_t nt = (uint32_t)it.nt, base = off[it.e] + (uint32_t)it.t0;
     const v41_vq_mat md = v41_vq_open<V3>(blob, it.e, 2, OUT, MID, gr ? gr + (size_t)it.e * OUT : NULL);
     const uint32_t r0 = blockIdx.x * V41_VQP_ROWS + (threadIdx.x >> 5);
-    if (!md.ok || md.nc * (V3 ? 8u : 16u) != cb_bytes) {   /* 载荷不对: 负责的行全写 0, 不给下游留脏值 */
+    if (!md.ok || (cb_bytes && md.nc * (V3 ? 8u : 16u) != cb_bytes)) {   /* 载荷不对: 负责的行全写 0, 不给下游留脏值 */
         if ((threadIdx.x & 31u) == 0)
             for (uint32_t i = 0; i < V41_VQP_ITERS; i++) {
                 const uint32_t r = r0 + i * 32u;
@@ -144,21 +148,24 @@ __global__ static void vqp_fused_down_kernel(float *ys, const uint8_t *blob, con
             }
         return;
     }
-    v41_vq_cb_to_shared(vqsh, md.cb, cb_bytes);
-    __syncthreads();
+    const uint8_t *cbs = md.cb;
+    if (cb_bytes) {
+        v41_vq_cb_to_shared(vqsh, md.cb, cb_bytes);
+        __syncthreads();
+        cbs = vqsh;
+    }
     const float *hb = h + (uint64_t)base * MID;
     for (uint32_t i = 0; i < V41_VQP_ITERS; i++) {
         const uint32_t r = r0 + i * 32u;
         if (r >= OUT) break;
         float acc[V41_VQP_NT];
-        v41_vq_row_dotN<V3, EXT>(md, r, hb, MID, nt, vqsh, acc);
+        v41_vq_row_dotN<V3, EXT>(md, r, hb, MID, nt, cbs, acc);
         if ((threadIdx.x & 31u) == 0)
             for (uint32_t t = 0; t < nt; t++) ys[(uint64_t)(base + t) * OUT + r] = v41_bf16r(acc[t]);
     }
 }
 
 static struct { vqp_item *d; uint64_t cap; float *h32, *g32, *xs32; uint64_t h32_cap, g32_cap, xs32_cap; uint32_t *doff; uint64_t doff_cap; } g_vqpf;
-static int g_vqpf_sh = 0;   /* 0 未判定 / 1 码本进 shared / -1 放不下(那就没有本路, 硬失败) */
 
 /* 返回 0 = 本路不可用(调用方硬失败, 不静默退回老路: 退回去就永远不知道哪条路在跑) */
 static int vqm_run(const uint8_t *blob, const uint32_t *cnt, const uint32_t *off_h, uint32_t n_total_expert, uint32_t nvalid,
@@ -169,29 +176,31 @@ static int vqp_fused_run(const uint8_t *blob, const uint32_t *cnt, const uint32_
                          const float *x, const int32_t *perm, uint32_t n_expert, uint32_t layer_index, uint32_t ver) {
     /* v3(E4M3 码本)走 bf16 张量核(2026-09-24): 与本文件同一组乘积、同一个舍入点, 只换累加顺序, 专家段快几倍。
      * v2 的 f16 码本转 bf16 会丢 3 位尾数, 所以 v2 仍走下面的融合核。 */
-    if (ver == 3u)
+    if (ver == 3u && ds4_cc_major() >= 8)
         return vqm_run(blob, cnt, off_h, n_total_expert, nvalid, IN, MID, OUT, nc, clamp, x, perm, n_expert, layer_index,
                        g_vqp.ys, g_v41_gr[layer_index < 64u ? layer_index : 0]);
     uint32_t nbit = 0; while ((1u << nbit) < nc) nbit++;
-    /* v3 的码本每词 8 个 E4M3(nc8192 = 64 KB, 与今天 nc4096 f16 同大); v2 每词 8 个 f16 */
+    /* v3 的码本每词 8 个 E4M3(nc8192 = 64 KB, 与今天 nc4096 f16 同大); v2 每词 8 个 f16。按实例各自申请动态 shared, 超设备上限则走 L2 直读 */
     const uint32_t cbb = nc * (ver == 3u ? 8u : 16u);
-    if (g_vqpf_sh == 0) {
-        /* opt-in shared 要按【实际会发的那对实例】开: 开在别的实例上, 发射时照样报 shared 超限。
-         * 四对实例一次全开(每对两个核), 哪一对将来被发都已经开好; 失败一个就判本路不可用(不静默退回老路)。 */
-        bool og = true, od = true;
-#define VQP_ATTR(V3, EXT) do { \
-            og = og && cudaFuncSetAttribute(vqp_fused_gu_kernel<V3, EXT>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb) == cudaSuccess; \
-            od = od && cudaFuncSetAttribute(vqp_fused_down_kernel<V3, EXT>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb) == cudaSuccess; \
-        } while (0)
-        if (ver == 3u) { if (nbit == 13u) VQP_ATTR(1, 1); else VQP_ATTR(1, 0); }
-        else VQP_ATTR(0, 0);
-#undef VQP_ATTR
+    const int inst = (ver == 3u) ? (nbit == 13u ? 2 : 1) : 0;
+    static uint32_t s_optin[3] = {0u, 0u, 0u};
+    uint32_t use_cbb = cbb;
+    if (s_optin[inst] < cbb) {
+        bool og = false, od = false;
+        if (inst == 2) {
+            og = cudaFuncSetAttribute(vqp_fused_gu_kernel<1, 1>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb) == cudaSuccess;
+            od = cudaFuncSetAttribute(vqp_fused_down_kernel<1, 1>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb) == cudaSuccess;
+        } else if (inst == 1) {
+            og = cudaFuncSetAttribute(vqp_fused_gu_kernel<1, 0>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb) == cudaSuccess;
+            od = cudaFuncSetAttribute(vqp_fused_down_kernel<1, 0>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb) == cudaSuccess;
+        } else {
+            og = cudaFuncSetAttribute(vqp_fused_gu_kernel<0, 0>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb) == cudaSuccess;
+            od = cudaFuncSetAttribute(vqp_fused_down_kernel<0, 0>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb) == cudaSuccess;
+        }
         (void)cudaGetLastError();
-        g_vqpf_sh = (og && od) ? 1 : -1;
-        fprintf(stderr, "ds4: [vq-prefill] 融合路码本 %u KB/本(DQVL v%u, %u 位) → %s\n", cbb >> 10, ver, nbit,
-                g_vqpf_sh == 1 ? "进 shared" : "★放不下, 本路不可用★");
+        if (og && od) s_optin[inst] = cbb;
+        else use_cbb = 0u;
     }
-    if (g_vqpf_sh != 1) return 0;
     /* 工作项: 每专家按 NT 切段 */
     uint32_t nit = 0;
     for (uint32_t e = 0; e < n_total_expert; e++) nit += (cnt[e] + V41_VQP_NT - 1u) / V41_VQP_NT;
@@ -237,12 +246,12 @@ static int vqp_fused_run(const uint8_t *blob, const uint32_t *cnt, const uint32_
     /* 版本/位宽选实例(2026-09-21): v2 与 v3 的载荷布局不同, 选错不报错只出假权重 ⇒ ver 从 blob 头读(调用方传), 位宽从码本词数推。
      * 一个宏发三发核, 三处模板参数必须同档 —— 分开写迟早漏一处。 */
 #define VQP_LAUNCH(V3, EXT) do { \
-        vqp_fused_gu_kernel<V3, EXT><<<gm, 32u * 32u, cbb, g_cur_stream>>>(g_vqpf.g32, NULL, blob, g_vqpf.d, g_vqpf.xs32, g_vqpf.doff, IN, MID, clamp, cbb, 0); \
+        vqp_fused_gu_kernel<V3, EXT><<<gm, 32u * 32u, use_cbb, g_cur_stream>>>(g_vqpf.g32, NULL, blob, g_vqpf.d, g_vqpf.xs32, g_vqpf.doff, IN, MID, clamp, use_cbb, 0); \
         if (!cuda_ok(cudaGetLastError(), "vq prefill fused gate")) return 0; \
-        vqp_fused_gu_kernel<V3, EXT><<<gm, 32u * 32u, cbb, g_cur_stream>>>(g_vqpf.h32, g_vqpf.g32, blob, g_vqpf.d, g_vqpf.xs32, g_vqpf.doff, IN, MID, clamp, cbb, 1); \
+        vqp_fused_gu_kernel<V3, EXT><<<gm, 32u * 32u, use_cbb, g_cur_stream>>>(g_vqpf.h32, g_vqpf.g32, blob, g_vqpf.d, g_vqpf.xs32, g_vqpf.doff, IN, MID, clamp, use_cbb, 1); \
         if (!cuda_ok(cudaGetLastError(), "vq prefill fused up")) return 0; \
-        vqp_fused_down_kernel<V3, EXT><<<gd, 32u * 32u, cbb, g_cur_stream>>>( \
-            g_vqp.ys, blob, g_vqpf.d, g_vqpf.h32, g_vqpf.doff, MID, OUT, cbb, g_v41_gr[layer_index < 64u ? layer_index : 0]); \
+        vqp_fused_down_kernel<V3, EXT><<<gd, 32u * 32u, use_cbb, g_cur_stream>>>( \
+            g_vqp.ys, blob, g_vqpf.d, g_vqpf.h32, g_vqpf.doff, MID, OUT, use_cbb, g_v41_gr[layer_index < 64u ? layer_index : 0]); \
         return cuda_ok(cudaGetLastError(), "vq prefill fused down"); \
     } while (0)
     if (ver == 3u) {

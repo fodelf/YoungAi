@@ -445,3 +445,32 @@ id<MTLBuffer> ds4_gpu_wrap_model_range(
             ds4_gpu_gib(end));
     return nil;
 }
+
+void ds4_gpu_query_vram(uint64_t *free_b, uint64_t *total_b) {
+    const uint64_t tot = ds4_gpu_recommended_max_working_set_bytes();
+    const uint64_t cur = ds4_gpu_current_allocated_bytes();
+    if (total_b) *total_b = tot;
+    if (free_b) *free_b = tot > cur ? tot - cur : 0;
+}
+void ds4_gpu_tier_set_vram_cap(uint64_t bytes) { (void)bytes; }
+int ds4_gpu_tier_init(const void *m, uint64_t sz, uint32_t nl, uint32_t ne, uint32_t ths, uint32_t trs,
+                      uint32_t bs, uint64_t eb, int pra, const uint8_t *lt, const uint64_t *bo, const uint64_t *bb) {
+    (void)m; (void)sz; (void)nl; (void)ne; (void)ths; (void)trs; (void)bs; (void)eb; (void)pra; (void)lt; (void)bo; (void)bb;
+    return 1;
+}
+int ds4_gpu_tier_active(void) { return 0; }
+void ds4_gpu_tier_stats(uint64_t *vh, uint64_t *rh, uint64_t *sh) {
+    if (vh) *vh = 0;
+    if (rh) *rh = 0;
+    if (sh) *sh = 0;
+}
+void ds4_gpu_tier_usage(uint32_t *vu, uint32_t *vc, uint32_t *ru, uint32_t *rc) {
+    if (vu) *vu = 0;
+    if (vc) *vc = 0;
+    if (ru) *ru = 0;
+    if (rc) *rc = 0;
+}
+void ds4_gpu_tier_prefetch(uint32_t layer, const ds4_gpu_tensor *selected, const ds4_gpu_tensor *weights,
+                           uint32_t n_total_expert, uint32_t n_expert_used) {
+    (void)layer; (void)selected; (void)weights; (void)n_total_expert; (void)n_expert_used;
+}

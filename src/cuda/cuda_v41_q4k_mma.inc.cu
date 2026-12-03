@@ -34,8 +34,12 @@ __device__ __forceinline__ static uint32_t v41_f2bf2(const float *p, bool ok) { 
     return *(const uint32_t *)&r;
 }
 __device__ __forceinline__ static void v41_mma16816(float *c, const uint32_t *a, uint32_t b0, uint32_t b1) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
                  : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3]) : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+#else
+    (void)c; (void)a; (void)b0; (void)b1;
+#endif
 }
 __device__ __forceinline__ static void v41_q4k_smf(const uint4 &h, uint32_t j, float *s, float *m) {   /* 第 j 个子块的 6-bit scale/min(与 GEMV 核同式) */
     const uint32_t *b = (const uint32_t *)&h;
@@ -130,7 +134,7 @@ __global__ static void __launch_bounds__(256) v41_q4k_mma_kernel(float *out, con
 static int v41_q4k_mma(const void *model_map, uint64_t model_size, uint64_t off, uint64_t in_dim, uint64_t out_dim,
                        const float *x, uint32_t x_stride, float *out, uint32_t out_stride, uint32_t n_tok,
                        uint32_t n_groups, uint32_t x_gstride, uint32_t out_gstride, int round_out, const char *what) {
-    if (!g_v41_multi_rows || n_tok <= V41_GEMV_MAX_TOK || n_tok > V41_MMA_MAX_TOK || (in_dim % V41_Q4K_BLK) || n_groups == 0) return -1;
+    if (ds4_cc_major() < 8 || !g_v41_multi_rows || n_tok <= V41_GEMV_MAX_TOK || n_tok > V41_MMA_MAX_TOK || (in_dim % V41_Q4K_BLK) || n_groups == 0) return -1;
     const uint32_t nblk = (uint32_t)(in_dim / V41_Q4K_BLK), rg = nblk < 8u ? 2u : 1u, rows = 16u * rg;
     if (out_dim % rows) return -1;
     const uint64_t wg = out_dim * nblk * V41_Q4K_BYTES, wbytes = wg * n_groups;

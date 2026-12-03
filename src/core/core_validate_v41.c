@@ -162,10 +162,25 @@ void v41_load_metadata(const ds4_model *m) {
             if (w < 0 || (size_t)w >= sizeof v->engram_table_path[i]) ds4_die("--engram-dir path too long");
             fprintf(stderr, "ds4: engram 表 %u 用 %s(--engram-dir)\n", i, v->engram_table_path[i]);
         }
+        /* 自动识别紧凑 FP4 engram 分片(<原文件名>.engram4 或 engram_i.engram4): 203 GB 缩至 104.5 GB 以装进 250G 盘 */
+        if (access(v->engram_table_path[i], R_OK) != 0) {
+            char cand[sizeof v->engram_table_path[i]];
+            int cw = snprintf(cand, sizeof cand, "%s.engram4", v->engram_table_path[i]);
+            if (cw > 0 && (size_t)cw < sizeof cand && access(cand, R_OK) == 0) {
+                memcpy(v->engram_table_path[i], cand, (size_t)cw + 1u);
+                fprintf(stderr, "ds4: engram 表 %u 自动命中紧凑 FP4 分片 %s\n", i, v->engram_table_path[i]);
+            } else if (g_v41_engram_dir) {
+                cw = snprintf(cand, sizeof cand, "%s/engram_%u.engram4", g_v41_engram_dir, i);
+                if (cw > 0 && (size_t)cw < sizeof cand && access(cand, R_OK) == 0) {
+                    memcpy(v->engram_table_path[i], cand, (size_t)cw + 1u);
+                    fprintf(stderr, "ds4: engram 表 %u 自动命中紧凑 FP4 分片 %s\n", i, v->engram_table_path[i]);
+                }
+            }
+        }
         /* 表到第一次前向才打开; 加载要 2 分钟, 不在这里先说一声, 人要等到第一个请求失败才知道。
-         * 只警告不停: --score-ids 的 no-engram 对拍口径本来就不读表。 */
-        if (access(v->engram_table_path[i], R_OK) != 0)
-            fprintf(stderr, "ds4: ★engram 表打不开 %s, 第一个请求会失败 —— 用 --engram-dir 指向放官方分片的目录★\n", v->engram_table_path[i]);
+         * 只警告不停: --v41-no-engram 或 --score-ids 的 no-engram 对拍口径本来就不读表。 */
+        if (!g_ds4_v41_no_engram && access(v->engram_table_path[i], R_OK) != 0)
+            fprintf(stderr, "ds4: ★engram 表打不开 %s, 第一个请求会失败 —— 用 --engram-dir 指向分片目录或加 --v41-no-engram★\n", v->engram_table_path[i]);
         snprintf(key, sizeof key, "deepseek4.engram.%u.weight_offset", i); v->engram_weight_off[i] = v41_req_u64(m, key);
         snprintf(key, sizeof key, "deepseek4.engram.%u.scale_offset", i);  v->engram_scale_off[i]  = v41_req_u64(m, key);
     }

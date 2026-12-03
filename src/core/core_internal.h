@@ -49,6 +49,7 @@
 #include "ds4_zfinetune.h"   /* 微调侧车(第三个文件)与 zchain 的按秩拼接 */
 #include "ds4_spatial.h"
 #include "ds4_css.h"
+#include "core_tier_plan.h"
 
 #ifndef DS4_NO_GPU
 #include "ds4_gpu.h"

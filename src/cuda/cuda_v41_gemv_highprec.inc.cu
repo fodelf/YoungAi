@@ -112,8 +112,8 @@ __global__ static void v41_bf16_gemv_kernel(float *out, const __nv_bfloat16 *w, 
             for (uint32_t t = 0; t < NT; t++) {
                 const float4 x0 = *(const float4 *)(x + (uint64_t)t * x_stride + c);
                 const float4 x1 = *(const float4 *)(x + (uint64_t)t * x_stride + c + 4u);
-                const float2 w0 = __bfloat1622float2(wb[0]), w1 = __bfloat1622float2(wb[1]);
-                const float2 w2 = __bfloat1622float2(wb[2]), w3 = __bfloat1622float2(wb[3]);
+                const float2 w0 = ds4_bf162_to_float2(wb[0]), w1 = ds4_bf162_to_float2(wb[1]);
+                const float2 w2 = ds4_bf162_to_float2(wb[2]), w3 = ds4_bf162_to_float2(wb[3]);
                 acc[t] += w0.x * x0.x + w0.y * x0.y + w1.x * x0.z + w1.y * x0.w
                         + w2.x * x1.x + w2.y * x1.y + w3.x * x1.z + w3.y * x1.w;
             }

@@ -27,6 +27,30 @@ static inline float ds4vq_f16(uint16_t h) {
     float out; memcpy(&out, &f, 4); return out;
 }
 
+static inline uint16_t ds4vq_f32_to_f16(float x) {
+    uint32_t u; memcpy(&u, &x, 4);
+    uint16_t sign = (uint16_t)((u >> 16) & 0x8000u);
+    uint32_t abs_u = u & 0x7FFFFFFFu;
+    if (abs_u >= 0x7F800000u) {
+        uint16_t nan_m = (abs_u > 0x7F800000u) ? (uint16_t)(((abs_u >> 13) & 0x03FFu) | 0x0200u) : 0u;
+        return (uint16_t)(sign | 0x7C00u | nan_m);
+    }
+    if (abs_u >= 0x47800000u) return (uint16_t)(sign | 0x7C00u);
+    if (abs_u < 0x38800000u) {
+        if (abs_u < 0x33000000u) return sign;
+        int e = (int)(abs_u >> 23);
+        uint32_t m = (abs_u & 0x007FFFFFu) | 0x00800000u;
+        int sh = 126 - e;
+        uint32_t half = 1u << (sh - 1), mask = (1u << sh) - 1u;
+        uint32_t rem = m & mask, q = m >> sh;
+        if (rem > half || (rem == half && (q & 1u))) q++;
+        return (uint16_t)(sign | q);
+    }
+    uint32_t rem = abs_u & 0x1FFFu, q = (abs_u - 0x38000000u) >> 13;
+    if (rem > 0x1000u || (rem == 0x1000u && (q & 1u))) q++;
+    return (uint16_t)(sign | q);
+}
+
 /* blob 校验 + 取矿阵载荷偏移(0=无)。
  * ★nexp 读头里的字段(偏移 12), 不再写死 256★(2026-09-12): V4.1 一层 384 专家, 表是 384×3;
  * 旧 V4 blob 的头同样写着 256, 所以老文件语义不变。 */
@@ -143,7 +167,11 @@ static inline int ds4vq_dequant_f16(const uint8_t *pay, uint16_t *out,
             for (int d = 0; d < dim; d++) {
                 /* f32→f16: ARM 硬件 FCVT(round-to-nearest-even), 比软件位操作快~10×,
                  * 是 VQ dequant decode ~21% 提速; 已验非质量因(回退测 bare 仍 echo=无关)。 */
+#if defined(__aarch64__) || defined(__ARM_FP16_FORMAT_IEEE)
                 __fp16 hh = (__fp16)(c[d] * g);
+#else
+                uint16_t hh = ds4vq_f32_to_f16(c[d] * g);
+#endif
                 memcpy(&o[d], &hh, 2);
             }
         }

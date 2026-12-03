@@ -259,6 +259,19 @@ int ds4_gpu_should_use_managed_kv_cache(uint64_t kv_cache_bytes, uint64_t contex
 void ds4_gpu_set_quality(bool quality);
 void ds4_gpu_print_memory_report(const char *label);
 
+/* Strata 三层(VRAM/RAM/SSD)专家级动态缓存池契约(CUDA 实现, Metal 统一内存为空操作) */
+void ds4_gpu_query_vram(uint64_t *free_b, uint64_t *total_b);
+void ds4_gpu_tier_set_vram_cap(uint64_t bytes);
+int  ds4_gpu_tier_init(const void *model_map, uint64_t model_size, uint32_t n_layer, uint32_t n_expert,
+                       uint32_t total_hot_slots, uint32_t total_ram_slots, uint32_t bounce_slots,
+                       uint64_t exp_slot_bytes, int preload_ram_all, const uint8_t *layer_tiers,
+                       const uint64_t *blob_offsets, const uint64_t *blob_bytes);
+int  ds4_gpu_tier_active(void);
+void ds4_gpu_tier_stats(uint64_t *vram_hits, uint64_t *ram_hits, uint64_t *ssd_hits);
+void ds4_gpu_tier_usage(uint32_t *vram_used, uint32_t *vram_cap, uint32_t *ram_used, uint32_t *ram_cap);
+void ds4_gpu_tier_prefetch(uint32_t layer, const ds4_gpu_tensor *selected, const ds4_gpu_tensor *weights,
+                           uint32_t n_total_expert, uint32_t n_expert_used);
+
 
 #ifdef __cplusplus
 }

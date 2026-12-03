@@ -84,6 +84,11 @@ int ds4_gpu_set_model_map(const void *model_map, uint64_t model_size) {
                 (double)cuda_model_cache_limit_bytes() / 1073741824.0);
         return 1;
     }
+    /* 独显不把整份 GGUF 做 cudaHostRegister(113 GB 整映射注册在 64G/Colab 内存机器上会锁死物理页触发 OOM):
+     * 独显的稠密骨架与 VRAM 常驻层走 cudaMalloc 设备副本(g_model_ranges), RAM/SSD 层走三层专家池(cuda_tier)。 */
+    if (!cuda_unified_memory_host()) {
+        return 1;
+    }
     /* GB10 / driver 580.142 reports cudaDevAttrHostRegisterReadOnlySupported = 0,
      * so requesting cudaHostRegisterReadOnly here fails with cudaErrorNotSupported
      * and the entire model-resident fast path falls back to per-deref H2D streaming.

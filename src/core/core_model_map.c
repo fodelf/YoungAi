@@ -1,5 +1,6 @@
 /* core_model_map.c — model summary/find_tensor/加速器 span/tensor_data (机械拆分自 ds4.c, 重构阶段4)。 */
 #include "core_internal.h"
+#include <sys/statvfs.h>
 static void print_size(uint64_t bytes) {
     const double gib = 1024.0 * 1024.0 * 1024.0;
     printf("%.2f GiB", (double)bytes / gib);
@@ -144,68 +145,94 @@ static uint64_t accelerator_cuda_preload_span_bytes(void) {
     return 1024ull * 1048576ull;
 }
 
+static bool parse_blk_vq_layer(ds4_str name, uint32_t *layer_out) {
+    if (name.len < 22 || memcmp(name.ptr, "blk.", 4) != 0) return false;
+    if (!memmem(name.ptr, name.len, ".ffn_exps_vq.blob", 17)) return false;
+    uint32_t v = 0, i = 4;
+    while (i < name.len && name.ptr[i] >= '0' && name.ptr[i] <= '9') v = v * 10u + (uint32_t)(name.ptr[i++] - '0');
+    if (i == 4 || name.ptr[i] != '.' || v >= DS4_TIER_MAX_LAYERS) return false;
+    *layer_out = v;
+    return true;
+}
+
 static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *cached_out, uint64_t *want_out) {
-    /* Routed MoE expert weights (`*_exps.weight`) are ~65 GiB of the model on
-     * V4-Flash but only top-K of N=256 experts fire per token — pre-caching
-     * them in HBM wastes most of the budget on cold weights and starves the
-     * hot non-MoE tensors that every token reads.  Skip them at the span-
-     * build stage so the cap fills with attn / shared FFN / embedding /
-     * output head.  Cold MoE expert reads fall back to the UVA-mapped
-     * pointer. */
-    accelerator_tensor_span *spans = xmalloc((size_t)m->n_tensors * sizeof(spans[0]));
-    uint64_t nspan = 0;
+    ds4_tier_model_spec spec;
+    memset(&spec, 0, sizeof spec);
+    spec.n_expert = DS4_N_EXPERT ? DS4_N_EXPERT : 384u;
+    spec.n_expert_used = DS4_N_EXPERT_USED ? DS4_N_EXPERT_USED : 6u;
+    spec.mtp_mode = g_ds4_v41_dspark;
+    uint32_t max_vq_l = 0;
+    bool has_vq_layers = false;
     for (uint64_t i = 0; i < m->n_tensors; i++) {
         const ds4_tensor *t = &m->tensors[i];
         if (t->bytes == 0) continue;
-        if (t->abs_offset > m->size || t->bytes > m->size - t->abs_offset) {
-            free(spans);
+        if (t->abs_offset > m->size || t->bytes > m->size - t->abs_offset) return false;
+        uint32_t lv = 0;
+        if (parse_blk_vq_layer(t->name, &lv)) {
+            spec.layer_bytes[lv] = t->bytes;
+            spec.layer_off[lv] = t->abs_offset;
+            has_vq_layers = true;
+            if (lv + 1u > max_vq_l) max_vq_l = lv + 1u;
+        } else if (t->name.len > 4 && memcmp(t->name.ptr, "mtp.", 4) == 0) {
+            spec.mtp_bytes += t->bytes;
+        } else if (memmem(t->name.ptr, t->name.len, "_exps.", 6) == NULL) {
+            spec.dense_bytes += t->bytes;
+        }
+    }
+
+    ds4_tier_plan plan;
+    memset(&plan, 0, sizeof plan);
+    if (has_vq_layers) {
+        spec.n_layer = max_vq_l;
+        spec.kv_scratch_bytes = spec.dense_bytes > 1073741824ull
+            ? 1610612736ull /* 1.50 GiB: 1M 压缩 KV+窗口环+logits 实占 ~1.14 GiB, 回收 +1.7 GiB 显存并留出安全余量 */
+            : (spec.dense_bytes * 2u > 128ull * 1048576ull ? spec.dense_bytes * 2u : 128ull * 1048576ull);
+        if (DS4_MODEL_VARIANT == DS4_VARIANT_V41 && !g_ds4_v41_no_engram) {
+            for (uint32_t k = 0; k < g_ds4_v41.n_engram; k++) {
+                struct stat est;
+                if (stat(g_ds4_v41.engram_table_path[k], &est) == 0 && est.st_size > 0)
+                    spec.engram_bytes += (uint64_t)est.st_size;
+            }
+        }
+        uint64_t vfree = 0, vtotal = 0;
+        ds4_gpu_query_vram(&vfree, &vtotal);
+        ds4_tier_hw hw;
+        ds4_tier_probe_hw(&hw, NULL, vfree, vtotal, ds4_gpu_unified_memory_host());
+        struct statvfs vfs;
+        if (m->fd >= 0 && fstatvfs(m->fd, &vfs) == 0)
+            hw.disk_free = (uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize;
+        if (!ds4_tier_plan_solve(&hw, ds4_tier_get_user_cfg(), &spec, &plan)) {
+            fprintf(stderr, "ds4: [分层规划] 显存预算不足以放下稠密骨架(%.2f GiB) + 运行暂存(%.2f GiB)\n",
+                    (double)spec.dense_bytes / 1073741824.0, (double)spec.kv_scratch_bytes / 1073741824.0);
             return false;
         }
-        /* Routed-expert weights are the only tensors with "_exps." in the
-         * name; memmem is safe on short names (returns NULL).
-         * ★收编专家★: 上面"缓存冷专家浪费预算"的前提是显存远小于模型
-         * (独显 24-80GB vs 89GB)。统一内存机器(GB10 121GiB)整模型装得下,
-         * 此时跳过反而让每次专家读都跨 C2C 去 host 内存 —— 实测 GPU 利用率
-         * 被按在 6%, CPU 同时也闲着。
-         * 2026-10-07 前这是编译宏 DS4_CUDA_SPARK_HBM_CACHE(make cuda-spark 才开): 同一份源码用
-         * cuda-generic 编出来放到 GB10 上就退化成"只缓骨架"。现在按设备属性运行时判
-         * (ds4_gpu_unified_memory_host: GPU 经主机页表访问整机内存), 独显仍只缓骨架。 */
-        static int cache_exps = -1;
-        if (cache_exps < 0) {
-            /* 统一内存机器默认收编专家(实测 decode 26.8→28.7): 内存账=模型+20GiB 余量
-             * 装得下才开, 装不下回退老策略(只缓 backbone) */
-            const uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
-            const uint64_t total = (uint64_t)sysconf(_SC_PHYS_PAGES) * page;
-            cache_exps = (ds4_gpu_unified_memory_host() && m->size + 20ull * 1073741824ull <= total) ? 1 : 0;
-        }
+        ds4_tier_set_active_plan(&plan);
+        ds4_tier_plan_print(&hw, &spec, &plan);
+        ds4_gpu_tier_set_vram_cap(plan.use_virtual_arena
+            ? (plan.vram_dense_bytes + plan.vram_layers_bytes + 256ull * 1048576ull) : 0ull);
+    }
+
+    accelerator_tensor_span *spans = xmalloc((size_t)m->n_tensors * sizeof(spans[0]));
+    uint64_t nspan = 0;
+    const int unified = ds4_gpu_unified_memory_host();
+    const uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+    const uint64_t total_ram = (uint64_t)sysconf(_SC_PHYS_PAGES) * page;
+    const int cache_exps = (unified && m->size + 20ull * 1073741824ull <= total_ram) ? 1 : 0;
+    const int use_mtp = (has_vq_layers && plan.valid) ? plan.mtp_active : (g_ds4_v41_dspark != 0);
+    for (uint64_t i = 0; i < m->n_tensors; i++) {
+        const ds4_tensor *t = &m->tensors[i];
+        if (t->bytes == 0) continue;
         const bool is_exp = memmem(t->name.ptr, t->name.len, "_exps.", 6) != NULL;
-        const bool is_blob = memmem(t->name.ptr, t->name.len, "_exps_vq.", 9) != NULL;   /* 合一 VQ blob(V4/V4.1 专家字节) */
-        if (!cache_exps && is_exp) {
-            continue;
-        }
-        /* ★2026-09-15 single.md S1: 三塔排最后★ —— `mtp.*` 是 DSpark 草稿器的 7.3 GiB,
-         * 它的名字里既没有 "_exps." 也没有 "_exps_vq.", 原来算 prio 0 跟骨架抢在最前面装。
-         * 而投机没开(--no-dspark, 本底座默认)时这 7.3 GiB 一次都不会被读, 却把主干最后几层的
-         * 专家 blob 挤出了预算 —— 挤出去的那几层每步要多付 5~25 ms(见 single.md §2.1)。
-         *
-         * ★2026-09-16 mtp-1.md M3′: 投机开着时反过来排到专家前面★
-         * 模型 109.79 GiB 装不完(装进 106.51, 余 3.28 GiB 走主机映射, 那 3.28 GiB 会被 kswapd
-         * 一直回收、每次读都要缺页), 所以问题不是"能不能全装下", 是**让谁去当那 3.28 GiB**。
-         * 一轮投机的读量: 三塔 1.41 GB, 主干专家 1.61 GB ×(1+k)。三塔总共才 7.3 GiB,
-         * 3.28 GiB 落在它身上 = 45% 的草稿读要缺页; 落在 98 GiB 的主干专家上只有 3.3%。
-         * ⇒ 投机开着就把三塔提到与专家同级(按偏移顺序混排, 谁在后面谁被挤), 盘上实测的签名是
-         *   塔核"中位 1.1 ms / 最大 21.7 ms"那条长尾。★别把它提到 0★: 骨架是每步必读的, 不能让。 */
+        const bool is_blob = memmem(t->name.ptr, t->name.len, "_exps_vq.", 9) != NULL;
+        if (!cache_exps && is_exp) continue;
         const bool is_mtp = t->name.len > 4 && memcmp(t->name.ptr, "mtp.", 4) == 0;
-        /* ★同级不够, 必须把三塔排到专家**前面**★(2026-09-16 实撞): 先试过"投机开着就把 mtp 从 2 降到 1",
-         * 读数一点没动 —— 因为同一优先级内是按**文件偏移**排的, 而 mtp.* 是转换器追加在文件最末尾的,
-         * 排在所有专家 blob 后面, 照样是被挤出去的那 3.28 GiB。要它进设备就得自己占一档。 */
-        /* ★投机关着(--no-dspark)三塔干脆不进设备副本(2026-10-23)★: 排最后仍会被拷, 直到 MemAvailable 撞 12 GB 地板才停 ——
-         * 训练实测 7.2 GiB 塔进了设备、只挤出 0.12 GiB, 一次都不读, 却让训练器只剩 ~2.6 GB(看门狗 2.5 GB), 训 10 层专家增益就被内存闸拒。
-         * 安全性: 投机开关只在开模型前由命令行设一次(cli_*.c / server_config.c), 开完不会再从关切到开, 所以没人会经主机映射去读塔
-         * (塔在文件末尾, 映射尾页首读偶发垃圾 —— 09-12 那个坑, 真要读就必须在设备里)。 */
-        if (is_mtp && !g_ds4_v41_dspark) continue;
-        const uint32_t mtp_prio = g_ds4_v41_dspark ? 1u : 3u;
-        const uint32_t exp_prio = g_ds4_v41_dspark ? 2u : 1u;
+        if (is_mtp && !use_mtp) continue;
+        uint32_t lv = 0;
+        if (has_vq_layers && plan.valid && parse_blk_vq_layer(t->name, &lv)) {
+            if (plan.layer_tier[lv] != DS4_LAYER_TIER_VRAM) continue;   /* RAM/SSD 层交由虚拟专家池按需搬运 */
+        }
+        const uint32_t mtp_prio = use_mtp ? 1u : 3u;
+        const uint32_t exp_prio = use_mtp ? 2u : 1u;
         spans[nspan++] = (accelerator_tensor_span){
             .off = t->abs_offset,
             .end = t->abs_offset + t->bytes,
@@ -213,19 +240,16 @@ static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *c
             .blob = is_blob ? 1u : 0u,
         };
     }
-    /* ★骨架先拷、专家/blob 后填(2026-09-12)★: 之前纯按偏移排, V4.1 的 103 GiB 里 98 GB 是 40 层 blob, 预算(当时是总内存-24 GiB, 现为 -8 GiB)
-     * 被前面的 blob 吃光, 排在文件最末的 output.weight(350 MB)没拷进设备, 只能经 cudaHostRegister 的文件映射读 ——
-     * 实测该映射尾页首次被 GPU 读偶发返回垃圾(e8m0 垃圾 → 2^128 → f16 inf → 整列 logits NaN, 重读即对)。
-     * 骨架(每 token 都读、含 head)必须常驻; blob 再按偏移顺序填到预算为止, 余下走映射。 */
     qsort(spans, (size_t)nspan, sizeof(spans[0]), accelerator_tensor_span_cmp);
 
     const uint64_t max_span = accelerator_cuda_preload_span_bytes();
+    /* 12 GB 内存地板仅对统一内存生效(cudaMalloc 吃主机内存); 独显 cudaMalloc 吃显存且拷完立刻 MADV_DONTNEED, 只守 512 MiB 应急线 */
+    const uint64_t avail_floor = unified ? DS4_CACHE_AVAIL_FLOOR_BYTES : (512ull * 1048576ull);
     uint64_t total_bytes = 0;
     for (uint64_t i = 0; i < nspan; i++) total_bytes += spans[i].end - spans[i].off;
     uint64_t cached = 0;
     uint64_t merged = 0;
     for (uint64_t i = 0; i < nspan;) {
-        /* group: contiguous tensors with gaps <= 64 KiB */
         const uint64_t g0 = i;
         uint64_t end = spans[i].end;
         i++;
@@ -233,11 +257,6 @@ static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *c
             if (spans[i].end > end) end = spans[i].end;
             i++;
         }
-        /* Pack the group's tensors into chunks WITHOUT splitting any single
-         * tensor: a device-side consumer (e.g. the VQ expert blob relocation)
-         * needs each tensor's bytes virtually contiguous in one cudaMalloc
-         * block.  A tensor larger than max_span becomes its own whole chunk
-         * (the arena allocator grows to fit). */
         uint64_t j = g0;
         while (j < i) {
             const uint64_t off = spans[j].off;
@@ -249,12 +268,10 @@ static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *c
             }
             char label[96];
             snprintf(label, sizeof(label), "tensor-span:%" PRIu64, merged);
-            if (accelerator_mem_available_bytes() < DS4_CACHE_AVAIL_FLOOR_BYTES) {
+            if (accelerator_mem_available_bytes() < avail_floor) {
                 fprintf(stderr,
-                        "ds4: ★内存地板★ MemAvailable 已低于 %.0f GB, 停止把权重拷进设备副本;\n"
-                        "     余下 %.2f GiB 走主机映射(每步会有长尾, 见 single.md §2.1)\n",
-                        (double)DS4_CACHE_AVAIL_FLOOR_BYTES / 1e9,
-                        (double)(total_bytes - cached) / 1073741824.0);
+                        "ds4: ★内存地板★ MemAvailable 已低于 %.1f GB, 停止把权重拷进设备副本; 余下 %.2f GiB 走映射/流式\n",
+                        (double)avail_floor / 1e9, (double)(total_bytes - cached) / 1073741824.0);
                 free(spans);
                 if (cached_out) *cached_out = cached;
                 if (want_out) *want_out = total_bytes;
@@ -263,10 +280,7 @@ static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *c
             const int ok = spans[g0].blob ? ds4_gpu_cache_vq_blob(m->map, m->size, off, chunk_end - off, label)
                                           : ds4_gpu_cache_model_range(m->map, m->size, off, chunk_end - off, label);
             if (ok == 0) {
-                fprintf(stderr,
-                        "ds4: accelerator failed to cache model tensor span %" PRIu64
-                        " at offset %" PRIu64 "\n",
-                        merged, off);
+                fprintf(stderr, "ds4: accelerator failed to cache model tensor span %" PRIu64 " at offset %" PRIu64 "\n", merged, off);
                 free(spans);
                 return false;
             }
@@ -275,6 +289,16 @@ static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *c
         }
     }
     free(spans);
+    if (has_vq_layers && plan.use_virtual_arena) {
+        uint8_t ltiers[DS4_TIER_MAX_LAYERS];
+        for (uint32_t l = 0; l < plan.n_layer; l++) ltiers[l] = (uint8_t)plan.layer_tier[l];
+        if (!ds4_gpu_tier_init(m->map, m->size, plan.n_layer, spec.n_expert, plan.total_hot_slots,
+                               plan.total_ram_slots, plan.bounce_slots, plan.max_expert_bytes,
+                               plan.preload_ram_all, ltiers, spec.layer_off, spec.layer_bytes)) {
+            fprintf(stderr, "ds4: [分层规划] Strata 专家缓存池初始化失败\n");
+            return false;
+        }
+    }
     if (cached_out) *cached_out = cached;
     if (want_out) *want_out = total_bytes;
     return true;

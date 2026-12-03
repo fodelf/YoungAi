@@ -1,0 +1,23 @@
+{
+  "_why": "直播页 /rl 的 1 位量化对比(studio_rl.c 原样发)。别家的数抄自 source; 本项目两组: bench = 2026-11-01 九项跑分(与 docs/img/quant_compare.html 同一批, 改一处要两处一起改), live = 页面用循环当前最好的四把尺实时替换。",
+  "source": "https://unsloth.ai/docs/models/deepseek-v4.1-flash",
+  "fetched": "2026-11-04",
+  "_q8": "kl_q8 / top1_q8 = 对 UD-Q8_K_XL、7 套 on-policy 文本(Unsloth 图 \"KLD ISTA.png\", 文字里没给数, 按像素读, 约 ±0.003 / ±0.05 pp); rec3 / rec3_claim = Unsloth 实测 / 卡上自称的三项恢复率 % (AIME25 + GPQA-D + LCB v6 对基线)",
+  "quants": [
+    { "id": "ud_iq1_s", "name": "Unsloth UD-IQ1_S", "org": "unsloth", "gb": 122.4, "gb_total": 233.0,
+      "aime": 92.92, "hmmt": 57.01, "gpqa": 87.63, "mmlu": 86.62, "ifeval": 94.92, "lcb": 82.10, "avg6": 83.53, "aider": 36.52, "trunc": 4.15,
+      "top1_short": 82.8, "top1_long": 85.1, "kl_short": 0.457, "kl_long": 0.364, "kl_q8": 0.121, "top1_q8": 88.4, "rec3": 99.08 },
+    { "id": "ud_iq1_m", "name": "Unsloth UD-IQ1_M", "org": "unsloth", "gb": 139.8, "gb_total": 250.4,
+      "aime": 95.00, "hmmt": 62.88, "gpqa": 88.38, "mmlu": 87.53, "ifeval": 95.10, "lcb": 84.38, "avg6": 85.55, "aider": 42.13, "trunc": 2.91,
+      "top1_short": 87.1, "top1_long": 88.2, "kl_short": 0.314, "kl_long": 0.241, "kl_q8": 0.090, "top1_q8": 90.1, "rec3": 99.48 },
+    { "id": "gsq_iq1_m", "name": "ISTA-DASLab GSQ-RCO IQ1_M", "org": "gsq", "gb": 120.7, "gb_total": 231.3,
+      "aime": 91.88, "hmmt": 53.60, "gpqa": 85.10, "mmlu": 85.49, "ifeval": 91.77, "lcb": 82.86, "avg6": 81.78, "aider": 29.78, "trunc": 4.69,
+      "kl_q8": 0.215, "top1_q8": 84.6, "rec3": 97.24, "rec3_claim": 98.69 },
+    { "id": "ours_base", "name": "DS4 · VQ ①", "org": "ours", "gb": 113.6, "gb_total": 316.6,
+      "top1_short": 76.76, "top1_long": 78.40, "kl_short": 0.803, "kl_long": 0.446 },
+    { "id": "ours_1101", "name": "DS4 · 11-01", "org": "ours", "gb": 113.7, "gb_total": 317,
+      "aime": 90.62, "hmmt": 50.00, "gpqa": 80.00, "mmlu": 88.89, "ifeval": 95.12, "lcb": 80.95, "avg6": 80.93, "aider": 42.86, "trunc": 5.74,
+      "se": { "aime": 5.15, "hmmt": 13.36, "gpqa": 7.3, "mmlu": 2.91, "ifeval": 2.38, "lcb": 8.57, "avg6": 3.10, "aider": 13.23, "trunc": 1.35 },
+      "top1_short": 82.23, "top1_long": 85.07, "kl_short": 0.576, "kl_long": 0.227 }
+  ]
+}

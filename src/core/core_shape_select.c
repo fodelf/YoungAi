@@ -1,4 +1,4 @@
-/* core_shape_select.c — 已知形状表(Flash / Pro / V4.1 Flash)与按元数据选形(2026-09-12 从
+/* core_shape_select.c — 已知形状表(Flash / Pro / V4.1 Flash / V4.1 Mini)与按元数据选形(2026-09-12 从
  * core_validate.c 拆出: 加了 V4.1 后超 500 行仓规)。表里每个数都是官方 config 真值。 */
 #include "core_internal.h"
 
@@ -101,6 +101,45 @@ static const ds4_shape DS4_SHAPE_V41_FLASH = {
     .n_indexer_head = 32,
     .n_indexer_head_dim = 128,
     .n_indexer_top_k = 512,
+    .n_hc = 4,
+    .n_hc_sinkhorn_iter = 20,
+    .rms_eps = 1.0e-20f,
+    .hc_eps = DS4_DEFAULT_HC_EPS,
+    .expert_weight_scale = 1.5f,
+    .swiglu_clamp_exp = DS4_DEFAULT_SWIGLU_CLAMP_EXP,
+    .rope_freq_base = DS4_DEFAULT_ROPE_FREQ_BASE,
+    .rope_scale_factor = DS4_DEFAULT_ROPE_SCALE_FACTOR,
+    .rope_yarn_beta_fast = DS4_DEFAULT_ROPE_YARN_BETA_FAST,
+    .rope_yarn_beta_slow = DS4_DEFAULT_ROPE_YARN_BETA_SLOW,
+    .compress_rope_freq_base = DS4_DEFAULT_COMPRESS_ROPE_FREQ_BASE,
+    .rope_orig_ctx = DS4_DEFAULT_ROPE_ORIG_CTX,
+};
+
+/* DeepSeek V4.1 Mini: 面向 CI / Colab 分层缓存逐位对拍门的紧凑同构 V4.1 形状(4 层 / 512 / 32 专家 top-4 /
+ * 64 头×512 / indexer 32 头×128, 全部对齐 VQS 256/64 与稀疏注意力 MMA 64×512 约束, 真跑全套 V4.1 核)。 */
+static const ds4_shape DS4_SHAPE_V41_MINI = {
+    .name = "DeepSeek V4.1 Mini",
+    .variant = DS4_VARIANT_V41,
+    .n_layer = 4,
+    .n_embd = 512,
+    .n_vocab = 1024,
+    .n_head = 64,
+    .n_head_kv = 1,
+    .n_head_dim = 512,
+    .n_value_dim = 512,
+    .n_rot = 64,
+    .n_out_group = 8,
+    .n_lora_q = 256,
+    .n_lora_o = 128,
+    .n_expert = 32,
+    .n_expert_used = 4,
+    .n_expert_shared = 1,
+    .n_ff_exp = 512,
+    .n_hash_layer = 0,
+    .n_swa = 128,
+    .n_indexer_head = 32,
+    .n_indexer_head_dim = 128,
+    .n_indexer_top_k = 64,
     .n_hc = 4,
     .n_hc_sinkhorn_iter = 20,
     .rms_eps = 1.0e-20f,
@@ -219,6 +258,17 @@ void ds4_select_shape_from_metadata(
         g_ds4_shape = DS4_SHAPE_V41_FLASH;
         return;
     }
+    if (ds4_shape_matches_metadata(&DS4_SHAPE_V41_MINI,
+                                   n_layer, n_embd, n_vocab, n_head, n_head_kv,
+                                   n_head_dim, n_value_dim, n_rot, n_lora_q,
+                                   n_lora_o, n_out_group, n_expert,
+                                   n_expert_used, n_ff_exp, n_expert_shared,
+                                   n_hash_layer, n_swa, n_indexer_head,
+                                   n_indexer_head_dim, n_indexer_top_k, n_hc,
+                                   n_hc_sinkhorn_iter)) {
+        g_ds4_shape = DS4_SHAPE_V41_MINI;
+        return;
+    }
 
     fprintf(stderr,
             "ds4: unsupported DeepSeek4 shape: layers=%u embd=%u heads=%u "
@@ -233,4 +283,3 @@ void ds4_select_shape_from_metadata(
             n_indexer_top_k);
     exit(1);
 }
-

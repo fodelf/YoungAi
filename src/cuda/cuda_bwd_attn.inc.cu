@@ -127,8 +127,8 @@ __global__ __launch_bounds__(256) static void bwd_attn_qm_kernel(float *gq, uint
             gtile[e] = w;
             if (k < nt) {
                 uint16_t *wr = wb + ((uint64_t)i * nkmax + base + k) * (2u * n_head);
-                wr[h0 + h] = __bfloat16_as_ushort(w);
-                wr[n_head + h0 + h] = __bfloat16_as_ushort(__float2bfloat16_rn(p));
+                wr[h0 + h] = ds4_bf16_as_ushort(w);
+                wr[n_head + h0 + h] = ds4_bf16_as_ushort(__float2bfloat16_rn(p));
             }
         }
         __syncthreads();

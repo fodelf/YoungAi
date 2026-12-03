@@ -7,6 +7,9 @@
  * mon_end 幂等: 记录不在了就什么都不做 —— client_main 在 job 结束后补一次 "error" 收尾, 兜住 worker 没走到收尾的失败路
  * (请求不合法 / 预填准入拒绝), 正常路 worker 先收, 补的那次是空操作。 */
 #include "server_monitor.h"
+#ifndef DS4_NO_GPU
+#include "ds4_gpu.h"
+#endif
 
 static double wall_now(void) {
     struct timeval tv;
@@ -298,7 +301,16 @@ static void done_json(buf *b, const mon_done *d) {
     ds4_buf_putc(b, ','); jkey(b, "prompt_ms"); jnum(b, d->prompt_ms, 1);
     ds4_buf_putc(b, ','); jkey(b, "decode_ms"); jnum(b, d->decode_ms, 1);
     ds4_buf_putc(b, ','); jkey(b, "decode_tok_s"); jnum(b, decode_tok_s, 1);
-    ds4_buf_putc(b, ','); jkey(b, "hit_rate"); ds4_buf_puts(b, "null");   /* 专家全常驻, 没有专家缓存命中率这个量; 留键给页面/看板 */
+    ds4_buf_putc(b, ','); jkey(b, "hit_rate");
+#ifndef DS4_NO_GPU
+    if (ds4_gpu_tier_active()) {
+        uint64_t vh = 0, rh = 0, sh = 0;
+        ds4_gpu_tier_stats(&vh, &rh, &sh);
+        const uint64_t tot = vh + rh + sh;
+        jnum(b, tot ? (double)vh / (double)tot : MON_NA, 3);
+    } else
+#endif
+    { ds4_buf_puts(b, "null"); }
     ds4_buf_putc(b, ','); jkey(b, "drafts_offered"); jint_or_null(b, d->drafts_offered, d->drafts_offered >= 0);
     ds4_buf_putc(b, ','); jkey(b, "drafts_accepted"); jint_or_null(b, d->drafts_accepted, d->drafts_accepted >= 0);
     ds4_buf_putc(b, '}');
@@ -450,6 +462,19 @@ void mon_metrics_json(server *s, buf *b, bool all_requests) {
     }
     ds4_buf_puts(b, "},\"conversation_cache\":");
     conversation_cache_json(b, m);
+    ds4_buf_puts(b, ",\"tier\":");
+#ifndef DS4_NO_GPU
+    if (ds4_gpu_tier_active()) {
+        uint64_t vh = 0, rh = 0, sh = 0;
+        uint32_t vu = 0, vc = 0, ru = 0, rc = 0;
+        ds4_gpu_tier_stats(&vh, &rh, &sh);
+        ds4_gpu_tier_usage(&vu, &vc, &ru, &rc);
+        ds4_buf_printf(b, "{\"active\":true,\"vram_hits\":%llu,\"ram_hits\":%llu,\"ssd_hits\":%llu,"
+                          "\"vram_slots_used\":%u,\"vram_slots_cap\":%u,\"ram_slots_used\":%u,\"ram_slots_cap\":%u}",
+                       (unsigned long long)vh, (unsigned long long)rh, (unsigned long long)sh, vu, vc, ru, rc);
+    } else
+#endif
+    { ds4_buf_puts(b, "{\"active\":false}"); }
     ds4_buf_puts(b, ",\"time\":");
     jnum(b, wall_now(), 3);
     ds4_buf_puts(b, "}\n");

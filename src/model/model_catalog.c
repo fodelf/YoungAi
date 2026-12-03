@@ -23,7 +23,6 @@
 
 #define MODEL_MIN_BYTES (8ull << 30)
 #define MAX_SIDECARS 64
-#define MAX_POSTTRAINS 8   /* 聊天页下拉里列最近几趟训练的 ③: 再多就是翻历史, 那在"记录"页 */
 /* 指纹扫层上限: 引擎按模型元数据的层数扫, ds4-train 不链引擎拿不到那个数。扫到 64(比 V4.x 的层数都大)结果一样 ——
  * 侧车里没有超出真实层数的文件, 不存在的层号本来就跳过。真对不上时引擎热切前的试探装载还会再拒一次。 */
 #define FNV_SCAN_LAYERS 64
@@ -44,11 +43,6 @@ static long mem_total_mb(void) {
 #endif
 }
 
-/* 绝对路径 → 相对仓库根(页面显示和回传都用相对路径); 不在仓库下的原样给 */
-static const char *rel(const char *p) {
-    const size_t n = strlen(tr_root);
-    return (!strncmp(p, tr_root, n) && p[n] == '/') ? p + n + 1 : p;
-}
 static bool ends_with(const char *s, const char *suf) { const size_t a = strlen(s), b = strlen(suf); return a >= b && !strcmp(s + a - b, suf); }
 static bool is_dir(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
 
@@ -60,15 +54,6 @@ static bool is_sidecar_dir(const char *p) {
     return ok;
 }
 static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
-
-/* GGUF 的 n-gram 目录: <GGUF 所在目录>/../deepseek-engram 存在就是它, 否则空串 */
-static void engram_of(const char *gguf_abs, char *out, size_t n) {
-    char d[TR_PATH * 2 + 8]; snprintf(d, sizeof d, "%s", gguf_abs);
-    char *s = strrchr(d, '/'); if (s) *s = 0;
-    s = strrchr(d, '/'); if (s) *s = 0;
-    snprintf(out, n, "%s/deepseek-engram", d);
-    if (!is_dir(out)) out[0] = 0;
-}
 
 /* GGUF 的配套侧车: 同目录、"<GGUF 去 .gguf>-" 前缀、里面有 gr_L*.bin / manifest.txt。回填 strdup 的绝对路径(按名排序), 调用方 free */
 static int list_sidecars(const char *gguf_abs, char *out[], int max) {
@@ -93,18 +78,18 @@ static int list_sidecars(const char *gguf_abs, char *out[], int max) {
 static void emit_model(ds4_buf *b, int n, const char *abs, const struct stat *st) {
     char eg[TR_PATH + 640], hub[TR_PATH + 16];
     snprintf(hub, sizeof hub, "%s/gguf/hub/", tr_root);
-    engram_of(abs, eg, sizeof eg);
+    tr_engram_of(abs, eg, sizeof eg);
     ds4_buf_puts(b, n ? "," : "");
-    ds4_buf_puts(b, "{\"path\":"); ds4_json_escape(b, rel(abs));
+    ds4_buf_puts(b, "{\"path\":"); ds4_json_escape(b, tr_rel(abs));
     ds4_buf_printf(b, ",\"bytes\":%lld,\"mtime\":%ld,\"hub\":%s,\"engram\":", (long long)st->st_size, (long)st->st_mtime, strncmp(abs, hub, strlen(hub)) ? "false" : "true");
-    ds4_json_escape(b, eg[0] ? rel(eg) : "");
+    ds4_json_escape(b, eg[0] ? tr_rel(eg) : "");
     ds4_buf_puts(b, ",\"sidecars\":[");
     char *sc[MAX_SIDECARS]; const int ns = list_sidecars(abs, sc, MAX_SIDECARS);
-    for (int i = 0; i < ns; i++) { if (i) ds4_buf_putc(b, ','); ds4_json_escape(b, rel(sc[i])); free(sc[i]); }
+    for (int i = 0; i < ns; i++) { if (i) ds4_buf_putc(b, ','); ds4_json_escape(b, tr_rel(sc[i])); free(sc[i]); }
     ds4_buf_puts(b, "]}");
 }
 
-/* 侧车目录的指纹("十六进制 文件数", 与 ③ 的 base.fnv 同写法)。整目录 40 MB 量级, 每 2.5 s 一轮重算不划算: 按目录修改时间缓存 */
+/* 侧车目录的指纹("十六进制 文件数", 与 ③/④ 的 base.fnv 同写法)。整目录 40 MB 量级, 每 2.5 s 一轮重算不划算: 按目录修改时间缓存 */
 static void sidecar_fnv(const char *dir_abs, char *out, size_t n) {
     static struct { char path[TR_PATH * 2 + 8]; time_t mt; char fnv[40]; } cache[MAX_SIDECARS];
     static int nc;
@@ -114,48 +99,6 @@ static void sidecar_fnv(const char *dir_abs, char *out, size_t n) {
     snprintf(out, n, "%016llx %u", (unsigned long long)h, cnt);
     const int k = nc < MAX_SIDECARS ? nc++ : (int)(mt % MAX_SIDECARS);
     snprintf(cache[k].path, sizeof cache[k].path, "%s", dir_abs); cache[k].mt = mt; snprintf(cache[k].fnv, sizeof cache[k].fnv, "%s", out);
-}
-static void read_fnv_file(const char *dir_abs, char *out, size_t n) {   /* ③ 目录的 base.fnv 第一行; 没有给空串 */
-    char p[TR_PATH * 2 + 32]; snprintf(p, sizeof p, "%s/base.fnv", dir_abs);
-    unsigned long long h = 0; unsigned c = 0; out[0] = 0;
-    FILE *f = fopen(p, "r"); if (!f) return;
-    if (fscanf(f, "%llx %u", &h, &c) == 2) snprintf(out, n, "%016llx %u", h, c);
-    fclose(f);
-}
-
-/* 最近几趟过了门的训练的 ③(<训练目录>/<pick.txt 里的轮>, 要有 base.fnv): 按选轮时间倒序 */
-static void emit_posttrains(ds4_buf *b) {
-    struct { char path[TR_PATH + 600], run[256], fnv[40]; time_t t; } c[MAX_POSTTRAINS];
-    int nc = 0;
-    DIR *d = opendir(tr_ftd); struct dirent *de;
-    while (d && (de = readdir(d))) {
-        if (de->d_name[0] == '.') continue;
-        char p[TR_PATH + 600], pk[64] = ""; struct stat st;
-        snprintf(p, sizeof p, "%s/%s/pick.txt", tr_ftd, de->d_name);
-        FILE *f = stat(p, &st) == 0 ? fopen(p, "r") : NULL;
-        if (!f) continue;
-        if (!fgets(pk, sizeof pk, f)) pk[0] = 0;
-        fclose(f); pk[strcspn(pk, "\n")] = 0;
-        if (!pk[0] || !tr_clean(pk, "_")) continue;
-        int k = nc;
-        if (nc == MAX_POSTTRAINS) { k = 0; for (int i = 1; i < nc; i++) if (c[i].t < c[k].t) k = i; if (c[k].t >= st.st_mtime) continue; }
-        else nc++;
-        snprintf(c[k].path, sizeof c[k].path, "%s/%s/%s", tr_ftd, de->d_name, pk);
-        snprintf(c[k].run, sizeof c[k].run, "%s", de->d_name); c[k].t = st.st_mtime;
-        read_fnv_file(c[k].path, c[k].fnv, sizeof c[k].fnv);
-        if (!c[k].fnv[0]) { c[k] = c[--nc]; continue; }   /* 没有 base.fnv: 核不了配哪份 ②, 不往下拉里放 */
-    }
-    if (d) closedir(d);
-    ds4_buf_puts(b, ",\"posttrains\":[");
-    for (int done = 0; done < nc; done++) {   /* 选择排序出倒序(最多 8 个) */
-        int k = -1; for (int i = 0; i < nc; i++) if (c[i].t >= 0 && (k < 0 || c[i].t > c[k].t)) k = i;
-        ds4_buf_puts(b, done ? ",{\"path\":" : "{\"path\":"); ds4_json_escape(b, rel(c[k].path));
-        ds4_buf_puts(b, ",\"run\":"); ds4_json_escape(b, c[k].run);
-        ds4_buf_puts(b, ",\"fnv\":"); ds4_json_escape(b, c[k].fnv);
-        ds4_buf_printf(b, ",\"time\":%ld}", (long)c[k].t);
-        c[k].t = -1;
-    }
-    ds4_buf_putc(b, ']');
 }
 
 /* 本机模型只列当前底座的(10-18 用户: "模型列表只保留 DeepSeek-V4.1-Flash-1017, 旧模型不要显示")。
@@ -268,70 +211,42 @@ static void emit_hub(ds4_buf *b) {
     ds4_buf_puts(b, "}");
 }
 
-/* gguf/serve_pick.txt(格式见 serve_1m_spark.sh pick): 第 1 行 GGUF, 第 2 行侧车或 none, 之后逐行额外参数, 这里只认 --posttrain 后面那项 */
-static void read_pick(char *g, size_t gn, char *z, size_t zn, char *pt, size_t pn) {
-    char p[TR_PATH + 32], ln[TR_PATH + 64]; snprintf(p, sizeof p, "%s/gguf/serve_pick.txt", tr_root);
-    g[0] = z[0] = pt[0] = 0;
-    FILE *f = fopen(p, "r"); if (!f) return;
-    if (fgets(g, (int)gn, f)) g[strcspn(g, "\n")] = 0;
-    if (fgets(z, (int)zn, f)) z[strcspn(z, "\n")] = 0;
-    bool want = false;
-    while (fgets(ln, sizeof ln, f)) {
-        ln[strcspn(ln, "\n")] = 0;
-        if (want) { snprintf(pt, pn, "%s", ln); want = false; } else want = !strcmp(ln, "--posttrain");
-    }
-    fclose(f);
-}
-static void emit_trio(ds4_buf *b, const char *key, const char *g, const char *z, const char *pt) {
+static void emit_quad(ds4_buf *b, const char *key, const char *g, const char *z, const char *pt, const char *cal) {
     ds4_buf_printf(b, ",\"%s\":", key);
     if (!g[0]) { ds4_buf_puts(b, "null"); return; }
-    ds4_buf_puts(b, "{\"gguf\":"); ds4_json_escape(b, rel(g));
-    ds4_buf_puts(b, ",\"zchain\":"); ds4_json_escape(b, (!z[0] || !strcmp(z, "none")) ? "" : rel(z));
-    ds4_buf_puts(b, ",\"posttrain\":"); ds4_json_escape(b, pt[0] ? rel(pt) : ""); ds4_buf_putc(b, '}');
+    ds4_buf_puts(b, "{\"gguf\":"); ds4_json_escape(b, tr_rel(g));
+    ds4_buf_puts(b, ",\"zchain\":"); ds4_json_escape(b, (!z[0] || !strcmp(z, "none")) ? "" : tr_rel(z));
+    ds4_buf_puts(b, ",\"posttrain\":"); ds4_json_escape(b, pt[0] ? tr_rel(pt) : "");
+    ds4_buf_puts(b, ",\"posttrain_cal\":"); ds4_json_escape(b, cal[0] ? tr_rel(cal) : ""); ds4_buf_putc(b, '}');
 }
-/* 正在用的 ①②③: 本进程就是服务(钩子在)就问引擎 —— 热切过之后命令行上的 --zchain 已经不是真相; 否则扫 ds4-server 的命令行 */
-static void current_trio(char *g, size_t gn, char *z, size_t zn, char *pt, size_t pn, int *pending, char *err, size_t en) {
+/* 正在用的 ①②③④: 本进程就是服务(钩子在)就问引擎 —— 热切过之后命令行上的 --zchain 已经不是真相; 否则扫 ds4-server 的命令行 */
+static void current_quad(char *g, size_t gn, char *z, size_t zn, char *pt, size_t pn, char *cal, size_t cn, int *pending, char *err, size_t en) {
     *pending = 0; err[0] = 0;
-    if (!tr_live.status) { tr_server_model(g, gn, z, zn, pt, pn); return; }
+    if (!tr_live.status) { tr_server_model(g, gn, z, zn, pt, pn, cal, cn); return; }
     if (tr_live.gguf[0] == '/') snprintf(g, gn, "%s", tr_live.gguf);
     else snprintf(g, gn, "%s/%s", tr_root, tr_live.gguf);
-    tr_live.status(z, zn, pt, pn, pending, err, en);
-}
-
-/* 先写临时再改名: 读的一方(起服 / 训练线程 / serve_1m_spark.sh)不会读到半个文件 */
-bool tr_pick_write(const char *gguf_abs, const char *zch_abs, const char *pt_abs, char *err, size_t errn) {
-    char eg[TR_PATH * 2 + 32], p[TR_PATH + 32], tmp[TR_PATH + 40];
-    engram_of(gguf_abs, eg, sizeof eg);
-    snprintf(p, sizeof p, "%s/gguf/serve_pick.txt", tr_root); snprintf(tmp, sizeof tmp, "%s.tmp", p);
-    FILE *f = fopen(tmp, "w");
-    if (!f) { snprintf(err, errn, "写不了 %s", tmp); return false; }
-    fprintf(f, "%s\n%s\n", gguf_abs, (zch_abs && zch_abs[0]) ? zch_abs : "none");
-    if (eg[0]) fprintf(f, "--engram-dir\n%s\n", eg);
-    if (pt_abs && pt_abs[0]) fprintf(f, "--posttrain\n%s\n", pt_abs);
-    fclose(f);
-    if (rename(tmp, p) != 0) { snprintf(err, errn, "改名 %s 失败", p); return false; }
-    return true;
+    tr_live.status(z, zn, pt, pn, cal, cn, pending, err, en);
 }
 
 /* with_hub = 0(?hub=0): 聊天页每 2.5 s 拉一次只为看侧车与切换状态, 不跑 hf_install.sh probe(每次起一个 bash)、不读日志尾 */
 static int api_list(ds4_buf *b, bool with_hub) {
-    char g[TR_PATH * 2 + 8], z[TR_PATH * 2 + 8], pt[TR_PATH * 2 + 8], gg[TR_PATH + 16], serr[256], lg[TR_PATH * 2 + 8], base[256];
+    char g[TR_PATH * 2 + 8], z[TR_PATH * 2 + 8], pt[TR_PATH * 2 + 8], cal[TR_PATH * 2 + 8], gg[TR_PATH + 16], serr[256], lg[TR_PATH * 2 + 8], base[256];
     int pending = 0;
     tr_procs p; tr_proc_scan(&p);
     ds4_buf_printf(b, "{\"mem_total_mb\":%ld,\"mem_avail_mb\":%ld,\"downloading\":%s,\"live\":%s", mem_total_mb(), tr_mem_avail_mb(),
                    p.dl ? "true" : "false", tr_live.request ? "true" : "false");
-    current_trio(g, sizeof g, z, sizeof z, pt, sizeof pt, &pending, serr, sizeof serr); emit_trio(b, "loaded", g, z, pt);
+    current_quad(g, sizeof g, z, sizeof z, pt, sizeof pt, cal, sizeof cal, &pending, serr, sizeof serr); emit_quad(b, "loaded", g, z, pt, cal);
     snprintf(lg, sizeof lg, "%s", g);
     ds4_buf_printf(b, ",\"switch\":{\"pending\":%s,\"error\":", pending ? "true" : "false"); ds4_json_escape(b, serr); ds4_buf_putc(b, '}');
-    /* 装着的模型的侧车指纹: 聊天页按它把 ③ 配到对的 ②(③ 的 base.fnv = 训练时挂的 ② 的指纹) */
-    ds4_buf_printf(b, ",\"fnv\":{\"\":\"%016llx 0\"", (unsigned long long)DS4_GR_FNV_SEED);   /* 键 "" = 不挂侧车(对着裸 ① 训的 ③ 配它) */
+    /* 装着的模型的侧车指纹: 聊天页按它把 ③/④ 配到对的 ②(base.fnv = 训练时挂的 ② 的指纹) */
+    ds4_buf_printf(b, ",\"fnv\":{\"\":\"%016llx 0\"", (unsigned long long)DS4_GR_FNV_SEED);   /* 键 "" = 不挂侧车(对着裸 ① 训的配它) */
     if (g[0]) {
         char *sc[MAX_SIDECARS], fv[40]; const int ns = list_sidecars(g, sc, MAX_SIDECARS);
-        for (int i = 0; i < ns; i++) { sidecar_fnv(sc[i], fv, sizeof fv); ds4_buf_putc(b, ','); ds4_json_escape(b, rel(sc[i])); ds4_buf_putc(b, ':'); ds4_json_escape(b, fv); free(sc[i]); }
+        for (int i = 0; i < ns; i++) { sidecar_fnv(sc[i], fv, sizeof fv); ds4_buf_putc(b, ','); ds4_json_escape(b, tr_rel(sc[i])); ds4_buf_putc(b, ':'); ds4_json_escape(b, fv); free(sc[i]); }
     }
     ds4_buf_putc(b, '}');
-    emit_posttrains(b);
-    read_pick(g, sizeof g, z, sizeof z, pt, sizeof pt); emit_trio(b, "pick", g, z, pt);
+    tr_emit_posttrains(b);
+    tr_pick_read_all(g, sizeof g, z, sizeof z, pt, sizeof pt, cal, sizeof cal); emit_quad(b, "pick", g, z, pt, cal);
     ds4_buf_puts(b, ",\"local\":[");
     current_base(base); mscan s = { .base = base, .keep = { lg, g } };
     snprintf(gg, sizeof gg, "%s/gguf", tr_root); scan_models(&s, gg, 3);
@@ -391,16 +306,22 @@ static int api_load(const tr_req *rq, ds4_buf *out, int serving, int port) {
     }
     const tr_model_phase mp = tr_model_state();
     if (mp == TR_MODEL_STARTING || mp == TR_MODEL_STOPPING) return reply(out, false, false, "正在加载模型, 等它装完", 409);
-    char lg[TR_PATH * 2 + 8], lz[TR_PATH * 2 + 8], lp[TR_PATH * 2 + 8], serr[256]; int pending = 0;
+    char lg[TR_PATH * 2 + 8], lz[TR_PATH * 2 + 8], lp[TR_PATH * 2 + 8], lc[TR_PATH * 2 + 8], serr[256]; int pending = 0;
     const bool live = tr_model_live();
-    current_trio(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp, &pending, serr, sizeof serr);
-    if (live && !strcmp(rel(lg), g) && !strcmp(lz[0] ? rel(lz) : "none", strcmp(za, "none") ? z : "none"))
+    current_quad(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp, lc, sizeof lc, &pending, serr, sizeof serr);
+    if (live && !strcmp(tr_rel(lg), g) && !strcmp(lz[0] ? tr_rel(lz) : "none", strcmp(za, "none") ? z : "none"))
         return reply(out, false, false, "已经在用这一套(只换侧车/后训练件在聊天页切, 不用重装)", 409);
-    /* ③ 只在 ①② 没变时留着: 它是对着那份 ② 训的, 换了 ② 还挂着它, 起服会被引擎拒 */
-    char pg[TR_PATH * 2 + 8], pz[TR_PATH * 2 + 8], ppt[TR_PATH * 2 + 8];
-    read_pick(pg, sizeof pg, pz, sizeof pz, ppt, sizeof ppt);
+    /* ③④ 只在 ①② 没变时留着: 它们是对着那份 ② 训的, 换了 ② 还挂着它, 起服会被引擎拒; 换了 ①/② 时 ④ 若有配得上的校准件则默认开启 */
+    char pg[TR_PATH * 2 + 8], pz[TR_PATH * 2 + 8], ppt[TR_PATH * 2 + 8], pcal[TR_PATH * 2 + 8], have[40], def_cal[TR_PATH + 600] = "";
+    tr_pick_read_all(pg, sizeof pg, pz, sizeof pz, ppt, sizeof ppt, pcal, sizeof pcal);
     const bool keep_pt = !strcmp(pg, ga) && !strcmp(pz, za);
-    if (!tr_pick_write(ga, za, keep_pt ? ppt : NULL, err, sizeof err)) return reply(out, false, false, err, 500);
+    if (!keep_pt) {
+        if (strcmp(za, "none")) sidecar_fnv(za, have, sizeof have);
+        else snprintf(have, sizeof have, "%016llx 0", (unsigned long long)DS4_GR_FNV_SEED);
+        tr_best_cal_for(have, def_cal, sizeof def_cal);
+    }
+    const char *cal_use = keep_pt ? pcal : (def_cal[0] ? def_cal : NULL);
+    if (!tr_pick_write(ga, za, keep_pt ? ppt : NULL, cal_use, err, sizeof err)) return reply(out, false, false, err, 500);
     tr_job_info j; tr_job_status(&j);
     if (j.active) return reply(out, true, true, "", 200);   /* 训练中: 只记下, 训完按它装回来 */
     /* 模型子进程在: 先停它再起新的(只能装一份); 不在: 直接起 */
@@ -408,14 +329,17 @@ static int api_load(const tr_req *rq, ds4_buf *out, int serving, int port) {
     return reply(out, ok, false, err, 409);
 }
 
-/* 聊天页热切 ②③: 校验(侧车是装着的模型的、③ 的 base.fnv 对得上这份 ②)→ 交给服务排一个切换任务。
+/* 聊天页热切 ②③④: 校验(侧车是装着的模型的、③/④ 的 base.fnv 对得上这份 ②)→ 交给服务排一个切换任务。
  * 真正换在服务端两条请求之间做, 换成了才写 serve_pick.txt(server_plugins.c), 页面轮询 list 的 switch 看结果。 */
 static int api_plugins(const tr_req *rq, ds4_buf *out, int serving) {
     if (!serving || !tr_live.request) return reply(out, false, false, "没有装着的模型(只换侧车要服务在跑; 没在跑就去模型页加载)", 409);
-    char z[TR_PATH], pt[TR_PATH], za[TR_PATH * 2 + 8] = "", pa[TR_PATH * 2 + 8] = "", err[256] = "";
+    char z[TR_PATH], pt[TR_PATH], cal[TR_PATH], za[TR_PATH * 2 + 8] = "", pa[TR_PATH * 2 + 8] = "", ca[TR_PATH * 2 + 8] = "", err[256] = "";
     tr_body_get(rq, "zchain", z, sizeof z); tr_body_get(rq, "posttrain", pt, sizeof pt);
-    char g[TR_PATH * 2 + 8], cz[TR_PATH * 2 + 8], cp[TR_PATH * 2 + 8]; int pending = 0;
-    current_trio(g, sizeof g, cz, sizeof cz, cp, sizeof cp, &pending, err, sizeof err);
+    const bool has_cal = tr_body_get(rq, "posttrain_cal", cal, sizeof cal);
+    if (has_cal && !strcmp(cal, "null")) cal[0] = 0;
+    if (!strcmp(pt, "null")) pt[0] = 0;
+    char g[TR_PATH * 2 + 8], cz[TR_PATH * 2 + 8], cp[TR_PATH * 2 + 8], ccal[TR_PATH * 2 + 8]; int pending = 0;
+    current_quad(g, sizeof g, cz, sizeof cz, cp, sizeof cp, ccal, sizeof ccal, &pending, err, sizeof err);
     if (pending) return reply(out, false, false, "上一次切换还在排队(等当前回答结束)", 409);
     if (z[0] && strcmp(z, "none")) {
         if (!tr_clean(z, "._/-") || strstr(z, "..")) return reply(out, false, false, "侧车路径不合法", 400);
@@ -424,18 +348,18 @@ static int api_plugins(const tr_req *rq, ds4_buf *out, int serving) {
         for (int i = 0; i < ns; i++) { mine |= !strcmp(sc[i], za); free(sc[i]); }
         if (!mine) return reply(out, false, false, "这个侧车不是当前模型的(要与 GGUF 同目录、同名前缀)", 400);
     }
-    if (pt[0]) {
-        struct stat st;
-        if (!tr_clean(pt, "._/-") || strstr(pt, "..") || strncmp(pt, "gguf/", 5)) return reply(out, false, false, "后训练件路径不合法", 400);
-        snprintf(pa, sizeof pa, "%s/%s", tr_root, pt);
-        if (stat(pa, &st) || !S_ISDIR(st.st_mode)) return reply(out, false, false, "后训练件目录不存在", 400);
-        char want[40], have[40]; read_fnv_file(pa, want, sizeof want);
-        if (za[0]) sidecar_fnv(za, have, sizeof have); else snprintf(have, sizeof have, "%016llx 0", (unsigned long long)DS4_GR_FNV_SEED);
-        if (!want[0]) return reply(out, false, false, "后训练件没有 base.fnv, 核不了它配哪份侧车", 400);
-        if (strcmp(want, have)) return reply(out, false, false, "这份后训练件是对着另一份侧车训的(base.fnv 对不上), 挂上去引擎会拒", 400);
+    char have[40];
+    if (za[0]) sidecar_fnv(za, have, sizeof have); else snprintf(have, sizeof have, "%016llx 0", (unsigned long long)DS4_GR_FNV_SEED);
+    if (pt[0] && !tr_validate_pt_dir(pt, "后训练件", have, false, pa, sizeof pa, err, sizeof err))
+        return reply(out, false, false, err, 400);
+    if (has_cal) {
+        if (cal[0] && !tr_validate_pt_dir(cal, "校准件", have, true, ca, sizeof ca, err, sizeof err))
+            return reply(out, false, false, err, 400);
+    } else if (!strcmp(cz, za) && ccal[0]) {
+        snprintf(ca, sizeof ca, "%s", ccal);
     }
-    if (!strcmp(cz, za) && !strcmp(cp, pa)) return reply(out, false, false, "已经是这一套", 409);
-    if (tr_live.request(za, pa, err, sizeof err) != 0) return reply(out, false, false, err, 409);
+    if (!strcmp(cz, za) && !strcmp(cp, pa) && !strcmp(ccal, ca)) return reply(out, false, false, "已经是这一套", 409);
+    if (tr_live.request(za, pa, ca, err, sizeof err) != 0) return reply(out, false, false, err, 409);
     return reply(out, true, false, "", 200);
 }
 
@@ -453,11 +377,11 @@ static int api_delete(const tr_req *rq, ds4_buf *out, int serving) {
     tr_job_info j; tr_job_status(&j);
     if (j.active) return reply(out, false, false, "正在训练, 训完再删", 409);
     if (mp == TR_MODEL_STARTING || mp == TR_MODEL_STOPPING) return reply(out, false, false, "正在加载模型, 等它装完再删", 409);
-    char lg[TR_PATH * 2 + 8], lz[TR_PATH * 2 + 8], lp[TR_PATH * 2 + 8], serr[256]; int pending = 0;
-    current_trio(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp, &pending, serr, sizeof serr);
-    if (tr_model_live() && lg[0] && !strcmp(rel(lg), g)) return reply(out, false, false, "这个模型正在用, 先换成别的再删", 409);
-    read_pick(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp);
-    if (lg[0] && !strcmp(rel(lg), g)) return reply(out, false, false, "这是下次要装的模型(serve_pick.txt), 先换成别的再删", 409);
+    char lg[TR_PATH * 2 + 8], lz[TR_PATH * 2 + 8], lp[TR_PATH * 2 + 8], lc[TR_PATH * 2 + 8], serr[256]; int pending = 0;
+    current_quad(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp, lc, sizeof lc, &pending, serr, sizeof serr);
+    if (tr_model_live() && lg[0] && !strcmp(tr_rel(lg), g)) return reply(out, false, false, "这个模型正在用, 先换成别的再删", 409);
+    tr_pick_read_all(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp, lc, sizeof lc);
+    if (lg[0] && !strcmp(tr_rel(lg), g)) return reply(out, false, false, "这是下次要装的模型(serve_pick.txt), 先换成别的再删", 409);
     tr_procs p; tr_proc_scan(&p);
     if (p.dl && !strncmp(g, "gguf/hub/", 9)) return reply(out, false, false, "下载包正在下载, 先取消或等它下完", 409);
     if (unlink(ga)) { snprintf(err, sizeof err, "删不掉 %s: %s", g, strerror(errno)); return reply(out, false, false, err, 500); }

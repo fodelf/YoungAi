@@ -11,6 +11,7 @@
  * 全部走 cudaStreamPerThread: 引擎按 -default-stream per-thread 编译, 无流参数的发射都落在它上面(捕获态照样进图)。 */
 static void v41_pdl_register_small(void);   /* 定义在聚合根 ds4_cuda.cu 末尾(那里所有核都已定义) */
 int ds4_gpu_decode_graph_capture_begin(void) {
+    if (ds4_cc_major() < 8) return 0;
     v41_pdl_register_small();
     cudaStreamCaptureStatus cs = cudaStreamCaptureStatusNone;
     if (cudaStreamIsCapturing(cudaStreamPerThread, &cs) != cudaSuccess || cs != cudaStreamCaptureStatusNone) {
@@ -30,7 +31,8 @@ int ds4_gpu_decode_graph_capture_begin(void) {
  * 返回改了几条; -1 = API 失败(调用方丢掉这张图, 不带着半改的边去实例化)。 */
 static uint64_t g_v41_pdl_skipped = 0;   /* 改不成程序化边、保持普通边的边数(累计, 只进捕获日志) */
 static int decode_graph_pdl_edges(cudaGraph_t graph) {
-    if (g_v41_pdl_n == 0) return 0;
+#if CUDART_VERSION >= 12030
+    if (ds4_cc_major() < 9 || g_v41_pdl_n == 0) return 0;
     size_t ne = 0;
     if (cudaGraphGetEdges(graph, NULL, NULL, NULL, &ne) != cudaSuccess) { (void)cudaGetLastError(); return -1; }
     if (ne == 0) return 0;
@@ -70,6 +72,10 @@ static int decode_graph_pdl_edges(cudaGraph_t graph) {
     if (bad) { fprintf(stderr, "ds4: [graph] PDL 改边失败: %s\n", cudaGetErrorString(cudaGetLastError())); return -1; }
     if (skipped) g_v41_pdl_skipped += skipped;
     return n;
+#else
+    (void)graph;
+    return 0;
+#endif
 }
 
 void *ds4_gpu_decode_graph_capture_end(void) {

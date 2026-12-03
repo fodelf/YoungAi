@@ -132,7 +132,7 @@ typedef struct {
                                  * 提交→完成 / 到 engram 层时真等 / 图路: launch → host 节点开跑(= L0 时长 + 发射与回调延迟) */
     double eg_t_launch;         /* 图路: 本步 cudaGraphLaunch 的时刻(host 节点回调里量 enter 用) */
     int ced_done;               /* v41_forward_body 出口: 本块在 CED 分界层收工(不出 logits), 调用方只推进位置 */
-    struct { int fd; int dio; uint64_t size; } eshard[DS4_V41_MAX_ENGRAM];   /* 表分片 fd(懒开; 行用并行 pread 拉, 不 mmap) */
+    struct { int fd; int dio; uint8_t fp4; uint64_t size; const uint8_t *ram_map; } eshard[DS4_V41_MAX_ENGRAM];   /* 表分片 fd / DSE4 / RAM 映射 */
     void *ejob;                 /* engram 取行后台任务(core_v41_engram.c 私有): 前向一开始发, 到 engram 层再收 */
     ds4_gpu_tensor *ampA[DS4_MAX_LAYER], *ampB[DS4_MAX_LAYER];   /* 反修放大器 A[K][D] / B[K][D](f32, 设备常驻), 无=NULL */
     uint32_t ampK[DS4_MAX_LAYER];
@@ -278,8 +278,15 @@ void *v41_eworker_run(void *arg);
 uint32_t v41_epool_threads(void);                       /* 池里有几个线程(懒起); 0 = 起不来, 调用方自己同步做 */
 bool v41_epool_submit(v41_eworker *w, uint32_t njob);   /* 提交一轮, 不阻塞 */
 void v41_epool_wait(void);                              /* 等这一轮干完 */
+bool v41_engram_open_ext(ds4_v41_state *st, uint32_t ei);
+void v41_engram_close_ext(ds4_v41_state *st, uint32_t ei);
+int  v41_engram_fetch_row_ext(const ds4_v41_state *st, uint32_t ei, int64_t r, uint32_t hd, uint8_t *bounce, uint8_t *dst_row);
+uint32_t v41_engram4_row_bytes_ext(const ds4_v41_state *st, uint32_t ei, uint32_t hd);
+uint64_t v41_engram4_hdr_bytes_ext(void);
+void v41_engram4_unpack_ring_rows(const ds4_v41_state *st, uint32_t ei, uint8_t *raw_buf, uint32_t n_total, uint32_t hd);
 
 extern int g_ds4_v41_prof;   /* --v41-prof(core_v41_api.c) */
+extern int g_ds4_v41_no_engram;      /* --v41-no-engram: 进程级跳过 engram 层(生成/服务/打分全覆盖) */
 extern int g_ds4_v41_dspark;         /* 投机: 0 关 / 1 默认开 / 2 显式 --dspark(见 core_v41_api.c); 装载期也读它定三塔的优先级 */
 extern int g_ds4_v41_emit_trace;     /* --emit-trace: 逐 token 打 [emit] 位置+id(同轨定位) */
 extern uint32_t g_ds4_v41_block;     /* --dspark-block N: 钉死草稿块长(0=按元数据); 只作诊断 */
@@ -290,6 +297,7 @@ extern const char *g_ds4_v41_draft_amp; /* --draft-amp <file>: 草稿器对齐�
 extern float g_ds4_v41_draft_amp_scale;  /* --draft-amp-scale β: 装载时 A *= β(诊断幅度用) */
 extern float g_ds4_v41_amp_scale;       /* --zchain-scale β: 加载时 A *= β(默认 1.0) */
 extern const char *g_ds4_v41_pt_dir;    /* --posttrain <dir>: 三文件部署第三件(后训练增益目录), 与 ② 的表逐元素相乘 */
+extern const char *g_ds4_v41_cal_dir;   /* --posttrain-cal <dir>: 可选第二后训练叠加件(过度拒答校准; 命令行需显式传入, 工作台配得上时默认开启) */
 extern ds4_v41_moe_hook_fn g_ds4_v41_hook;   /* 反修钩子(ds4_engine_v41_set_moe_hook), 无=NULL */
 extern void *g_ds4_v41_hook_ud;
 extern int g_ds4_v41_hook_layer;   /* 钩子只在这一层回调(-1=每层); 见 ds4_engine_v41_set_moe_hook_layer */
@@ -297,7 +305,7 @@ extern ds4_v41_logits_fn g_ds4_v41_logits_hook;   /* --score-ids 出口 logits �
 extern void *g_ds4_v41_logits_ud;
 bool v41_attention_kv_only(ds4_engine *e, ds4_v41_state *st, uint32_t il);   /* CED 分界层: 只写全局 KV */
 extern const ds4_model *g_ds4_v41_model;   /* 引擎打开时指向 e->model(core_engine_open.c): 路由偏置侧车要按层找 exp_probs_b 张量(core_v41_amp.c) */
-bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir);   /* core_v41_amp.c: ②反修目录 + ③后训练目录 */
+bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir, const char *cal_dir);   /* core_v41_amp.c: ②反修 + ③后训练 + ④可选校准 */
 int v41_vqpatch_load(const char *dir);   /* core_v41_vqpatch.c(11-02): ③ 目录里的 V 步索引补丁 vqpatch_Lnn.bin; 先还原上一组; dir 空 = 只还原; <0 = 失败 */
 int v41_vqpatch_save(const char *dir);   /* 保存当前实际生效的补丁，返回层数；不重选码字、不改盘上 GGUF */
 const void *v41_vqpatch_records(uint32_t il, uint32_t *n);   /* 此刻挂着的这一层记录({专家|矩阵, 行, 列组, 新码|旧码}): V 步 vq_init= 续训把它们并进自己的日志 */

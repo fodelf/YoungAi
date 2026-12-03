@@ -37,9 +37,9 @@ int ds4_engine_v41_score_ids(ds4_engine *e, const int *ids, int n_ids, const cha
      * 10-25 放到一块的容量: FP 教师 600 位之后回看失灵, 要在 2000 位的序列上按层、按位置段对拍才能定位在哪一层, 64 位看不到。
      * 一块 2048 位 × 40 层 × 2 份 × 20 KB = 3.3 GB 文件, 只在给了 --score-out 且整条一块时落。 */
     st.dump_prefix = (n <= DS4_V41_CHUNK && cap == n) ? out_path : NULL;
-    st.no_engram = no_engram;
+    st.no_engram = no_engram || g_ds4_v41_no_engram;
     st.half_prefill = 1;   /* 打分量的是推理路的数(NLL 门), 与生成同核 */
-    if (no_engram) fprintf(stderr, "[v41] ★no-engram★ 对拍口径, 跳过 engram 层\n");
+    if (st.no_engram) fprintf(stderr, "[v41] ★no-engram★ 对拍口径, 跳过 engram 层\n");
     if (ck < n) fprintf(stderr, "[v41] 分块 %u(%u 块)\n", ck, (n + ck - 1) / ck);
     ds4_score_aux *aux = ds4_score_aux_open(g_v41_score_nll, g_v41_score_topk_path,
                                             g_v41_score_topk, g_v41_score_rms, n, DS4_N_VOCAB, "v41");

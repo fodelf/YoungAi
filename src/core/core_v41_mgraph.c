@@ -73,7 +73,7 @@ static mg_inst *mg_find(v41_mgraph *g, ds4_v41_state **m, const uint32_t *nr, ui
 }
 
 bool v41_multi_graph_ready(ds4_v41_batch *b, ds4_v41_state **m, const uint32_t *nr, uint32_t nm) {
-    if (!g_ds4_v41_graph || g_ds4_v41_prof || g_ds4_v41_hook || !nm || nm > b->cap) return false;
+    if (!g_ds4_v41_graph || ds4_gpu_tier_active() || g_ds4_v41_prof || g_ds4_v41_hook || !nm || nm > b->cap) return false;
     uint32_t R = 0; for (uint32_t i = 0; i < nm; i++) R += nr[i];
     if (R > DS4_V41_GEMV_MAX_TOK) return false;   /* 超 8 行稠密段走预填路(按需长暂存), 捕获态不许分配 ⇒ 直发(图的数组也按 8 开) */
     /* ★稠密段的暂存按整批总行数懒长, 不是按各路行数★(10-10 实撞: 16 路一直 >8 行走 hc mix 三发路, 降到 8 行头一轮就捕获 ⇒

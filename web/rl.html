@@ -53,9 +53,13 @@ main { max-width: 1320px; margin: 0 auto; padding: 22px 16px 60px; }
 .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); }   /* 9 格固定两排(5 + 4), 自动排会挤成一排 */
 .stats > div { padding: 14px 20px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 0 -1px -1px 0; min-width: 0; }
 .stats small { display: block; color: var(--ink2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stats .val { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 .stats b { font: 600 24px var(--mono); display: block; white-space: nowrap; }
-.stats i { font: 12px var(--mono); font-style: normal; display: block; white-space: nowrap; color: var(--ink3); }
-.stats i em { font-style: normal; margin-right: 4px; }
+.stats .pct { font: 700 17px/1.15 var(--mono); padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+.stats .pct.up { color: var(--s3); background: color-mix(in srgb, var(--s3) 14%, transparent); }
+.stats .pct.down { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.stats i { font: 13px var(--mono); font-style: normal; display: block; white-space: nowrap; color: var(--ink3); margin-top: 3px; }
+.stats i em { font-style: normal; font-weight: 600; margin-right: 4px; }
 .up { color: var(--s3); } .down { color: var(--bad); }
 .phases { display: flex; gap: 6px; padding: 0 22px 16px; flex-wrap: wrap; }
 .phases span { font-size: 12px; padding: 3px 10px; border-radius: 99px; background: var(--chip); color: var(--ink3); }
@@ -126,6 +130,7 @@ h1.hero { font-size: 26px; font-weight: 650; margin: 4px 0 6px; letter-spacing: 
   .stats > div { padding: 10px 12px; }
   .stats small { font-size: 12px; }
   .stats b { font-size: 18px; }
+  .stats .pct { font-size: 13px; padding: 1px 6px; }
   .stats i { font-size: 11px; white-space: normal; }   /* 窄屏一格 ~95 px, "▼0.0137 较起点"放不下就折行, 不溢出 */
   .runhead { padding: 14px 16px; }
   .runhead .name { font-size: 15px; }
@@ -223,7 +228,7 @@ const L = {
     ph_data: '出料：官方出题作答', ph_anchor: 'FP 锚：原件参考前向', ph_load: '装载模型', ph_eval0: '第 0 步评估', ph_train: '训练中', ph_judge: '判决：四把尺',
     ph_now: '{p} · 第 {s} 步 · 已训 {t}', ph_now0: '{p} · 本轮已过 {t}',
     s_same: '最好 Same top', s_kld: '最好 KLD', s_smin: '最好 Σmin', s_cost: 'API 花费', s_tok: '训练位数',
-    s_q: '训练题', s_hours: '机时', s_rounds: '接力 / 总轮数', s_api_tok: 'API token', vs_start: '较起点', cmp_notes: '指标说明', lower_better: '越低越好',
+    s_q: '训练题', s_hours: '机时', s_rounds: '接力 / 总轮数', s_api_tok: 'API token', vs_start: '较 VQ 基座', cmp_notes: '指标说明', lower_better: '越低越好',
     cmp_title: '1 位量化对比', cmp_sub: 'Unsloth UD-IQ1 与 ISTA-DASLab GSQ-RCO IQ1_M（数取自 Unsloth 的 V4.1-Flash 指南）',
     benchmarks: '判决尺', v_relay: '接力（新最好）', v_chain: '续训链头', v_drop: '丢弃', best_line: '当前最好', feed: '事件流',
     x_round: '轮', x_time: '时间', smoothing: '平滑', live_round: '当前轮实时', prev_round: '上一轮', sec_step: '秒/步',
@@ -239,7 +244,7 @@ const L = {
     ph_data: 'data: official API questions + answers', ph_anchor: 'FP anchor: reference forward', ph_load: 'loading model', ph_eval0: 'step-0 eval', ph_train: 'training', ph_judge: 'judging: four rulers',
     ph_now: '{p} · step {s} · {t} in', ph_now0: '{p} · {t} into the round',
     s_same: 'best Same top', s_kld: 'best KLD', s_smin: 'best Σmin', s_cost: 'API cost', s_tok: 'trained positions',
-    s_q: 'training items', s_hours: 'machine time', s_rounds: 'relayed / rounds', s_api_tok: 'API tokens', vs_start: 'vs start', cmp_notes: 'about these numbers', lower_better: 'lower is better',
+    s_q: 'training items', s_hours: 'machine time', s_rounds: 'relayed / rounds', s_api_tok: 'API tokens', vs_start: 'vs VQ base', cmp_notes: 'about these numbers', lower_better: 'lower is better',
     cmp_title: '1-bit quant comparison', cmp_sub: 'Unsloth UD-IQ1 and ISTA-DASLab GSQ-RCO IQ1_M (numbers from Unsloth’s V4.1-Flash guide)',
     benchmarks: 'judge rulers', v_relay: 'relayed (new best)', v_chain: 'chain head', v_drop: 'discarded', best_line: 'best so far', feed: 'feed',
     x_round: 'round', x_time: 'time', smoothing: 'smoothing', live_round: 'current round, live', prev_round: 'previous round', sec_step: 's/step',
@@ -262,6 +267,9 @@ function dur(s) { s = Math.max(0, Math.floor(s)); const d = Math.floor(s / 86400
 function big(n) { if (n == null) return '—'; const a = Math.abs(n); return a >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n)); }
 function fx(v, d) { return v == null ? '—' : (+v).toFixed(d); }
 const nz = v => v != null && isFinite(v);
+
+/* ---------- 初始 VQ 量化基座 ① 基线(113.6 GB, 同判决尺/wt2 口径实测, 见 README / TECHNICAL §5.1) ---------- */
+const VQ_BASE = { same: 78.40, kld: 0.44577, smin: 0.7379, wsame: 76.76, wkld: 0.80334 };
 
 /* ---------- 状态 ---------- */
 let D = null, CMP = null, skew = 0, okAt = 0, firstPoll = true;
@@ -327,8 +335,8 @@ function niceTicks(lo, hi, n) {
   for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) out.push(+v.toPrecision(10));
   return out;
 }
-function ema(pts, a) { if (!a) return pts; let s = null; return pts.map(([x, y]) => { s = s == null ? y : a * s + (1 - a) * y; return [x, s]; }); }
-function fmtV(v) { const a = Math.abs(v); return a >= 1000 ? big(v) : a >= 10 ? v.toFixed(2) : a >= 1 ? v.toFixed(3) : a >= 0.01 ? v.toFixed(4) : v.toPrecision(3); }
+function ema(pts, a) { if (!a) return pts; let s = null; return pts.map(([x, y, ...r]) => { if (!nz(y)) return [x, null, ...r]; s = s == null ? y : a * s + (1 - a) * y; return [x, s, ...r]; }); }
+function fmtV(v) { if (!nz(v)) return '—'; const a = Math.abs(v); return a >= 1000 ? big(v) : a >= 10 ? v.toFixed(2) : a >= 1 ? v.toFixed(3) : a >= 0.01 ? v.toFixed(4) : v.toPrecision(3); }
 
 /* spec: { title, sub, series: [{ name, color, pts: [[x,y,extra]], dots, line, dotColor(p), step }], refs: [{ y, label, color }], xfmt, lowerBetter } */
 function chart(host, spec) {
@@ -417,26 +425,40 @@ function renderRun(g) {
   document.getElementById('runstart').textContent = D.camp_start ? T('started', { t: bj(D.camp_start) }) : '';
   const ph = document.getElementById('runph'), phs = document.getElementById('phases');
   if (live) {
-    const now = Date.now() / 1000 + skew, p = T('ph_' + live.phase);
-    ph.innerHTML = live.step ? T('ph_now', { p, s: live.step, t: dur(live.t || 0) }) + (live.loss != null ? `<br><small>loss ${fmtV(live.loss)}</small>` : '')
-                             : T('ph_now0', { p, t: live.since ? dur(now - live.since) : '—' });
+    const now = Date.now() / 1000 + skew, z = lang === 'zh';
+    const p = T('ph_' + live.phase) + (live.mode === 'vstep' ? (z ? '（V 步）' : ' (V-step)') : '');
+    const elT = live.since ? dur(now - live.since) : '—';
+    if (live.step) {
+      ph.innerHTML = T('ph_now', { p, s: live.step, t: dur(live.t || 0) }) + (live.loss != null ? `<br><small>${live.mode === 'vstep' ? 'eval_kl' : 'loss'} ${fmtV(live.loss)}</small>` : '');
+    } else if (live.chunks > 0) {
+      ph.innerHTML = (z ? `${p} · 已完成 ${live.chunks} 次前向 · 本轮已过 ${elT}` : `${p} · ${live.chunks} forward passes · ${elT} in`)
+                   + (live.eval0 != null ? `<br><small>step 0 eval_kl ${fmtV(live.eval0)}</small>` : '');
+    } else {
+      ph.innerHTML = T('ph_now0', { p, t: elT }) + (live.eval0 != null ? `<br><small>step 0 eval_kl ${fmtV(live.eval0)}</small>` : '');
+    }
     const order = ['data', 'anchor', 'load', 'eval0', 'train', 'judge'], k = order.indexOf(live.phase);
     phs.innerHTML = order.map((o, i) => `<span class="${i < k ? 'done' : i === k ? 'cur' : ''}">${T('ph_' + o)}</span>`).join('');
   } else { ph.textContent = run ? '' : T('not_running'); phs.innerHTML = ''; }
-  const b = D.base || {}, best = g.best;
-  const delta = (v, v0, d, lowerBetter) => v == null || v0 == null ? '' : `<i><em class="${(v - v0 < 0) === lowerBetter ? 'up' : 'down'}">${v - v0 >= 0 ? '▲' : '▼'}${Math.abs(v - v0).toFixed(d)}</em>${T('vs_start')}</i>`;
+  const b = VQ_BASE, best = g.best;
+  const pctBadge = (v, v0, lowerBetter) => {
+    if (!nz(v) || !nz(v0) || !v0) return '';
+    const r = (v - v0) / Math.abs(v0) * 100, cls = (v - v0 < 0) === lowerBetter ? 'up' : 'down';
+    return `<span class="pct ${cls}">${r >= 0 ? '+' : ''}${r.toFixed(1)}%</span>`;
+  };
+  const delta = (v, v0, d, lowerBetter, suf = '') => !nz(v) || !nz(v0) ? ''
+    : `<i><em class="${(v - v0 < 0) === lowerBetter ? 'up' : 'down'}">${v - v0 >= 0 ? '▲' : '▼'}${Math.abs(v - v0).toFixed(d)}${suf}</em>${T('vs_start')} ${v0.toFixed(d === 4 ? 3 : d)}${suf}</i>`;
   const cells = [
-    [T('s_same'), fx(best.same, 2) + '%', delta(best.same, b.same, 2, false)],
-    [T('s_kld'), fx(best.kld, 5), delta(best.kld, b.kld, 4, true)],
-    [T('s_smin'), fx(best.smin, 4), delta(best.smin, b.smin, 3, false)],
-    [T('s_cost'), '¥' + g.cost.toFixed(2), ''],
-    [T('s_api_tok'), big(g.tok), ''],
-    [T('s_tok'), big(g.pos), ''],
-    [T('s_q'), big(g.nq), ''],
-    [T('s_hours'), g.hours.toFixed(1) + ' h', ''],
-    [T('s_rounds'), `${g.relay} / ${g.done}`, ''],
+    [T('s_same'), fx(best.same, 2) + '%', delta(best.same, b.same, 2, false, '%'), pctBadge(best.same, b.same, false)],
+    [T('s_kld'), fx(best.kld, 5), delta(best.kld, b.kld, 4, true), pctBadge(best.kld, b.kld, true)],
+    [T('s_smin'), fx(best.smin, 4), delta(best.smin, b.smin, 3, false), pctBadge(best.smin, b.smin, false)],
+    [T('s_cost'), '¥' + g.cost.toFixed(2), '', ''],
+    [T('s_api_tok'), big(g.tok), '', ''],
+    [T('s_tok'), big(g.pos), '', ''],
+    [T('s_q'), big(g.nq), '', ''],
+    [T('s_hours'), g.hours.toFixed(1) + ' h', '', ''],
+    [T('s_rounds'), `${g.relay} / ${g.done}`, '', ''],
   ];
-  document.getElementById('stats').innerHTML = cells.map(c => `<div><small title="${c[0]}">${c[0]}</small><b>${c[1]}</b>${c[2]}</div>`).join('');
+  document.getElementById('stats').innerHTML = cells.map(c => `<div><small title="${c[0]}">${c[0]}</small><div class="val"><b>${c[1]}</b>${c[3] || ''}</div>${c[2]}</div>`).join('');
   document.getElementById('hdcost').textContent = '¥' + g.cost.toFixed(2);
 }
 
@@ -448,7 +470,7 @@ function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;'
 
 function renderCmp(g) {
   if (!CMP) return;
-  const Q = CMP.quants.slice(), best = g.best;
+  const Q = CMP.quants.map(q => q.id === 'ours_base' ? { ...q, name: lang === 'zh' ? 'DS4 · VQ 基座' : 'DS4 · VQ base' } : q), best = g.best;
   // 本项目 · 现在: 只有 top-1 / KL 两组(四把尺每轮都量); 九项跑分不是每轮跑的, 留空
   Q.push({ id: 'ours_now', name: lang === 'zh' ? `DS4 · 现在（${best.tag || ''}）` : `DS4 · now (${best.tag || ''})`, org: 'ours', gb: 113.7, live: true,
            top1_long: best.same, kl_long: best.kld, top1_short: best.wsame, kl_short: best.wkld });
@@ -469,8 +491,8 @@ function renderCmp(g) {
     ['avg6', lang === 'zh' ? '六项均分' : 'avg of 6', 2], ['aider', 'Aider Polyglot', 2], ['trunc', lang === 'zh' ? '截断率 %' : 'truncated %', 2, true],
   ];
   // 每个指标一小块点图: 一家一行(名字 · 在这项的相对位置 · 数), 轴只跨这一项的最小到最大, 所以点的远近只在块内比; 精确数看右边
-  const COL = { ud_iq1_s: 'var(--s2)', ud_iq1_m: 'var(--s4)', gsq_iq1_m: 'var(--s3)', ours_1101: 'var(--s1)', ours_now: 'var(--s1)' };
-  const SHORT = { ud_iq1_s: 'UD-IQ1_S', ud_iq1_m: 'UD-IQ1_M', gsq_iq1_m: 'GSQ-RCO', ours_1101: 'DS4 11-01', ours_now: lang === 'zh' ? 'DS4 现在' : 'DS4 now' };
+  const COL = { ud_iq1_s: 'var(--s2)', ud_iq1_m: 'var(--s4)', gsq_iq1_m: 'var(--s3)', ours_base: 'var(--ink3)', ours_1101: 'var(--s1)', ours_now: 'var(--s1)' };
+  const SHORT = { ud_iq1_s: 'UD-IQ1_S', ud_iq1_m: 'UD-IQ1_M', gsq_iq1_m: 'GSQ-RCO', ours_base: lang === 'zh' ? 'DS4 基座' : 'DS4 base', ours_1101: 'DS4 11-01', ours_now: lang === 'zh' ? 'DS4 现在' : 'DS4 now' };
   const dot = q => `background:${COL[q.id] || 'var(--ink3)'};${q.id === 'ours_1101' ? 'opacity:.45' : ''}`;
   document.getElementById('cmpkey').innerHTML = Q.map(q => `<span><i style="${dot(q)}"></i>${esc(q.name)}<small>${q.gb} GB</small></span>`).join('');
   let h = '';
@@ -513,38 +535,52 @@ function cmpRefs(longKey) {
   return out;
 }
 
+function vqRef(k) { return nz(VQ_BASE[k]) ? [{ y: VQ_BASE[k], label: lang === 'zh' ? 'VQ 基座' : 'VQ base', color: 'var(--ink3)', left: true }] : []; }
+
 function renderBench(g) {
   const host = document.getElementById('benchgrid'); host.innerHTML = '';
-  const base = D.base || {}, br = (k, d) => nz(base[k]) ? [{ y: base[k], label: (lang === 'zh' ? '起点 ' : 'start ') + base.tag, color: 'var(--ink3)', left: true }] : [];
   const sub = lang === 'zh' ? '30 种语言留出代码 15,360 位，对原件参考前向' : '15,360 held-out code tokens in 30 languages vs reference forward';
-  chart(host, { title: 'judge/same_top_%', sub, series: [roundSeries('same', 'Same top', 'var(--s3)'), bestSeries(g, 'same')], refs: [...br('same'), ...cmpRefs('top1_long')], xfmt: xfmt() });
-  chart(host, { title: 'judge/mean_kld', sub, lowerBetter: true, series: [roundSeries('kld', 'KLD', 'var(--s3)'), bestSeries(g, 'kld')], refs: [...br('kld'), ...cmpRefs('kl_long')], xfmt: xfmt() });
-  chart(host, { title: 'judge/sigma_min', sub: lang === 'zh' ? 'Σmin 分布还原率（逐位 Σ min(p, q) 的均值）' : 'Σmin recovery (mean per-token Σ min(p, q))', series: [roundSeries('smin', 'Σmin', 'var(--s3)'), bestSeries(g, 'smin')], refs: br('smin'), xfmt: xfmt() });
+  chart(host, { title: 'judge/same_top_%', sub, series: [roundSeries('same', 'Same top', 'var(--s3)'), bestSeries(g, 'same')], refs: [...vqRef('same'), ...cmpRefs('top1_long')], xfmt: xfmt() });
+  chart(host, { title: 'judge/mean_kld', sub, lowerBetter: true, series: [roundSeries('kld', 'KLD', 'var(--s3)'), bestSeries(g, 'kld')], refs: [...vqRef('kld'), ...cmpRefs('kl_long')], xfmt: xfmt() });
+  chart(host, { title: 'judge/sigma_min', sub: lang === 'zh' ? 'Σmin 分布还原率（逐位 Σ min(p, q) 的均值）' : 'Σmin recovery (mean per-token Σ min(p, q))', series: [roundSeries('smin', 'Σmin', 'var(--s3)'), bestSeries(g, 'smin')], refs: vqRef('smin'), xfmt: xfmt() });
 }
 
-// 当前轮实时: x = 本轮步号, 叠上一轮(有步数据的最近一轮)当对照; 不在训练段时显示刚训完的那一轮
+// 当前轮实时: x = 本轮步号, 叠上一轮(有步数据的最近一轮)当对照; 不在训练段或本轮暂无步数据时保留原三张每步指标图
 function renderLive() {
   const host = document.getElementById('livegrid'); host.innerHTML = '';
   const ns = [...new Set(D.steps.map(s => s[0]))];
-  const cur = D.live && ns.includes(D.live.n) ? D.live.n : ns[ns.length - 1];
-  if (cur == null) { document.getElementById('livehd').textContent = '—'; return; }
-  const prev = ns.filter(n => n < cur).pop();
-  const tag = n => 'vl' + String(n).padStart(3, '0');
+  const hasLiveSteps = !!(D.live && ns.includes(D.live.n));
+  const cur = hasLiveSteps ? D.live.n : ns[ns.length - 1];
+  const tag = n => 'vl' + String(n).padStart(3, '0'), z = lang === 'zh';
+  if (cur == null && !D.live) { document.getElementById('livehd').textContent = '—'; return; }
+  const prev = cur != null ? ns.filter(n => n < cur).pop() : null;
   const of = n => D.steps.filter(s => s[0] === n);
-  const C = of(cur), P = prev != null ? of(prev) : [];
-  const last = C[C.length - 1], z = lang === 'zh';
-  document.getElementById('livehd').textContent = `${tag(cur)} · ` + (D.live && D.live.n === cur
-    ? `${T('ph_' + D.live.phase)} · ${z ? '第' : 'step'} ${last ? last[1] : 0}${z ? ' 步' : ''} · ${z ? '已训' : 'trained'} ${dur(D.live.t || 0)}`
-    : (z ? '本轮训练已结束' : 'training finished for this round'));
+  const C = cur != null ? of(cur) : [], P = prev != null ? of(prev) : [];
+  const last = C[C.length - 1];
+  if (hasLiveSteps) {
+    document.getElementById('livehd').textContent = `${tag(cur)} · ${T('ph_' + D.live.phase)} · ${z ? '第' : 'step'} ${last ? last[1] : 0}${z ? ' 步' : ''} · ${z ? '已训' : 'trained'} ${dur(D.live.t || 0)}`;
+  } else if (D.live) {
+    const now = Date.now() / 1000 + skew, elT = D.live.since ? dur(now - D.live.since) : dur(D.live.t || 0);
+    const ck = D.live.chunks > 0 ? (z ? ` · 已完成 ${D.live.chunks} 次前向` : ` · ${D.live.chunks} forward passes`) : '';
+    const wait = D.live.mode === 'vstep' ? (z ? '本轮为 V 步，无逐步梯度日志' : 'V-step round, no per-step grad log') : (z ? '等待第 1 步落盘' : 'waiting for step 1');
+    const ref = cur != null ? (z ? `；下方暂显最近逐步轮 ${tag(cur)}` : `; showing last stepped round ${tag(cur)} below`) : '';
+    document.getElementById('livehd').textContent = `${tag(D.live.n)} · ${T('ph_' + D.live.phase)}${ck} · ${z ? '已过' : 'elapsed'} ${elT}（${wait}${ref}）`;
+  } else {
+    document.getElementById('livehd').textContent = `${tag(cur)} · ${z ? '本轮训练已结束' : 'training finished for this round'}`;
+  }
+  if (cur == null) return;
   const line = (rows, i, name, color, extra = {}) => ({ name, color, pts: rows.map(s => [s[1], s[i], tag(s[0]) + ' #' + s[1]]), ...extra });
-  const sm = (rows, i, name, color) => UI.smooth
-    ? [line(rows, i, 'raw', color, { opacity: .25, width: 1, noLegend: true }), { name, color, pts: ema(line(rows, i, name, color).pts, UI.smooth) }]
-    : [line(rows, i, name, color, { width: 1.2 })];
-  const pv = (i) => P.length ? [{ ...line(P, i, `${T('prev_round')} ${tag(prev)}`, 'var(--drop)'), pts: ema(line(P, i, '', '').pts, UI.smooth) }] : [];
+  const sm = (rows, i, name, color) => {
+    const d = rows.length <= 3;
+    return UI.smooth && rows.length > 1
+      ? [line(rows, i, 'raw', color, { opacity: .25, width: 1, noLegend: true }), { name, color, dots: d, pts: ema(line(rows, i, name, color).pts, UI.smooth) }]
+      : [line(rows, i, name, color, { width: 1.2, dots: d })];
+  };
+  const pv = (i) => P.length ? [{ ...line(P, i, `${T('prev_round')} ${tag(prev)}`, 'var(--drop)', { dots: P.length <= 3 }), pts: ema(line(P, i, '', '').pts, UI.smooth) }] : [];
   const sub = z ? '每步 · 横轴 = 本轮步号' : 'per step · x = step in this round';
   chart(host, { title: 'live/kl_loss', sub, lowerBetter: true, timeX: false, series: [...pv(2), ...sm(C, 2, tag(cur), 'var(--s1)')] });
   chart(host, { title: 'live/grad_norm', sub, lowerBetter: true, timeX: false, series: [...pv(3), ...sm(C, 3, tag(cur), 'var(--s2)')] });
-  const dt = rows => rows.slice(1).map((s, k) => [s[0], s[1], 0, 0, s[4] - rows[k][4]]).filter(s => s[4] > 0 && s[4] < 600);   // 相邻两行墙上时间差; 跨评估段的大间隔(>10 分钟)不算
+  const dt = rows => rows.slice(1).map((s, k) => [s[0], s[1], 0, 0, s[4] - rows[k][4]]).filter(s => s[4] > 0 && s[4] < 600);
   chart(host, { title: 'live/sec_per_step', sub: z ? '每步墙上耗时（秒）' : 'wall-clock seconds per step', lowerBetter: true, timeX: false,
                 series: [...(P.length ? [line(dt(P), 4, `${T('prev_round')} ${tag(prev)}`, 'var(--drop)')] : []), line(dt(C), 4, tag(cur), 'var(--s4)', { width: 1.2 })] });
 }
@@ -563,10 +599,10 @@ function renderMetrics(g) {
     { name: n0, color: 'var(--ink3)', dots: true, line: false, pts: D.rounds.filter(r => nz(r[k0]) && (UI.x !== 'time' || r.end || r.train_end)).map(r => [UI.x === 'time' ? (r.end || r.train_end) : r.n, r[k0], r.tag]) },
     { name: n1, color: 'var(--s1)', dots: true, line: false, pts: D.rounds.filter(r => nz(r[k1]) && (UI.x !== 'time' || r.end || r.train_end)).map(r => [UI.x === 'time' ? (r.end || r.train_end) : r.n, r[k1], r.tag]) }];
   const z = lang === 'zh';
-  chart(host, { title: 'judge/same_top_%', sub: z ? '判决份（代码，长文本）' : 'judge set (code, long)', series: [roundSeries('same', 'Same top', 'var(--s3)'), bestSeries(g, 'same')], refs: cmpRefs('top1_long'), xfmt: xf });
-  chart(host, { title: 'judge/mean_kld', sub: z ? '判决份（代码，长文本）' : 'judge set (code, long)', lowerBetter: true, series: [roundSeries('kld', 'KLD', 'var(--s3)'), bestSeries(g, 'kld')], refs: cmpRefs('kl_long'), xfmt: xf });
-  chart(host, { title: 'wt2/same_top_%', sub: z ? 'WikiText-2 512 位（短文本，只报数不当门）' : 'WikiText-2, 512 tokens (short; reported, not gated)', series: [roundSeries('wsame', 'wt2 Same', 'var(--s3)'), bestSeries(g, 'wsame')], refs: cmpRefs('top1_short'), xfmt: xf });
-  chart(host, { title: 'wt2/mean_kld', sub: z ? 'WikiText-2 512 位' : 'WikiText-2, 512 tokens', lowerBetter: true, series: [roundSeries('wkld', 'wt2 KLD', 'var(--s3)'), bestSeries(g, 'wkld')], refs: cmpRefs('kl_short'), xfmt: xf });
+  chart(host, { title: 'judge/same_top_%', sub: z ? '判决份（代码，长文本）' : 'judge set (code, long)', series: [roundSeries('same', 'Same top', 'var(--s3)'), bestSeries(g, 'same')], refs: [...vqRef('same'), ...cmpRefs('top1_long')], xfmt: xf });
+  chart(host, { title: 'judge/mean_kld', sub: z ? '判决份（代码，长文本）' : 'judge set (code, long)', lowerBetter: true, series: [roundSeries('kld', 'KLD', 'var(--s3)'), bestSeries(g, 'kld')], refs: [...vqRef('kld'), ...cmpRefs('kl_long')], xfmt: xf });
+  chart(host, { title: 'wt2/same_top_%', sub: z ? 'WikiText-2 512 位（短文本，只报数不当门）' : 'WikiText-2, 512 tokens (short; reported, not gated)', series: [roundSeries('wsame', 'wt2 Same', 'var(--s3)'), bestSeries(g, 'wsame')], refs: [...vqRef('wsame'), ...cmpRefs('top1_short')], xfmt: xf });
+  chart(host, { title: 'wt2/mean_kld', sub: z ? 'WikiText-2 512 位' : 'WikiText-2, 512 tokens', lowerBetter: true, series: [roundSeries('wkld', 'wt2 KLD', 'var(--s3)'), bestSeries(g, 'wkld')], refs: [...vqRef('wkld'), ...cmpRefs('kl_short')], xfmt: xf });
   chart(host, { title: 'holdout/think_kl', sub: z ? '思考留出（永不进料）：第 0 步 vs 轮末' : 'think holdout (never trained on): step 0 vs round end', lowerBetter: true, series: pair('eval0', 'eval1', z ? '第 0 步' : 'step 0', z ? '轮末' : 'end'), xfmt: xf });
   chart(host, { title: 'holdout/general_kl', sub: z ? '泛化留出（换了形式的题）' : 'generalization holdout (reworded items)', lowerBetter: true, series: pair('gen0', 'gen1', z ? '第 0 步' : 'step 0', z ? '轮末' : 'end'), xfmt: xf });
   chart(host, { title: 'holdout/decision_kl', sub: z ? '决策位：目标是 EOS / </think> 的位置' : 'decision positions: target is EOS / </think>', lowerBetter: true, series: pair('dec0', 'dec1', z ? '第 0 步' : 'step 0', z ? '轮末' : 'end'), xfmt: xf });
@@ -592,10 +628,16 @@ function renderFeed() {
     if (r.start) ev.push([r.start, r.from ? T('ev_start', { n: r.n, f: r.from }) : T('ev_start0', { n: r.n }), r.tag]);
     if (r.q) ev.push([r.start ? r.start - 1 : (r.end || 0) - 3600, T('ev_data', { q: r.q, ok: r.ok, d: r.docs }), r.tag]);
     if (r.train_end && r.steps && nz(r.eval1)) ev.push([r.train_end, T('ev_train', { s: r.steps, a: f5(r.eval0), b: f5(r.eval1), c: f5(r.dec0), d: f5(r.dec1) }), r.tag]);
-    if (r.end && r.verdict) ev.push([r.end, T('ev_judge', { v: T('v')[r.verdict] || r.verdict, s: fx(r.same, 2), k: fx(r.kld, 5) }), r.tag]);
+    if (r.end && r.verdict) {
+      const vn = T('v')[r.verdict] || r.verdict;
+      ev.push([r.end, (nz(r.same) || nz(r.kld)) ? T('ev_judge', { v: vn, s: fx(r.same, 2), k: fx(r.kld, 5) }) : vn + (lang === 'zh' ? '（未进判决尺）' : ' (not judged)'), r.tag]);
+    }
   }
-  if (D.live) for (const s of D.steps.filter(s => s[0] === D.live.n && (s[1] % 10 === 0 || s === D.steps[D.steps.length - 1])))
-    ev.push([s[4], T('ev_step', { n: s[0], s: s[1], l: fmtV(s[2]), g: fmtV(s[3]) }), 'vl' + String(s[0]).padStart(3, '0')]);
+  if (D.live) for (const s of D.steps.filter(s => s[0] === D.live.n && (s[1] % 10 === 0 || s === D.steps[D.steps.length - 1]))) {
+    const msg = nz(s[3]) ? T('ev_step', { n: s[0], s: s[1], l: fmtV(s[2]), g: fmtV(s[3]) })
+      : (lang === 'zh' ? `第 ${s[0]} 轮 V 步第 ${s[1]} 轮：留出 KL ${fmtV(s[2])}` : `round ${s[0]} V-step #${s[1]}: eval KL ${fmtV(s[2])}`);
+    ev.push([s[4], msg, 'vl' + String(s[0]).padStart(3, '0')]);
+  }
   ev.sort((a, b) => b[0] - a[0]);
   document.getElementById('feed').innerHTML = ev.slice(0, 80).map(e => `<div><time>${bj(e[0])}</time><span>${esc(e[1])}<span class="tag">${esc(e[2])}</span></span></div>`).join('');
 }

@@ -43,6 +43,7 @@ __global__ static void v41_attn_mma_seg_kernel(float *pacc, float *pmax, float *
                                                uint32_t ng, uint32_t topk, uint32_t n_head,
                                                float scale, uint32_t ratio, uint32_t nseg, const int32_t *posd,
                                                uint32_t full_block, uint32_t ring) {
+#if !defined(__CUDA_ARCH__) || (__CUDA_ARCH__ >= 800)
     v41_pdl_wait();   /* PDL: 第一句就等上游(见 cuda_internal.cuh); 不经 PDL 发射时立即返回 */
     /* graph: 位置在设备槽; n 行(gridDim.z, 投机验证批进图)时源层组数 = (pos0 + n)/ratio, 与直发路主机传的 ng_src 同式 */
     if (posd) { pos0 = (uint32_t)posd[0]; ng = ratio ? (pos0 + gridDim.z) / ratio : 0u; if (ng < topk) topk = ng; }
@@ -138,6 +139,10 @@ __global__ static void v41_attn_mma_seg_kernel(float *pacc, float *pmax, float *
         pmax[pbase + threadIdx.x] = rmax[threadIdx.x];
         psum[pbase + threadIdx.x] = rsum[threadIdx.x];
     }
+#else
+    (void)pacc; (void)pmax; (void)psum; (void)q; (void)kvw; (void)kvc; (void)idx; (void)pos0;
+    (void)window; (void)ng; (void)topk; (void)n_head; (void)scale; (void)ratio; (void)nseg; (void)posd; (void)full_block; (void)ring;
+#endif
 }
 
 /* 返回 1 = 这一发由解码张量核接管; 0 = 形状不合/shared 抬不上去, 调用方回标量 split 版。
@@ -162,7 +167,7 @@ static int v41_attn_mma_decode(float *o, const float *q, const float *kvw, const
                                const int32_t *posd, uint32_t pos_cap, uint32_t full_block, uint32_t ring) {
     /* n_tok 1 = 纯解码; 2..8 = 投机验证批 —— ★两者走同一族核是"同轨"的前提★(mtp.md M1):
      * 温 0 下投机输出要与纯解码逐字节同, 而同一个 token 走两套不同累加序的核就不可能同。 */
-    if (n_tok == 0u || n_tok > 8u || hd != DS4_ATTN_MMA_HD || (n_head % DS4_ATTN_MMA_HEADS)) return 0;
+    if (ds4_cc_major() < 8 || n_tok == 0u || n_tok > 8u || hd != DS4_ATTN_MMA_HD || (n_head % DS4_ATTN_MMA_HEADS)) return 0;
     const uint32_t plast = pos0 + n_tok - 1u;        /* 段数按键最多的那个 query 算(靠前的 query 多出来的段是空段) */
     const uint32_t nwin = plast + 1u > window ? window : plast + 1u;
     const uint32_t nkeys = nwin + topk;

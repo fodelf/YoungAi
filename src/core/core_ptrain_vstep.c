@@ -70,10 +70,10 @@ static bool vlog_save(const pt_vlog *l, const char *dir, uint32_t il, uint32_t I
 /* 一趟: 这一轮的批按 c->batch 分块过 pt_run_list; grad=1 攒 dw(放大器梯度也攒了, 过完清零不步进)。
  * 返回 Σ_题 (该题答案位平均 KL) / c->batch —— 与梯度同一缩放(pt_loss_rows: 每题 1/(m·batch)), 一阶预测 ΣΔ 才能和它直接比。
  * 11-02 实撞: 第一版按 token 求和的 ls 算, 审计"预测 −0.0030 实测 −0.358, 比值 118"= 平均每题 118 个答案位, 不是机制错 */
-static bool vs_pass(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, const uint32_t *bi, uint32_t nb, int grad, double *loss) {
+static bool vs_pass(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, const uint32_t *bi, uint32_t nb, int grad, double *loss, double *tok_loss) {
     const pt_sample **bs = xmalloc((size_t)c->batch * sizeof *bs);
     double *li = xmalloc((size_t)c->batch * 8u); uint32_t *ni = xmalloc((size_t)c->batch * 4u);
-    double tot = 0;
+    double tot = 0, kl_sum = 0; uint64_t tok_sum = 0;
     /* 尾权只在 V 步自己的趟里开(选码梯度 / 审计 / 本批前后), 留出评估(pt_eval)仍是老口径 —— 门与历史读数可比 */
     if (!ds4_gpu_bwd_kl_tail(c->vq_tail, 16.f)) { fprintf(stderr, "ds4: [V步] 这个后端不支持尾权(vq_tail)\n"); free(bs); free(li); free(ni); return false; }
     for (uint32_t b0 = 0; b0 < nb; b0 += c->batch) {
@@ -81,6 +81,7 @@ static bool vs_pass(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d,
         for (uint32_t b = b0; b < b1; b++) { bs[b - b0] = &d->s[bi[b]]; li[b - b0] = 0; ni[b - b0] = 0; }
         double ls = 0; uint32_t nt = 0;
         if (!pt_run_list(e, c, r, bs, b1 - b0, grad, &ls, &nt, li, ni, NULL)) { ds4_gpu_bwd_kl_tail(0.f, 0.f); free(bs); free(li); free(ni); return false; }
+        kl_sum += ls; tok_sum += nt;
         for (uint32_t b = b0; b < b1; b++) if (ni[b - b0]) tot += li[b - b0] / (double)ni[b - b0];
     }
     ds4_gpu_bwd_kl_tail(0.f, 0.f);
@@ -88,6 +89,7 @@ static bool vs_pass(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d,
     if (grad) for (uint32_t il = c->layer_lo; il <= c->layer_hi; il++)
         if (!ds4_gpu_tensor_fill_f32(r->gA[il], 0.f, (uint64_t)r->K * DS4_N_EMBD) || !ds4_gpu_tensor_fill_f32(r->gB[il], 0.f, (uint64_t)r->K * DS4_N_EMBD)) return false;
     *loss = tot / (double)c->batch;
+    if (tok_loss) *tok_loss = tok_sum ? kl_sum / (double)tok_sum : 0.0;
     return true;
 }
 
@@ -122,9 +124,11 @@ bool pt_vstep_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, c
         if (v41_vqpatch_load(c->vq_init) < 0) { fprintf(stderr, "ds4: ★[V步] 起点补丁 %s 挂不上★\n", c->vq_init); return false; }
         uint64_t seeded = 0;
         for (uint32_t il = 0; il < DS4_N_LAYER; il++) { uint32_t n = 0; const pt_vrec *v = v41_vqpatch_records(il, &n); for (uint32_t q = 0; q < n; q++) vlog_push(&vlog[il], v[q]); seeded += n; }
-        const double kl_bare = kl_ev0;
+        const double kl_bare = kl_ev0; double dk = 0, dp = 0; uint32_t dn = 0;
+        pt_dec_begin(r);   /* 起点态也报决策位(EOS / </think>)KL: 思考模式留出尺(11-03)就看这一位, 只有裸态那行不够 */
         if (!pt_eval(e, c, r, d, 1, UINT32_MAX, &kl_ev0, 0, NULL, NULL, NULL)) return false;
-        fprintf(stderr, "ds4: [V步] 起点 = %s(%llu 组已换码, 并入日志); 知识留出 裸态 %.4f → 起点态 %.4f\n", c->vq_init, (unsigned long long)seeded, kl_bare, kl_ev0);
+        pt_dec_end(r, &dk, &dp, &dn);
+        fprintf(stderr, "ds4: [V步] 起点 = %s(%llu 组已换码, 并入日志); 知识留出 裸态 %.4f → 起点态 %.4f; 起点态决策位(%u 位) KL %.4f, 教师 p %.3f\n", c->vq_init, (unsigned long long)seeded, kl_bare, kl_ev0, dn, dk, dp);
     }
     /* 样本分两类(11-02 用户: "编程指标不掉或提升 + 细节还原", 两个目标都写进选码门): 流段(fpkey ≠ 0 —— ids 行 / 长原文的接力段, 判决尺那种编程料)与短题(其余, 实体知识行)。
      * 每轮: 第 0 份 = 一篇流的全部段按篇序(接力, 整篇 1.5 万位全是靶), 其余份 = 短题按 batch 切; 门 = 全部份都为负 ⇒ 一组码字必须编程份和知识份同时说"该换"。 */
@@ -150,7 +154,7 @@ bool pt_vstep_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, c
     uint32_t *counts_doc = xmalloc_zeroed((size_t)DS4_MAX_LAYER * NE, 4);   /* 流份 / 短题份各自计数, 归一后相加挑热门(流 1.5 万位会把短题的 2 千位淹掉) */
     float *delta = NULL; uint16_t *ncode = NULL, *ccode = NULL; pt_vcand *cand = NULL; uint64_t cap_g = 0;
     pt_vmove *moves = NULL; uint32_t nmv = 0, capmv = 0;
-    bool ok = true; uint64_t moved_all = 0;
+    bool ok = true; uint64_t moved_all = 0; uint32_t vstep = 0;
     double frac = c->vq_frac, kl_prev = kl_ev0, kg_prev = 0;   /* 信赖域: 一轮两边留出任一不降就整轮回退、份额减半(下一轮重选) */
     /* 判决份门改配对(11-02 晚, 用户 "先试一试"): 16 段逐段与部署态配对, D = Σ(部署_i − 本轮_i)/Σm_i, SE 照 pt_paired_gain(题当独立单位, 比值估计线性化);
      * 门 = D ≥ −2·SE(不显著比部署态差)。为什么: v14 两轮判决份 +0.0001~0.0002 全被"一位不许高"拦下, 而 16 段对全尺 15360 位只是抽样, 同向升才算退, 异号乱跳是抽样噪声 */
@@ -181,7 +185,7 @@ bool pt_vstep_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, c
         memset(counts, 0, (size_t)DS4_MAX_LAYER * NE * 4u); memset(counts_doc, 0, (size_t)DS4_MAX_LAYER * NE * 4u);
         if (rd == 1) for (uint32_t s = 0; s < S && ok; s++) {   /* 只为数路由(第 1 轮没有上一轮的账) */
             double ls = 0; ds4_gpu_bwd_moe_count(s == 0 && nsd ? counts_doc : counts, DS4_MAX_LAYER, NE);
-            ok = vs_pass(e, c, r, d, sl + sh_off[s], sh_off[s + 1] - sh_off[s], 1, &ls);
+            ok = vs_pass(e, c, r, d, sl + sh_off[s], sh_off[s + 1] - sh_off[s], 1, &ls, NULL);
         }
         if (!ok) break;
         uint32_t hot[DS4_MAX_LAYER][64];
@@ -220,12 +224,17 @@ bool pt_vstep_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, c
             memset(counts, 0, (size_t)DS4_MAX_LAYER * NE * 4u); memset(counts_doc, 0, (size_t)DS4_MAX_LAYER * NE * 4u);   /* 这一趟的计数给下一轮挑专家 */
             l0 = 0;
             for (uint32_t s = 0; s < S && ok; s++) {
-                double ls = 0;
+                double ls = 0, tkl = 0, ss = 0;
                 if (!ds4_gpu_tensor_fill_f32(dw, 0.f, slot_floats * nsl)) { ok = false; break; }
                 ds4_gpu_bwd_moe_count(s == 0 && nsd ? counts_doc : counts, DS4_MAX_LAYER, NE);
-                r->vg_dw = dw; ok = vs_pass(e, c, r, d, sl + sh_off[s], sh_off[s + 1] - sh_off[s], 1, &ls); r->vg_dw = NULL;
+                r->vg_dw = dw; ok = vs_pass(e, c, r, d, sl + sh_off[s], sh_off[s + 1] - sh_off[s], 1, &ls, &tkl); r->vg_dw = NULL;
                 if (!ok) break;
                 l0 += ls;
+                if (lf) {
+                    (void)ds4_gpu_bwd_sumsq_tensor(dw, slot_floats * nsl, &ss);
+                    fprintf(lf, "step %u ep %u loss %.5f gnorm %.4g t %.0f mem %ld\n", ++vstep, rd, tkl, sqrt(ss), now_sec() - t0, pt_mem_mb());
+                    fflush(lf);
+                }
                 for (uint32_t i = g0; i < g1 && ok; i++) {
                     const uint32_t il = c->vq_l[i]; const ds4_tensor *t = vq_blob(il);
                     for (uint32_t h = 0; h < HOT && ok; h++) {
@@ -276,7 +285,7 @@ bool pt_vstep_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, c
              * 靶位多的份平均掉、少的份平均不掉); v06 整轮 7 万组预测 −0.249 实测 −0.227(0.91), 规模上去就对得上。 */
             static const uint32_t scale[2] = { 64u, 2048u };
             double l0n = 0, b0[258], b1[258], pred = 0, meas = 0;
-            for (uint32_t s = 0; s < S && ok; s++) { ok = vs_pass(e, c, r, d, sl + sh_off[s], sh_off[s + 1] - sh_off[s], 0, &b0[s]); l0n += b0[s]; }
+            for (uint32_t s = 0; s < S && ok; s++) { ok = vs_pass(e, c, r, d, sl + sh_off[s], sh_off[s + 1] - sh_off[s], 0, &b0[s], NULL); l0n += b0[s]; }
             for (uint32_t sc = 0; sc < 2u && ok; sc++) {
                 const uint32_t na = nmv < scale[sc] ? nmv : scale[sc]; double l1 = 0;
                 if (na <= applied) break;
@@ -286,7 +295,7 @@ bool pt_vstep_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, c
                     ok = vs_patch(m, il, tmp, n, E, FF);
                     for (uint32_t q = 0; q < n; q++) vlog_push(&vlog[il], tmp[q]);
                 }
-                for (uint32_t s = 0; s < S && ok; s++) { ok = vs_pass(e, c, r, d, sl + sh_off[s], sh_off[s + 1] - sh_off[s], 0, &b1[s]); l1 += b1[s]; }
+                for (uint32_t s = 0; s < S && ok; s++) { ok = vs_pass(e, c, r, d, sl + sh_off[s], sh_off[s + 1] - sh_off[s], 0, &b1[s], NULL); l1 += b1[s]; }
                 if (!ok) break;
                 meas = l1 - l0n; applied = na;
                 fprintf(stderr, "ds4: [V步·审计] 最负 %u 组: 一阶预测 ΔL %.6g, 实测 %.6g(%.6g → %.6g), 比值 %.3g; 基线差(带梯度 − 不带) %.3g; 各份实测 Δ:", na, pred, meas, l0n, l1, pred != 0 ? meas / pred : 0.0, l0 - l0n);
@@ -311,8 +320,11 @@ bool pt_vstep_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, c
         if (!ok) break;
         moved_all += nmv;
         double kl = 0, l2 = 0;
-        if (!vs_pass(e, c, r, d, sl, sh_off[S], 0, &l2)) { ok = false; break; }   /* 盖完本批再算一遍: 与留出并排, 分得清"过拟合"(本批降留出升)和"过冲"(两个都升) */
+        if (!vs_pass(e, c, r, d, sl, sh_off[S], 0, &l2, NULL)) { ok = false; break; }   /* 盖完本批再算一遍: 与留出并排, 分得清"过拟合"(本批降留出升)和"过冲"(两个都升) */
+        double dk = 0, dp = 0; uint32_t dn = 0; pt_dec_begin(r);
         if (!pt_eval(e, c, r, d, 1, UINT32_MAX, &kl, 0, NULL, NULL, NULL)) { ok = false; break; }
+        pt_dec_end(r, &dk, &dp, &dn);
+        if (dn) fprintf(stderr, "ds4: [V步] 轮 %u 决策位(%u 位) KL %.4f, 教师 p %.3f\n", rd, dn, dk, dp);
         double kg = 0;
         r->tail_on = 1; r->tail_n = r->tail_n1 = r->tail_n2 = 0;
         if (nevg && !pt_eval(e, c, r, d, 2, UINT32_MAX, &kg, 0, kg_li, kg_ni, NULL)) { ok = false; break; }

@@ -30,6 +30,7 @@ bool pt_cfg_load(pt_cfg *c, const char *path) {
     c->expand = 4;
     c->lr = 2e-4f; c->clip = 1.0f; c->init_std = 0.f;
     c->vq_hot = 4; c->vq_knn = 16; c->vq_group = 5; c->vq_bs = 16; c->vq_check = 1; c->vq_frac = 0.005f; c->vq_docs = 4;   /* V 步缺省(见 pt_cfg.vq_*; vq_layers 不给 = 不走 V 步) */
+    c->margin_p1 = 0.5f; c->margin_gap = 1.0f;   /* 边际项缺省(margin=0 关): p1 阈 0.5 = Same 缺口拆账里"教师拿得准"的线; δ 上限 1 nat = 学生 top-1 比对手高 e 倍 */
     char *b = pt_slurp(path);
     if (!b) { fprintf(stderr, "ds4: --ptrain 读不了配置 %s\n", path); return false; }
     for (char *ln = strtok(b, "\n"); ln; ln = strtok(NULL, "\n")) {
@@ -68,6 +69,7 @@ bool pt_cfg_load(pt_cfg *c, const char *path) {
         else if (!strcmp(k, "vq_bs")) c->vq_bs = (uint32_t)atoi(v);
         else if (!strcmp(k, "vq_check")) c->vq_check = (uint32_t)atoi(v);
         else if (!strcmp(k, "vq_tail")) c->vq_tail = (float)atof(v);   /* 尾权阈 τ(ds4_gpu_bwd_kl_tail): 0 关 */
+        else if (!strcmp(k, "margin")) c->margin = (float)atof(v); else if (!strcmp(k, "margin_p1")) c->margin_p1 = (float)atof(v); else if (!strcmp(k, "margin_gap")) c->margin_gap = (float)atof(v);   /* 边际项 λ / p1 阈 / δ 上限(见 pt_cfg.margin): λ 0 关 */
         else if (!strcmp(k, "vq_docs")) c->vq_docs = (uint32_t)atoi(v);
         else if (!strcmp(k, "vq_init")) snprintf(c->vq_init, sizeof c->vq_init, "%s", v);   /* V 步起点补丁目录(见 pt_cfg.vq_init) */
         else if (!strcmp(k, "vq_frac")) c->vq_frac = (float)atof(v);

@@ -12,11 +12,12 @@
 #include <time.h>
 #include <unistd.h>
 
-char tr_root[TR_PATH], tr_ftd[TR_PATH], tr_datad[TR_PATH];
+char tr_root[TR_PATH], tr_ftd[TR_PATH], tr_cald[TR_PATH], tr_datad[TR_PATH];
 
 void tr_init(const char *root) {
     snprintf(tr_root, sizeof tr_root, "%s", root);
     snprintf(tr_ftd, sizeof tr_ftd, "%.900s/gguf/v41/posttrain", root);
+    snprintf(tr_cald, sizeof tr_cald, "%.900s/gguf/v41/posttrain_cal", root);
     snprintf(tr_datad, sizeof tr_datad, "%.900s/gguf-tools/data/posttrain", root);
 }
 
@@ -81,8 +82,8 @@ typedef struct { const char *prog; int sig, n; } kill_arg;
 static void kill_fn(pid_t pid, const char *cmd, void *ud) { kill_arg *k = ud; if (prog_is(cmd, k->prog)) { if (k->sig) kill(pid, k->sig); k->n++; } }
 int tr_proc_kill(const char *prog, int sig) { kill_arg k = { prog, sig, 0 }; proc_each(kill_fn, &k); return k.n; }
 
-/* 正在跑的 ds4-server 用的模型与侧车(cmdline 里 -m / --zchain / --posttrain 后的那一项; 起服传的都是不含空格的路径) */
-typedef struct { char *gguf, *zch, *pt; size_t gn, zn, pn; bool hit; } srv_arg;
+/* 正在跑的 ds4-server 用的模型与侧车(cmdline 里 -m / --zchain / --posttrain / --posttrain-cal 后的那一项; 起服传的都是不含空格的路径) */
+typedef struct { char *gguf, *zch, *pt, *cal; size_t gn, zn, pn, cn; bool hit; } srv_arg;
 static void copy_arg(const char *cmd, const char *flag, char *out, size_t n) {
     const char *p = strstr(cmd, flag);
     if (!p || !n) return;
@@ -94,11 +95,12 @@ static void srv_fn(pid_t pid, const char *cmd, void *ud) {
     srv_arg *a = ud; (void)pid;
     if (!prog_is(cmd, "ds4-server")) return;
     a->hit = true;
-    copy_arg(cmd, " -m ", a->gguf, a->gn); copy_arg(cmd, " --zchain ", a->zch, a->zn); copy_arg(cmd, " --posttrain ", a->pt, a->pn);
+    copy_arg(cmd, " -m ", a->gguf, a->gn); copy_arg(cmd, " --zchain ", a->zch, a->zn);
+    copy_arg(cmd, " --posttrain ", a->pt, a->pn); copy_arg(cmd, " --posttrain-cal ", a->cal, a->cn);
 }
-bool tr_server_model(char *gguf, size_t gn, char *zch, size_t zn, char *pt, size_t pn) {
-    gguf[0] = zch[0] = pt[0] = 0;
-    srv_arg a = { gguf, zch, pt, gn, zn, pn, false };
+bool tr_server_model(char *gguf, size_t gn, char *zch, size_t zn, char *pt, size_t pn, char *cal, size_t cn) {
+    if (gguf && gn) gguf[0] = 0; if (zch && zn) zch[0] = 0; if (pt && pn) pt[0] = 0; if (cal && cn) cal[0] = 0;
+    srv_arg a = { gguf, zch, pt, cal, gn, zn, pn, cn, false };
     proc_each(srv_fn, &a);
     return a.hit;
 }

@@ -191,10 +191,12 @@ static int cuda_model_prefetch_range(const void *model_map, uint64_t model_size,
         (void)cudaGetLastError();
         return 0;
     }
+#if CUDART_VERSION >= 13000
     cudaMemLocation loc;
     memset(&loc, 0, sizeof(loc));
     loc.type = cudaMemLocationTypeDevice;
     loc.id = device;
+#endif
 
     const long page_sz_l = sysconf(_SC_PAGESIZE);
     const uint64_t page_sz = page_sz_l > 0 ? (uint64_t)page_sz_l : 4096u;
@@ -205,13 +207,21 @@ static int cuda_model_prefetch_range(const void *model_map, uint64_t model_size,
     void *pre_ptr = (void *)pre_addr;
 
     const double t0 = cuda_wall_sec();
+#if CUDART_VERSION >= 13000
     err = cudaMemAdvise(pre_ptr, (size_t)pre_bytes, cudaMemAdviseSetReadMostly, loc);
+#else
+    err = cudaMemAdvise(pre_ptr, (size_t)pre_bytes, cudaMemAdviseSetReadMostly, device);
+#endif
     if (err != cudaSuccess) {
         fprintf(stderr, "ds4: CUDA model read-mostly advise skipped: %s\n", cudaGetErrorString(err));
         (void)cudaGetLastError();
         return 0;
     }
+#if CUDART_VERSION >= 13000
     err = cudaMemAdvise(pre_ptr, (size_t)pre_bytes, cudaMemAdviseSetPreferredLocation, loc);
+#else
+    err = cudaMemAdvise(pre_ptr, (size_t)pre_bytes, cudaMemAdviseSetPreferredLocation, device);
+#endif
     if (err != cudaSuccess) {
         fprintf(stderr, "ds4: CUDA model preferred-location advise skipped: %s\n", cudaGetErrorString(err));
         (void)cudaGetLastError();
@@ -227,7 +237,11 @@ static int cuda_model_prefetch_range(const void *model_map, uint64_t model_size,
         }
     }
 
+#if CUDART_VERSION >= 13000
     err = cudaMemPrefetchAsync(pre_ptr, (size_t)pre_bytes, loc, 0, g_model_prefetch_stream);
+#else
+    err = cudaMemPrefetchAsync(pre_ptr, (size_t)pre_bytes, device, g_model_prefetch_stream);
+#endif
     if (err != cudaSuccess) {
         fprintf(stderr, "ds4: CUDA model prefetch skipped: %s\n", cudaGetErrorString(err));
         (void)cudaGetLastError();
@@ -424,15 +438,15 @@ static uint64_t cuda_model_cache_limit_default_bytes(void) {
     if (total_b) {
         uint64_t reserve = (uint64_t)total_b / 5u;
         if (reserve < 4ull * 1073741824ull) reserve = 4ull * 1073741824ull;
-        const uint64_t avail = (uint64_t)total_b > reserve ? (uint64_t)total_b - reserve : 0;
-        if (avail < cap) cap = avail;
+        cap = (uint64_t)total_b > reserve ? (uint64_t)total_b - reserve : 0;
     }
     return cap;
 }
-/* 显式封顶(ds4_gpu_set_model_cache_limit_mb)只能往下压, 不许越过平台默认 —— 默认那条线是"别 OOM"的最高约束。 */
+/* 显式封顶(ds4_gpu_set_model_cache_limit_mb)只能往下压; 分层规划器(g_tier_vram_cache_cap)按精确预算放行骨架+常驻专家层。 */
 static uint64_t cuda_model_cache_limit_bytes(void) {
-    const uint64_t def = cuda_model_cache_limit_default_bytes();
-    return (g_model_cache_limit_override && g_model_cache_limit_override < def) ? g_model_cache_limit_override : def;
+    uint64_t lim = g_tier_vram_cache_cap ? g_tier_vram_cache_cap : cuda_model_cache_limit_default_bytes();
+    if (g_model_cache_limit_override && g_model_cache_limit_override < lim) lim = g_model_cache_limit_override;
+    return lim;
 }
 
 static uint64_t cuda_model_arena_chunk_bytes(uint64_t need) {

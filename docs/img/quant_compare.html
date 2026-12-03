@@ -71,6 +71,7 @@ const QUANTS = [
   { s: 'unsloth', name: 'UD-IQ1_S',      gb: 122.4, aime: 92.92, hmmt: 57.01, gpqa: 87.63, mmlu: 86.62, ifeval: 94.92, lcb: 82.10, avg6: 83.53, aider: 36.52, trunc: 4.15, top1: [82.8, 85.1], kl: [0.457, 0.364] },
   { s: 'unsloth', name: 'UD-IQ1_M',      gb: 139.8, aime: 95.00, hmmt: 62.88, gpqa: 88.38, mmlu: 87.53, ifeval: 95.10, lcb: 84.38, avg6: 85.55, aider: 42.13, trunc: 2.91, top1: [87.1, 88.2], kl: [0.314, 0.241] },
   { s: 'gsq',     name: 'GSQ-RCO IQ1_M', gb: 120.7, aime: 91.88, hmmt: 53.60, gpqa: 85.10, mmlu: 85.49, ifeval: 91.77, lcb: 82.86, avg6: 81.78, aider: 29.78, trunc: 4.69 },
+  // ★这张表与 web/rl_compare.json(训练直播页 /rl 的对比)是同一批数, 改一处两处一起改★
   // 本项目 = 2026-11-01 凌晨 gguf/v41/bench/1101/<task>/summary.json(还原侧车 c5f27cdb260b): 每项 90 分钟预算, 题序固定种子打乱, 跑到的是随机子集(n 写在面板副标题), 进过训练料的 9 题排除,
   // se = 二项 1 SE(%); avg6 的 SE = 六项 SE 平方和开根 / 6; trunc = 六项 296 个答案里 17 个撞上限。Aider = 2026-11-01 上午 Mac Docker 官方 harness 90 分钟(aider_bench_mac.sh 1101b)。
   { s: 'ours',    name: T('本项目', 'this project'), gb: 113.7, aime: 90.62, hmmt: 50.00, gpqa: 80.00, mmlu: 88.89, ifeval: 95.12, lcb: 80.95, avg6: 80.93, aider: 42.86, trunc: 5.74,

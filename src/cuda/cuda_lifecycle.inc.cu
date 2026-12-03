@@ -51,6 +51,7 @@ int ds4_gpu_init(void) {
 
 void ds4_gpu_cleanup(void) {
     (void)cudaDeviceSynchronize();
+    cuda_tier_shutdown();
     if (g_cublas_ready) {
         (void)cublasDestroy(g_cublas);
         g_cublas_ready = 0;

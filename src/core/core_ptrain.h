@@ -48,6 +48,8 @@ typedef struct {
     uint32_t vq_hot, vq_knn, vq_group, vq_bs, vq_check;   /* 每层每步最热几个专家(缺省 4) / 码本近邻数(16) / 每趟梯度几层一组(5) / 每步批几题(≥batch, 缺省 16) / 1 = 第 1 轮先做一阶预测对实测的机制审计 */
     float vq_frac;                 /* 每步每矩阵最多改多少份组(缺省 0.005): 一阶线性化只在小步内成立, PV-Tuning 同一取舍 */
     float vq_tail;                 /* vq_tail=τ(11-02 晚): V 步选码/审计趟按行尾权 w = min(16, max(1, KL/τ))(ds4_gpu_bwd_kl_tail); 0 = 关。留出评估不加权 */
+    float margin, margin_p1, margin_gap;   /* margin=λ(11-05, 缺省 0 关) / margin_p1(缺省 0.5) / margin_gap(缺省 1.0 nat): 教师自信位的 argmax 边际项, 见 ds4_gpu_bwd.h ds4_gpu_bwd_kl_margin;
+                                            * 只在反传趟开(pt_run_list grad=1), 评估趟关 ⇒ 报出来的留出/批 KL 仍是老口径, 训练时批损失含它 */
     uint32_t vq_docs;              /* vq_docs=N(11-02 晚, 缺省 4): V 步每轮的"前缀文档份"带 N 篇(BOS 开头的长行: agent 头行那种 10k 前缀 + 2k 靶), 轮转; ids 流仍每轮 1 篇一份 */
     char vq_init[1024];            /* 索引补丁起点：V 步继续选码；低秩训练固定这些码字，并随每个 ckpt 保存，训练/部署用同一份模型。 */
     uint32_t data_eval;            /* data_eval=1(11-02): 给了 eval= 时 data 的料也照常 FNV 五取一留出(缺省 0 = 老规矩不留出) —— V 步要知识留出与编程判决份两边都把门 */
@@ -239,6 +241,7 @@ bool pt_save_amp(const pt_cfg *c, pt_run *r, const char *dir);   /* ③ 落盘: 
 bool pt_frozen_vq_load(const pt_cfg *c);   /* 低秩训练加载/恢复固定补丁；V 步仍由自己的日志管理 */
 bool pt_frozen_vq_save(const pt_cfg *c, const char *dir);
 bool pt_eval(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, int which, uint32_t cap_n, double *kl, int hold, double *li, uint32_t *ni, double *di);   /* core_ptrain.c; V 步的轮末评估也用 */
+void pt_dec_begin(pt_run *r); void pt_dec_end(pt_run *r, double *kl, double *tp, uint32_t *n);   /* 决策位读数开闸/收闸(core_ptrain.c); V 步的起点态 / 轮末评估也报决策位(11-03) */
 bool pt_vstep_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, const uint32_t *ord, uint32_t ntr, double kl_ev0, FILE *lf, double t0);   /* core_ptrain_vstep.c */
 long pt_mem_mb(void);   /* 可用内存 MB(/proc/meminfo; 没有 = -1), core_ptrain.c */
 /* 一个优化步(core_ptrain.c): 全局梯度范数 → 裁剪系数 → 各训练层 A/B 的 Adam(step 从 1 起)。步 1 与步 2 共用, 同一个 Adam 状态 */

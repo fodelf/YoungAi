@@ -109,7 +109,8 @@ int ds4_gpu_v41_indexer_score_tensor(ds4_gpu_tensor *score, const ds4_gpu_tensor
     if (posd && n_tok > 8u) return 0;   /* graph 路: 纯解码 1 行或投机验证批 ≤ 8 行(核里 ng 按 pos0 + n 算) */
     if (ng == 0) return 1;
     if (cand_list && (cand_bs == 0u || cand_cap == 0u)) return 0;
-    if (g_v41_idx_mma) return v41_indexer_score_mma_launch(score, q, k, weights, cand_list, cand_bs, cand_cap, n_tok, pos0, ng, n_head, dk, ratio, posd);
+    if (g_v41_idx_mma && ds4_cc_major() >= 8)
+        return v41_indexer_score_mma_launch(score, q, k, weights, cand_list, cand_bs, cand_cap, n_tok, pos0, ng, n_head, dk, ratio, posd);
     /* 一 block 8 warp × V41_IDX_G 组; 组多就多开 block(上限 65535 是 CUDA 的 grid.y 硬顶, 超了核里按 grid 步长绕)。
      * C2: 有列表时 grid 只按紧凑宽度开(graph 路的 ng 是桶上限 ⇒ 这里的 ns 也是上限, 核里按真位置算的 ns 不会更大) */
     const uint32_t ns = cand_list ? v41_cand_ns(ng, cand_bs, cand_cap) : ng;
