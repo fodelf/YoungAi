@@ -715,7 +715,7 @@ rm DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf.part*-of-40
 chmod +x bin/ds4 bin/ds4-server                      # 下载不保留可执行权限
 ```
 
-**第二步：n-gram 记忆表。** 它不在 Hugging Face 仓库里：引擎直接从官方权重的两个分片里原样读取（每个约 101.5 GB）。
+**第二步：n-gram 记忆表。** 它不在 Hugging Face 仓库里：引擎既可直接原样读取官方权重的两个 FP8 分片（每个约 101.5 GB，合计 **203.07 GB**，配基座约 **317 GB**），也可通过 `make engram-pack-fp4` 压缩为紧凑 **DSE4** 格式：**DSE4 v2 `IQ4_NL`**（`./engram_pack_fp4 --v2`，**110.60 GB**，总占盘 **224.2 GB** 纯基座 / **224.8 GB** 含还原栈）或 **DSE4 v1 `FP4`**（**104.45 GB**，总占盘 **218.0 GB**，适配 250 GB SSD 机型）。引擎会在 `--engram-dir` 下自动识别 `<原文件名>.engram4` 或 `engram_0/1.engram4`。
 
 ```sh
 hf download deepseek-ai/DeepSeek-V4.1-Flash-1017 \

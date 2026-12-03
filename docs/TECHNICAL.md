@@ -853,8 +853,11 @@ rm DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf.part*-of-40
 chmod +x bin/ds4 bin/ds4-server                      # downloads do not keep the executable bit
 ```
 
-**Step 2 — the n-gram memory tables.** They are not in the Hugging Face repository: the engine reads them, untouched,
-from two shards of the official checkpoint (≈ 101.5 GB each).
+**Step 2 — the n-gram memory tables.** They are not in the Hugging Face repository: the engine reads them either untouched
+from two shards of the official checkpoint (≈ 101.5 GB each, **203.07 GB** total, `~317 GB` with base) or in compact
+**DSE4** format built with `make engram-pack-fp4`: **DSE4 v2 `IQ4_NL`** (`./engram_pack_fp4 --v2`, **110.60 GB**, bringing total
+disk footprint to **224.2 GB** base-only / **224.8 GB** with restore stack) or **DSE4 v1 `FP4`** (**104.45 GB**, **218.0 GB**
+total for 250 GB SSD hosts). The engine automatically discovers `<original>.engram4` or `engram_0/1.engram4` under `--engram-dir`.
 
 ```sh
 hf download deepseek-ai/DeepSeek-V4.1-Flash-1017 \

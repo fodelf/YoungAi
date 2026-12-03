@@ -472,7 +472,7 @@ function renderCmp(g) {
   if (!CMP) return;
   const Q = CMP.quants.map(q => q.id === 'ours_base' ? { ...q, name: lang === 'zh' ? 'DS4 · VQ 基座' : 'DS4 · VQ base' } : q), best = g.best;
   // 本项目 · 现在: 只有 top-1 / KL 两组(四把尺每轮都量); 九项跑分不是每轮跑的, 留空
-  Q.push({ id: 'ours_now', name: lang === 'zh' ? `DS4 · 现在（${best.tag || ''}）` : `DS4 · now (${best.tag || ''})`, org: 'ours', gb: 113.7, live: true,
+  Q.push({ id: 'ours_now', name: lang === 'zh' ? `DS4 · 现在（${best.tag || ''}）` : `DS4 · now (${best.tag || ''})`, org: 'ours', gb: 114.2, live: true,
            top1_long: best.same, kl_long: best.kld, top1_short: best.wsame, kl_short: best.wkld });
   const rows = [
     ['grp', lang === 'zh' ? '体积' : 'size'],
@@ -513,9 +513,9 @@ function renderCmp(g) {
   document.getElementById('cmp').innerHTML = h;
   document.getElementById('cmpnotes').innerHTML = lang === 'zh'
     ? `<p>“长文本 / 短文本”两行：Unsloth 对官方 F32 参考、文本 long17k / wiki1100（未公开）；本项目对 510 GB 官方原件的参考前向，长文本 = 30 种语言留出代码 15,360 token（就是这里的判决尺 judge），短文本 = WikiText-2 512 token（wt2）。文本不同，只看量级。“现在”一列随训练每轮实时更新。“对 UD-Q8_K_XL”两行是 Unsloth 拿自家 8 bit 当参考、7 套 on-policy 文本的结果，GSQ-RCO 的 KL / top-1 只出现在这张图里（正文没给数），这里按像素读出，约 ±0.003 / ±0.05 个点；本项目没按这个口径量过。</p>
-       <p>任务分：别家来自 Unsloth 的同一套测试；本项目 11-01 是循环开始前的一次小随机子集（每项 90 分钟，±1 个标准误），只看量级，别当排名。体积只算权重本身，下载总包另含 Engram n-gram 表（别家 110.6 GB IQ4_NL，本项目用官方原件 203 GB）。来源：<a href="${CMP.source}" target="_blank" rel="noopener">${CMP.source}</a></p>`
+       <p>任务分：别家来自 Unsloth 的同一套测试；本项目 11-01 是循环开始前的一次小随机子集（每项 90 分钟，±1 个标准误），只看量级，别当排名。体积只算权重本身，下载/占盘总计另含 Engram n-gram 表（别家 110.6 GB IQ4_NL；本项目支持 110.6 GB DSE4 v2 IQ4_NL、104.5 GB DSE4 v1 FP4 或官方原件 203.1 GB）。来源：<a href="${CMP.source}" target="_blank" rel="noopener">${CMP.source}</a></p>`
     : `<p>“long / short” rows: Unsloth measures against the official F32 reference on long17k / wiki1100 (unpublished); this project measures against a reference forward of the 510 GB original: long = held-out code in 30 languages, 15,360 tokens (the “judge” ruler on this page), short = WikiText-2, 512 tokens (wt2). Different texts, so compare magnitudes only. The “now” column updates every round. The two “vs UD-Q8_K_XL” rows are Unsloth’s comparison against their own 8-bit quant on 7 on-policy text sets; GSQ-RCO’s KL / top-1 appear only in that chart (no numbers in the text), so they are read off the pixels (about ±0.003 / ±0.05 pp). This project was not measured that way.</p>
-       <p>Task scores: others are from Unsloth’s own harness; ours (11-01) is one small random subset taken before this loop started (90 min per benchmark, ±1 standard error) — magnitude, not ranking. Sizes are weights only; downloads add the Engram n-gram table (others 110.6 GB IQ4_NL, ours the original 203 GB). Source: <a href="${CMP.source}" target="_blank" rel="noopener">${CMP.source}</a></p>`;
+       <p>Task scores: others are from Unsloth’s own harness; ours (11-01) is one small random subset taken before this loop started (90 min per benchmark, ±1 standard error) — magnitude, not ranking. Sizes are weights only; total footprint adds the Engram n-gram table (others 110.6 GB IQ4_NL; ours supports 110.6 GB DSE4 v2 IQ4_NL, 104.5 GB DSE4 v1 FP4, or the original 203.1 GB). Source: <a href="${CMP.source}" target="_blank" rel="noopener">${CMP.source}</a></p>`;
 }
 
 function xOf(r) { return UI.x === 'time' ? r.end : r.n; }
