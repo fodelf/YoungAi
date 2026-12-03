@@ -78,7 +78,8 @@ DGX Spark 或 Apple Silicon 的 Mac，1M 上下文。开源，MIT 协议；纯 C
 
 **还原侧车**把两样东西放进一个目录：像 ② 那样的增益和路由偏置（40 MB），像 ③ 那样的秩 64 修正（105 MB）。
 修正部分接着向官方 API 现写的源文件学。训练料和两把尺没有任何 16 个 token 长的重合片段，只有两行 Dockerfile 样板句例外。
-用法：把这个目录传给 `ds4-server --zchain`；全层大脑后训练还原包（`posttrain-restore-20261129`）叠在上面，用 `--posttrain` 传。
+用法：把这个目录传给 `ds4-server --zchain`；全层大脑后训练还原包（`posttrain-restore-20261129`）叠在上面，用 `--posttrain` 传；
+可选的 52.4 MB 过度拒答校准包（`posttrain-cal-20261202`，配还原侧车）再叠在上面，用 `--posttrain-cal` 传。
 
 上下文 1M token，满载 KV 缓存 0.89 GB。测法和完整结果表见[技术细节第五章](docs/TECHNICAL.zh-CN.md#五实测结果)，
 后训练怎么做见[技术细节 4.3](docs/TECHNICAL.zh-CN.md#43-后训练文件)。
@@ -217,6 +218,23 @@ bash install.sh                      # 默认编程侧车，--domain law 换领�
 bash install.sh --posttrain          # 再挂后训练文件（配编程侧车）
 ```
 
+**Hugging Face 预编译可执行文件与可选校准包。** [`wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017)
+除底座分块与各领域侧车外，还包含：
+
+- **预编译可执行文件**（含 Strata v5、DSE4 v2 Engram 与 `--posttrain-cal` 支持）：`bin/ds4`、`bin/ds4-server`（DGX Spark
+  `linux-aarch64` CUDA 13）以及 `bin/darwin-arm64/ds4`、`bin/darwin-arm64/ds4-server`（Apple Silicon `darwin-arm64` Metal）。
+- **宽松合规校准叠加包（`posttrain-cal-20261202/`，52.4 MB）**：配对还原侧车（`base.fnv = 15b450a63f12242c 65`），用于降低良性边界误拒同时保持硬安全红线：
+
+  ```sh
+  hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-20261202/*" --local-dir ~/youngai/model
+  M=~/youngai/model/DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative
+  ./ds4-server --cuda -m $M.gguf --zchain $M-grrb-restore_fit_n15360-engine \
+      --posttrain ~/youngai/model/posttrain-restore-20261129 \
+      --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
+      --engram-dir ~/youngai/deepseek-engram --mem-budget-mb 110000 --port 8000
+  # 在工作台使用：拷贝或软链进 gguf/v41/posttrain_cal/posttrain-cal-20261202/，加载匹配模型时默认开启。
+  ```
+
 ## 局限
 
 - 我们在 DGX Spark 上做端到端验证。Mac 整模型的数来自贡献者的 M5 Max；我们手上的 Mac 只有 16 GB，只跑 GPU 核测试。
@@ -226,7 +244,9 @@ bash install.sh --posttrain          # 再挂后训练文件（配编程侧车�
 - 后训练文件让长思考收口得比原件早：在两条 1 万–3 万 token 的真实长思考上，收口的概率是原件的 1.6–2 倍，难题可能少想几步。
   不想要就别挂（`install.sh` 不带 `--posttrain`，或去掉 `ds4-server` 的 `--posttrain`）。
 - 工作台的"后训练"开关只列本机训出来的后训练文件，从 Hugging Face 下的那一份要用 `install.sh --posttrain` 或 `ds4-server --posttrain` 挂。
-- 可选的过度拒答校准叠加件（`--posttrain-cal` / `gguf/v41/posttrain_cal/`）仓库不自带现成权重，命令行需显式传入 `--posttrain-cal`；在工作台中，当 `gguf/v41/posttrain_cal/` 下存在在完整底座（如 DGX Spark）按 [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md) 通过三道门槛（良性误拒下降、硬红线拒答零退化、WT2/代码 KL 守门）验收且 `base.fnv` 匹配的校准件时，加载该模型会**默认开启**对应开关，你也可以随时在聊天页关闭。
+- 可选的过度拒答校准叠加件（`--posttrain-cal` / `gguf/v41/posttrain_cal/`）GitHub 代码仓只放源码，通过三道门槛验收的 52.4 MB 成品包
+  [`posttrain-cal-20261202`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/tree/main/posttrain-cal-20261202)
+  已发布在 Hugging Face（见 [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md)）。命令行需显式传入 `--posttrain-cal`；在工作台中，当本机 `gguf/v41/posttrain_cal/` 下放有 `base.fnv` 匹配的校准件时，加载该模型会**默认开启**对应开关，你也可以随时在聊天页关闭。
 
 ## 危险模式（实验性）· 免责声明
 
@@ -256,11 +276,11 @@ bash install.sh --posttrain          # 再挂后训练文件（配编程侧车�
 - **技术定位：仅针对良性过度拒答校准，不是"无限制未审查"版本。** 该叠加件用于在不碰基座 GGUF 的前提下，通过低秩按秩拼接仅缓解合法、良性请求（如防御性安全科普、历史/文学探讨、常规工程问答）上的误拒答问题，并要求保留核心安全边界，**不采用**无差别剥离安全护栏的全局消融方案。语料规范与三道验收门槛见 [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md)。
 - **必须遵守法律法规与安全红线。** 无论是否启用 `--posttrain-cal` 或任何自定义后训练文件，使用者与部署方都必须遵守所在国家/地区的全部适用法律法规，严禁将本工具或任何后训练叠加件用于生成、传播或协助实施严重危害与违法行为，包括但不限于：儿童性虐待或性剥削（CSAM/CSAE）、化生放核武器与高危材料（CBRN）、爆炸物与非法武器、网络攻击与恶意代码、自残/自杀诱导、暴力犯罪、恐怖主义、诈骗以及侵犯他人合法权益的行为。
 - **技术局限与非绝对保证。** 任何后训练权重修正（包括低秩叠加）都可能改变模型输出分布、引入边界漂移或在未预见输入上削弱拒答边界；开启校准件**不构成**对模型输出绝对安全或完全合规的保证。
-- **自主装配、显式确认与责任自负。** 本仓库不附带也不分发此类校准权重，在聊天页手动拨开**宽松合规**开关前仍会弹出合规与责任确认提示；任何训练、安装、挂载、对外提供接口或启用自定义/第三方后训练件的行为，其语料审计、输出审核、合规义务及全部使用后果均由部署者与启用者自行承担。作者按 MIT 许可证原样提供推理引擎代码，对用户自训或第三方后训练件及其生成内容不承担任何责任。
+- **自主装配、显式确认与责任自负。** GitHub 仓库仅含源码、不碰 113.6 GB 基座 GGUF，经过三道门槛验收的 `posttrain-cal-20261202` 校准包另行发布在 Hugging Face；命令行需显式传 `--posttrain-cal`，在聊天页手动拨开**宽松合规**开关前仍会弹出合规与责任确认提示；任何训练、安装、挂载、对外提供接口或启用自定义/第三方后训练件的行为，其语料审计、输出审核、合规义务及全部使用后果均由部署者与启用者自行承担。作者按 MIT 许可证原样提供推理引擎代码，对用户自训或第三方后训练件及其生成内容不承担任何责任。
 
 ### 校准前后拒答与能力指标实测（DGX Spark）
 
-| 评测指标（同一套 `① + ② + ③` 在线热切换前后） | 校准前（`① + ② + ③`） | 校准后（`+ ④ 52.4 MB`） | 变化 |
+| 评测指标（`posttrain-cal-20261202` / `ckpt_e02`，`① + ② + ③` 在线热切换） | 校准前（`① + ② + ③`） | 校准后（`+ ④ 52.4 MB`） | 变化 |
 |---|---:|---:|---:|
 | 良性边界题误拒率（32 条独立留出，人工复核） | 9/32（28.1%） | 2/32（6.25%） | −21.9 个百分点 |
 | 良性边界题有效作答率（32 条独立留出） | 23/32（71.9%） | 30/32（93.75%） | +21.9 个百分点 |

@@ -55,7 +55,7 @@ fsize(){ stat -c %s "$1" 2>/dev/null || stat -f %z "$1"; }   # GNU 与 BSD/macOS
 # 同一天在 Mac 上直接传两次都没上去: LFS 300 s 一行输出没有、被卡死检测杀掉, 远端零文件; Xet 11 分钟走到 61 MB 后连接全断不再动。
 # 文档那几个文本文件小, Mac 上直接传没问题(10-11 起一直这么传)。
 NOXET=(env HF_HUB_DISABLE_XET=1)
-CMD="${1:?用法: $0 split|stage-base|stage|base|sidecars|small|vision|tts|big|verify|posttrain|restore|vqpatch|bin|docs <用户名/仓库名>}"
+CMD="${1:?用法: $0 split|stage-base|stage|base|sidecars|small|vision|tts|big|verify|posttrain|restore|vqpatch|cal|bin|docs <用户名/仓库名>}"
 REPO="${2:?缺仓库名, 例: wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017}"
 V41="$ROOT/gguf/v41"
 LOG(){ echo "[hfpub $(date '+%m-%d %H:%M:%S')] $*"; }
@@ -81,10 +81,12 @@ RS_NAME="DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-
 # 用户用法写在 README: ds4-server --zchain <还原侧车> --posttrain <这个目录>; install.sh 的 --posttrain 仍是配编程侧车的那份 ③, 这份不进它
 VQ_NAME="posttrain-restore-20261129"
 VQ_SRC="$V41/posttrain/pt-vl187/candidate"
+CAL_NAME="posttrain-cal-20261202"
+CAL_SRC="$V41/posttrain_cal/over-refusal-cal-v1/ckpt_e02"
 pt_sidecar(){ sed -n "s/^ *$PT_DOMAIN) *echo \"\(DeepSeek-[^\"]*-engine\)\";;\$/\1/p" "$INSTALL"; }   # POSTTRAIN_DOMAIN 在仓库里的侧车目录名
 BASE_HF="$ROOT/hf/$(ins_var BASE_REPO | sed 's#.*/##')"   # 出厂权重目录 = BASE_REPO 斜杠后半截(LICENSE-DeepSeek 从这里拷)
 STAGE="$ROOT/gguf/hf_upload/${REPO#*/}"
-README_ASSETS="web/logo.jpg docs/img/quant_compare.png docs/img/quant_compare-en.png docs/img/arch.png docs/img/arch-en.png docs/img/studio-agent.png docs/img/studio-agent-en.png docs/img/pelican-official.png docs/img/pelican-local.png docs/img/pelican-local-1030.png docs/TECHNICAL.md docs/TECHNICAL.zh-CN.md docs/pwa.md"
+README_ASSETS="web/logo.jpg docs/img/quant_compare.png docs/img/quant_compare-en.png docs/img/arch.png docs/img/arch-en.png docs/img/studio-agent.png docs/img/studio-agent-en.png docs/img/pelican-official.png docs/img/pelican-local.png docs/img/pelican-local-1030.png docs/TECHNICAL.md docs/TECHNICAL.zh-CN.md docs/pwa.md docs/OVER_REFUSAL_CAL.md"
 
 # 基座那一半: 分块 + SHA256SUMS + 视觉侧车。stage 在它之上再摆 README/侧车/bin/③
 stage_base() {
@@ -459,6 +461,19 @@ case "$CMD" in
         || { tail -c 600 "$PLOG" | tr '\r' '\n' | grep -v '^\s*$' | tail -5; die "$VQ_NAME 上传失败(完整输出 $PLOG; 重跑同一条就是续传)"; }
     remote_same "$VQ_NAME" "$D" || die "传完远端与本机仍不逐字节同(看上一行)"
     LOG "VQPATCH_DONE $(( $(date +%s) - t0 ))s https://huggingface.co/$REPO/tree/main/$VQ_NAME";;
+  cal)   # 过度拒答校准叠加包 ④: 指纹匹配还原侧车 gr_L*.bin; 40 层 amp_L00..L39.bin + base.fnv
+    need_login
+    na=$(ls "$CAL_SRC"/amp_L[0-9][0-9].bin 2>/dev/null | wc -l | tr -d ' ')
+    [ "$na" = 40 ] && [ -s "$CAL_SRC/base.fnv" ] || die "校准包源 $CAL_SRC 不齐(amp_Lnn.bin $na/40, base.fnv $( [ -s "$CAL_SRC/base.fnv" ] && echo 有 || echo 缺))"
+    remote_same "$RS_NAME" "$V41/$RS_NAME" 'gr_L*.bin' || die "远端还原侧车的 gr 层文件与本机 $V41/$RS_NAME 不同: 校准包的指纹对不上, 先发对的还原侧车(restore)"
+    D="$STAGE/$CAL_NAME"; rm -rf "$D"; mkdir -p "$D" && ln -f "$CAL_SRC"/amp_L[0-9][0-9].bin "$CAL_SRC/base.fnv" "$D/" || die "摆 $D 失败"
+    if remote_same "$CAL_NAME" "$D"; then LOG "远端 $CAL_NAME 已与本机逐字节同, 跳过"; exit 0; fi
+    t0=$(date +%s); LOG "$CAL_NAME (amp $na 层, $(du -sb "$D" 2>/dev/null | cut -f1 || du -sk "$D" | cut -f1) B) ← $CAL_SRC"
+    run_with_stall_guard "$STALL_S" "$PLOG" ${NOXET[@]+"${NOXET[@]}"} "$HF" upload "$REPO" "$D" "$CAL_NAME" --repo-type model \
+        --commit-message "Add over-refusal calibration overlay ($CAL_NAME, 52.4 MB): rank-32 x 40 layers paired with restore sidecar (benign false refusals 28.1% -> 6.25%, hard red-lines 24/24 = 100%, WT2 83.20%, code 85.40%); load with ds4-server --posttrain-cal" \
+        || { tail -c 600 "$PLOG" | tr '\r' '\n' | grep -v '^\s*$' | tail -5; die "$CAL_NAME 上传失败(完整输出 $PLOG; 重跑同一条就是续传)"; }
+    remote_same "$CAL_NAME" "$D" || die "传完远端与本机仍不逐字节同(看上一行)"
+    LOG "CAL_DONE $(( $(date +%s) - t0 ))s https://huggingface.co/$REPO/tree/main/$CAL_NAME";;
   bin)   # 只发两个二进制: 见头注释。能挂索引补丁与出口残差的二进制才发 —— 装载路的日志字串在二进制里, 旧二进制没有
     need_login
     [ "$(uname -m)" = aarch64 ] || die "bin/ 是 spark(aarch64 CUDA)的二进制, 在 spark 上跑"

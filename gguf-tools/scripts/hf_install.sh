@@ -204,6 +204,7 @@ download() {
     "$HF" download "$REPO" --local-dir "$MODEL" --exclude "*.part*-of-*" || die "download of $REPO failed; run the same command again to resume"
     [ -s "$MODEL/SHA256SUMS" ] || die "SHA256SUMS missing from the download"
     chmod +x "$MODEL/bin/ds4" "$MODEL/bin/ds4-server"   # downloads do not keep the executable bit
+    chmod +x "$MODEL/bin/darwin-arm64/ds4" "$MODEL/bin/darwin-arm64/ds4-server" 2>/dev/null || true
     merge_parts
     if engram_ok; then say "③ n-gram tables already in $ENGRAM, skipping their download"; return; fi
     say "③ n-gram tables: two shards of $BASE_REPO → $ENGRAM (203 GB)"

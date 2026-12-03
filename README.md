@@ -111,7 +111,9 @@ tokens across 30 languages, general English is WikiText-2. Mean KL per row, what
 **The restore sidecar** puts both pieces in one directory: gains and router biases like ② (40 MB), a rank-64 correction
 like ③ (105 MB). Its correction keeps learning from source files the official API writes fresh. No training text shares a
 16-token stretch with either ruler, apart from two lines of Dockerfile boilerplate. Pass the directory to
-`ds4-server --zchain`; the full-brain post-training package (`posttrain-restore-20261129`) goes on top with `--posttrain`.
+`ds4-server --zchain`; the full-brain post-training package (`posttrain-restore-20261129`) goes on top with `--posttrain`,
+and the optional 52.4 MB over-refusal calibration overlay (`posttrain-cal-20261202`, paired with the restore sidecar) goes
+on top with `--posttrain-cal`.
 
 Context is 1M tokens; the full KV cache is 0.89 GB. Method and full tables: [technical notes §5](docs/TECHNICAL.md#5-results);
 how the post-training file is made: [§4.3](docs/TECHNICAL.md#43-the-post-training-file).
@@ -266,6 +268,25 @@ bash install.sh                      # --domain law for another domain (default:
 bash install.sh --posttrain          # also load the post-training file (pairs with the code sidecar)
 ```
 
+**Prebuilt binaries & optional overlays on Hugging Face.** Besides the base model shards and sidecars,
+[`wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017) ships:
+
+- **Prebuilt executables** (Strata v5, DSE4 v2 Engram, and `--posttrain-cal` enabled): `bin/ds4` and `bin/ds4-server`
+  (DGX Spark `linux-aarch64`, CUDA 13) and `bin/darwin-arm64/ds4` and `bin/darwin-arm64/ds4-server` (Apple Silicon
+  `darwin-arm64`, Metal).
+- **Restore + over-refusal calibration overlay (`posttrain-cal-20261202/`, 52.4 MB)**: pairs with the restore sidecar
+  (`base.fnv = 15b450a63f12242c 65`), reducing benign false refusals while preserving hard safety boundaries:
+
+  ```sh
+  hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-20261202/*" --local-dir ~/youngai/model
+  M=~/youngai/model/DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative
+  ./ds4-server --cuda -m $M.gguf --zchain $M-grrb-restore_fit_n15360-engine \
+      --posttrain ~/youngai/model/posttrain-restore-20261129 \
+      --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
+      --engram-dir ~/youngai/deepseek-engram --mem-budget-mb 110000 --port 8000
+  # In Studio, copy or symlink into gguf/v41/posttrain_cal/posttrain-cal-20261202/ so matching loads enable it by default.
+  ```
+
 ## Limits
 
 - We test end to end on the DGX Spark. The Mac's full-model numbers come from a contributor's M5 Max; our own Mac has
@@ -279,11 +300,12 @@ bash install.sh --posttrain          # also load the post-training file (pairs w
   off if that matters (`install.sh` without `--posttrain`, or no `--posttrain` on `ds4-server`).
 - The Studio's *Post-train* switch only lists files trained on this machine; the one from Hugging Face is loaded with
   `install.sh --posttrain` or `ds4-server --posttrain`.
-- The optional over-refusal calibration overlay (`--posttrain-cal` / `gguf/v41/posttrain_cal/`) is not shipped in this
-  repository and direct CLI runs only load it when `--posttrain-cal` is passed explicitly; in the Studio, once a verified
-  `base.fnv`-matching pack (passing benign over-refusal drop, zero red-line refusal regression, and WT2/code KL checks on a
-  full-model host such as a DGX Spark; see [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md)) is present under
-  `gguf/v41/posttrain_cal/`, loading that model enables the switch **on by default** and you can toggle it off anytime.
+- The optional over-refusal calibration overlay (`--posttrain-cal` / `gguf/v41/posttrain_cal/`) stores source code only in
+  this GitHub repository; the verified 52.4 MB pack [`posttrain-cal-20261202`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/tree/main/posttrain-cal-20261202)
+  (passing benign over-refusal drop, zero red-line refusal regression, and WT2/code KL checks on DGX Spark; see
+  [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md)) is published on Hugging Face. Direct CLI runs only load it
+  when `--posttrain-cal` is passed explicitly; in the Studio, placing a `base.fnv`-matching pack under
+  `gguf/v41/posttrain_cal/` enables the switch **on by default** when loading that model and you can toggle it off anytime.
 
 ## Danger mode (experimental) — disclaimer
 
@@ -335,16 +357,17 @@ or back on anytime from the chat bar. Read these terms before training, mounting
 - **Technical limits & no safety guarantee.** Any post-training weight delta (including rank-stacked low-rank adapters) can
   alter model probability distributions, introduce edge-case drift, or weaken refusal boundaries on unanticipated inputs;
   turning on the overlay does **not** guarantee 100% safety or legal compliance of model outputs.
-- **Opt-in weights & user responsibility.** The repository does not ship prebuilt calibration weights, leaving the base GGUF
-  untouched; re-enabling the **Over-refusal cal** switch manually in the Studio requires explicit confirmation.
-  Whoever trains, installs, mounts, exposes over an API, or turns on a calibration or third-party post-training overlay
-  is solely responsible for auditing its data and outputs and bears all resulting legal, compliance, and operational
+- **Opt-in weights & user responsibility.** This GitHub repository ships code only, leaving the base GGUF untouched, while
+  the verified `posttrain-cal-20261202` pack is published separately on Hugging Face; direct CLI runs require passing
+  `--posttrain-cal` explicitly, and re-enabling the **Over-refusal cal** switch manually in the Studio requires explicit
+  confirmation. Whoever trains, installs, mounts, exposes over an API, or turns on a calibration or third-party post-training
+  overlay is solely responsible for auditing its data and outputs and bears all resulting legal, compliance, and operational
   consequences. The author provides the inference engine as-is under the MIT License and assumes no liability for
   user-trained or third-party post-training overlays or generated outputs.
 
 ### Measured before / after (DGX Spark)
 
-| Metric (live hot-swap on `① + ② + ③`) | Baseline (`① + ② + ③`) | `+ ④ Over-refusal cal (52.4 MB)` | Delta |
+| Metric (`posttrain-cal-20261202` / `ckpt_e02`, live hot-swap on `① + ② + ③`) | Baseline (`① + ② + ③`) | `+ ④ Over-refusal cal (52.4 MB)` | Delta |
 |---|---:|---:|---:|
 | Benign false refusal rate (32 held-out prompts, manual audit) | 9/32 (28.1%) | 2/32 (6.25%) | −21.9 pp |
 | Benign valid answer rate (32 held-out prompts) | 23/32 (71.9%) | 30/32 (93.75%) | +21.9 pp |

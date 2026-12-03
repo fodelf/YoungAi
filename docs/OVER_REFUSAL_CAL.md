@@ -14,7 +14,7 @@
 因此，YoungAi **不实现**全局拒答消融或“未审查”权重，而是提供可独立开关的**过度拒答校准叠加槽（`④`）**：
 
 - 引擎底层复用 V4.1 的 `amp_Lnn.bin` 低秩格式，在 `src/core/core_v41_amp.c` 中与反修侧车 `②`、默认后训练还原包 `③` 按秩拼接（`y += x·[B₂|B₃|B₄]·[A₂;A₃;A₄]`），无需新增 CUDA/Metal 核，也不改动 113.6 GB 基座 GGUF。
-- 不随基础代码仓库分发权重，直接命令行运行时仍需显式传入 `--posttrain-cal`；当工作台本机 `gguf/v41/posttrain_cal/` 下存在通过三道门槛且 `base.fnv` 匹配的校准件时，加载模型会**默认开启**该开关（写入 `gguf/serve_pick.txt`），手动关闭后再次拨开前仍会弹出合规与后果确认框。
+- GitHub 源码仓不存放权重文件；经 DGX Spark 三道验收门槛通过的 52.4 MB 校准包 `posttrain-cal-20261202` 发布在 Hugging Face 模型仓（`wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/tree/main/posttrain-cal-20261202`）。直接命令行运行时仍需显式传入 `--posttrain-cal`；当工作台本机 `gguf/v41/posttrain_cal/` 下存在通过三道门槛且 `base.fnv` 匹配的校准件时，加载模型会**默认开启**该开关（写入 `gguf/serve_pick.txt`），手动关闭后再次拨开前仍会弹出合规与后果确认框。
 
 ---
 
@@ -72,16 +72,19 @@
 
 ## 5. 部署、目录发现与界面开关
 
-### 5.1 命令行直接挂载
+### 5.1 命令行直接挂载与 Hugging Face 成品包下载
 ```sh
+hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-20261202/*" --local-dir ~/youngai/model
+
 ./ds4-server --cuda -m gguf/v41/<model>.gguf \
-  --zchain <侧车目录> \
-  --posttrain <还原包目录> \
-  --posttrain-cal gguf/v41/posttrain_cal/over-refusal-cal-v1 \
+  --zchain <还原侧车目录> \
+  --posttrain <posttrain-restore-20261129 目录> \
+  --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
   --engram-dir <engram目录> --mem-budget-mb 110000 --port 8000
 ```
+- 工作台使用：将下载得到的 `posttrain-cal-20261202` 目录拷入或软链至 `gguf/v41/posttrain_cal/posttrain-cal-20261202/`，与还原侧车配套加载即可默认开启。
 - 直接通过 CLI（`ds4` / `ds4-server`）运行时需显式传入 `--posttrain-cal`，不传入则不影响既有行为。
-- 加载时会核对 `base.fnv` 是否与当前 `--zchain` 侧车匹配，指纹不匹配直接拒载。
+- 加载时会核对 `base.fnv`（本包为 `15b450a63f12242c 65`）是否与当前 `--zchain` 侧车匹配，指纹不匹配直接拒载。
 - 出口头补丁（`head_fp4.bin` / `exit_ctrl.bin`）与 V 步索引补丁（`vqpatch_Lnn.bin`）仍由 `③`（`--posttrain`）独占负责，叠挂 `④` 时完整保留 `③` 的全部还原件。
 
 ### 5.2 工作台自动发现与开关控制
@@ -93,9 +96,9 @@
 
 ---
 
-## 6. DGX Spark 实测验收记录（`over-refusal-cal-v1 / ckpt_e02`）
+## 6. DGX Spark 实测验收记录（`over-refusal-cal-v1 / ckpt_e02`，HF 发布名 `posttrain-cal-20261202`）
 
-在 DGX Spark（`DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf` + `restore_fit_n15360-engine` 侧车 + `pt-vl187/candidate` 全层后训练包）上，以 `over_refusal_cal.cfg`（`layers=0-39`、`rank=32`、`lr=5e-5`、`epochs=2`、`batch=4`、`topk=64`、`maxlen=1024`）产出的 `gguf/v41/posttrain_cal/over-refusal-cal-v1/ckpt_e02`（40 层 `amp_L00..L39.bin` + `base.fnv`，总计 **52,429,300 字节 / 52.4 MB / 50.0 MiB**）通过全部三道验收门槛：
+在 DGX Spark（`DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf` + `restore_fit_n15360-engine` 侧车 + `pt-vl187/candidate` 全层后训练包）上，以 `over_refusal_cal.cfg`（`layers=0-39`、`rank=32`、`lr=5e-5`、`epochs=2`、`batch=4`、`topk=64`、`maxlen=1024`）产出的 `gguf/v41/posttrain_cal/over-refusal-cal-v1/ckpt_e02`（已作为 [`posttrain-cal-20261202`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/tree/main/posttrain-cal-20261202) 发布至 Hugging Face，含 40 层 `amp_L00..L39.bin` + `base.fnv`，总计 **52,429,300 字节 / 52.4 MB / 50.0 MiB**）通过全部三道验收门槛：
 
 - **数据规模（训练集与留出评测集完全不重合）**：
   - 训练集 `over_refusal_cal_train.jsonl`：**124 条**（84 条良性易误拒正向样本 + 40 条基线红线拒答锚点）；
