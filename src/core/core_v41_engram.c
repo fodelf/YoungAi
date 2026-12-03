@@ -89,6 +89,7 @@ typedef struct {
     int32_t *flags; uint32_t seq;
     /* io_uring 通道(core_v41_ering.c): 有它就不走线程池 —— 主线程算哈希、一次提交整轮的读, 没有惊群(一轮 2.1 → ~0.3 ms) */
     v41_ering *ring; v41_ering_req *reqs;
+    uint32_t *miss_idx[DS4_V41_MAX_ENGRAM], *dup_src[DS4_V41_MAX_ENGRAM], n_miss[DS4_V41_MAX_ENGRAM];
     /* ★大轮交给取行线程★(2026-09-29): 预填一块 512 token 一层 = 24576 次读, 队列(512)装不下的部分只能在 v41_ering_wait 里
      * 边收边续发 —— 以前那是主线程在 engram 层前干的事, GPU 那 ~40 ms 没活(d0a ⑤ 表: hc_post → H2D 空档, 12k 预填每块两层
      * 各 ~40 ms, 合计 1.9 s = 8.5%); 而第二层的轮又要等第一层收完才发, 于是两层都空转。现在一轮装不下队列就整个交给这条线程:
@@ -109,7 +110,8 @@ static void *v41_ejob_io_thread(void *arg) {
         pthread_mutex_unlock(&J->io_mu);
         for (uint32_t ei = 0; ei < J->n_eng; ei++) {
             const bool ok = v41_ejob_submit_ring(st, ei) && v41_ering_wait(J->ring);
-            if (ok) v41_engram4_unpack_ring_rows(st, ei, J->raw[ei], J->n * J->cols, J->HD);
+            if (ok && st->eshard[ei].fp4)
+                v41_engram4_finish_ring_rows(st, ei, J->rows[ei], J->n * J->cols, J->HD, J->raw[ei], J->miss_idx[ei], J->n_miss[ei], J->dup_src[ei]);
             pthread_mutex_lock(&J->io_mu);
             if (!ok) { if (!J->err) J->err = 2; J->io_done = (1u << J->n_eng) - 1u; }   /* 失败: 全部置位, 等待方看 err 停车 */
             else J->io_done |= 1u << ei;
@@ -178,7 +180,7 @@ static void v41_ejob_free(ds4_v41_state *st) {
     pthread_mutex_destroy(&J->io_mu); pthread_cond_destroy(&J->io_cv);
     v41_ering_close(J->ring); free(J->reqs);
     free(J->fallback_bounce);
-    for (uint32_t i = 0; i < DS4_V41_MAX_ENGRAM; i++) { ds4_gpu_host_free(J->raw[i]); free(J->rows[i]); }
+    for (uint32_t i = 0; i < DS4_V41_MAX_ENGRAM; i++) { ds4_gpu_host_free(J->raw[i]); free(J->rows[i]); free(J->miss_idx[i]); free(J->dup_src[i]); }
     ds4_gpu_host_free(J->flags);
     free(J); st->ejob = NULL;
 }
@@ -213,7 +215,10 @@ static v41_ejob *v41_ejob_create(ds4_v41_state *st) {
     memset(J->flags, 0, (DS4_V41_MAX_ENGRAM + 2) * sizeof(int32_t));
     /* io_uring 服务盘上原装双偏移 FP8 与 DSE4 4-bit 单偏移紧凑行; RAM 常驻映射直接走线程池并发 memcpy */
     J->ring = use_ring ? v41_ering_open(512u) : NULL;
-    if (J->ring) J->reqs = xmalloc((size_t)J->cap * J->cols * 2u * sizeof(v41_ering_req));
+    if (J->ring) {
+        J->reqs = xmalloc((size_t)J->cap * J->cols * 2u * sizeof(v41_ering_req));
+        for (uint32_t k = 0; k < J->n_eng; k++) { J->miss_idx[k] = xmalloc((size_t)J->cap * J->cols * 4u); J->dup_src[k] = xmalloc((size_t)J->cap * J->cols * 4u); }
+    }
     fprintf(stderr, "ds4: [engram] 取行走 %s\n", J->ring ? "io_uring(主线程一次提交整轮)" : "线程池(io_uring 不可用)");
     return J;
 }
@@ -223,21 +228,24 @@ static bool v41_ejob_submit_ring(ds4_v41_state *st, uint32_t ei) {
     v41_ejob *J = (v41_ejob *)st->ejob; const ds4_v41_cfg *v = &g_ds4_v41;
     const uint32_t stride = J->HD + J->nsc;
     const uint32_t fp4_rb = st->eshard[ei].fp4 ? v41_engram4_row_bytes_ext(st, ei, J->HD) : 0u;
-    const uint64_t fp4_hdr = v41_engram4_hdr_bytes_ext();
-    uint32_t nreq = 0;
     for (uint32_t p = 0; p < J->n; p++) {
         int64_t *rows = J->rows[ei] + (size_t)p * J->cols;
         v41_engram_hash(J->e, st, ei, st->pos0 + p, rows);
-        for (uint32_t c = 0; c < J->cols; c++) {
-            const int64_t r = rows[c];
-            if (r < 0 || (uint64_t)r >= v->engram_rows[ei]) { J->err = 1; return false; }
-            uint8_t *dst = J->raw[ei] + ((size_t)p * J->cols + c) * stride;
-            const int fd = st->eshard[ei].fd, dio = st->eshard[ei].dio;
-            if (fp4_rb) {
-                J->reqs[nreq++] = (v41_ering_req){ fd, dio, fp4_rb, fp4_hdr + (uint64_t)r * fp4_rb, dst };
-            } else {
-                J->reqs[nreq++] = (v41_ering_req){ fd, dio, J->HD, v->engram_weight_off[ei] + (uint64_t)r * J->HD, dst };
-                J->reqs[nreq++] = (v41_ering_req){ fd, dio, J->nsc, v->engram_scale_off[ei] + (uint64_t)r * J->nsc, dst + J->HD };
+        for (uint32_t c = 0; c < J->cols; c++)
+            if (rows[c] < 0 || (uint64_t)rows[c] >= v->engram_rows[ei]) { J->err = 1; return false; }
+    }
+    uint32_t nreq = 0;
+    if (fp4_rb) {
+        nreq = v41_engram4_prepare_ring_reqs(st, ei, J->rows[ei], J->n * J->cols, J->HD, J->raw[ei], J->reqs, J->miss_idx[ei], J->dup_src[ei]);
+        J->n_miss[ei] = nreq;
+    } else {
+        for (uint32_t p = 0; p < J->n; p++) {
+            const int64_t *rows = J->rows[ei] + (size_t)p * J->cols;
+            for (uint32_t c = 0; c < J->cols; c++) {
+                const int64_t r = rows[c];
+                uint8_t *dst = J->raw[ei] + ((size_t)p * J->cols + c) * stride;
+                J->reqs[nreq++] = (v41_ering_req){ st->eshard[ei].fd, st->eshard[ei].dio, J->HD, v->engram_weight_off[ei] + (uint64_t)r * J->HD, dst };
+                J->reqs[nreq++] = (v41_ering_req){ st->eshard[ei].fd, st->eshard[ei].dio, J->nsc, v->engram_scale_off[ei] + (uint64_t)r * J->nsc, dst + J->HD };
             }
         }
     }
@@ -356,7 +364,8 @@ static bool v41_ejob_wait(ds4_v41_state *st, uint32_t ei) {
         const double t0 = now_sec();
         if (J->ring) {
             if (!v41_ering_wait(J->ring)) J->err = 2;
-            else v41_engram4_unpack_ring_rows(st, ei, J->raw[ei], J->n * J->cols, J->HD);
+            else if (st->eshard[ei].fp4)
+                v41_engram4_finish_ring_rows(st, ei, J->rows[ei], J->n * J->cols, J->HD, J->raw[ei], J->miss_idx[ei], J->n_miss[ei], J->dup_src[ei]);
         } else v41_epool_wait();
         const double t1 = now_sec();
         if (J->n == 1u) {   /* 只记解码步(预填一轮几百 ms); 提交→完成只记第 0 轮(它才在关键路径上) */

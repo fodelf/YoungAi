@@ -42,14 +42,32 @@
 
 ## 支持设备与性能
 
-| 设备型号 | 硬件配置 | 预填 (Prefill) | 解码 (Decode) |
-|---|---|---:|---:|
-| **DGX Spark (GB10)** | 128 GB 统一内存 (CUDA) | 1,040–1,070 tok/s | **48.2 tok/s** |
-| **Mac Studio (M5 Max)** | 128 GB 统一内存 (Metal) | 627 tok/s | **35–42 tok/s** |
-| **NVIDIA A100-40GB** | 40 GB 显存 + 83.5 GiB 内存 | 34.3 tok/s | **22.6 tok/s** |
-| **NVIDIA Tesla T4** | 15 GB 显存 + 12.7 GiB 内存 | 0.50 tok/s | **0.85 tok/s** |
+**实测设备性能**（`temperature = 0`，完整挂载 `224.8 GB` 模型 + 字典表）：
 
-*`temperature = 0` 实测 · Mac Studio 数据来自社区贡献（[#3](https://github.com/fodelf/YoungAi/pull/3)）· [完整性能与分级说明](docs/TECHNICAL.zh-CN.md#52-速度)。*
+| 设备型号 | 硬件配置 | 预填 (Prefill) | 解码 (Decode) | 环境说明 |
+|---|---|---:|---:|---|
+| **DGX Spark (GB10)** | 128 GB 统一内存 (CUDA) | 1,040–1,070 tok/s | **48.2 tok/s** | 本地实测（整模型全常驻） |
+| **Mac Studio (M5 Max)** | 128 GB 统一内存 (Metal) | 627 tok/s | **35–42 tok/s** | 社区实测（[#3](https://github.com/fodelf/YoungAi/pull/3)，整模型全常驻） |
+| **NVIDIA A100-40GB**<br>*(Colab 受限环境)* | 40 GB 显存 + 83.5 GiB 内存 | 53.7 tok/s<br>*(关云盘字典表 **836.7**)* | **22.7 tok/s**<br>*(关云盘字典表 **28.4**)* | 1.3k–1.9k 长文本；实测 PCIe 仅 12.3 GB/s + 云盘 ~2,700 IOPS |
+| **NVIDIA L4**<br>*(Colab 受限环境)* | 22.5 GB 显存 + 53 GiB 内存 | 18.2 tok/s | **6.06 tok/s** | 1.3k 长文本；实测 PCIe Gen3 + 云盘 0.30 GiB/s |
+| **NVIDIA Tesla T4**<br>*(Colab 受限环境)* | 15 GB 显存 + 12.7 GiB 内存 | 0.50 tok/s | **0.85 tok/s** | 54 tok 冷启动；实测云盘 0.26 GiB/s |
+
+> [!NOTE]
+> 上述 Colab 独显节点均运行在 Intel Cascade Lake 老平台 + 限速虚拟云盘上：实测锁页 PCIe H2D 仅 **12.28 GB/s**（等效 PCIe 3.0 ×16，仅为正常 PCIe 4.0 的一半），云盘读取仅 **0.26–0.33 GiB/s**、4K 随机读仅 **~2,700 IOPS**（比本地 PCIe 4.0 NVMe 慢 16–200×）。因此上表中的 Colab 数值仅代表极端受限云虚拟机下的下限。
+
+**真实本地物理机换算与常见独显估算**（全量 `224.8 GB` + 字典表开启 · PCIe 4.0 `26 GB/s` / PCIe 5.0 `52 GB/s` + 本地 Gen4 NVMe `5 GB/s`, `500k+ IOPS` · 1.3k–2k 长文本预填 / 热态解码）：
+
+| 物理机配置 | 专家分布与读盘情况 | 估算长文本预填 | 估算热态解码 |
+|---|---|---:|---:|
+| **NVIDIA A100-40GB** + 83.5G RAM (`PCIe 4.0 + Gen4 NVMe`) | 100% L1+L2（0 专家读盘） | 1,000–1,550 tok/s | **55–68 tok/s** |
+| **NVIDIA L4** 22.5G + 53G RAM (`PCIe 4.0 + Gen4 NVMe`) | 58.1% L1+L2（43 GiB 在盘） | 180–280 tok/s | **18–22 tok/s** |
+| **NVIDIA Tesla T4** 15G + 12.7G RAM (`PCIe 3.0 + Gen4 NVMe`) | 15.9% L1+L2（95 GiB 在盘） | 60–85 tok/s | **5.5–8 tok/s** |
+| **RTX 4060 Ti / 5060 Ti 16G** + 16G RAM (`PCIe 4.0 + Gen4 NVMe`) | ~16% L1+L2（95 GiB 在盘） | 70–100 tok/s | **7.5–11 tok/s** |
+| **RTX 4090 24G** + 64G RAM (`PCIe 4.0 + Gen4 NVMe`) | ~70% L1+L2（30 GiB 在盘） | 250–380 tok/s | **28–36 tok/s** |
+| **RTX 4090 24G** + 128G RAM (`PCIe 4.0 + Gen4 NVMe`) | 100% L1+L2（0 专家读盘） | 900–1,400 tok/s | **50–62 tok/s** |
+| **RTX 5090 32G** + 128G RAM (`PCIe 5.0 + Gen4/5 NVMe`) | 100% L1+L2（0 专家读盘） | 1,600–2,400 tok/s | **95–115 tok/s** |
+
+*估算表基于 Strata v6 实测字节账本与访存时间模型按物理链路带宽换算（尚未在真实本地多卡物理机逐台实测）· [完整实测账本、通道审计与分级说明](docs/TECHNICAL.zh-CN.md#52-速度)。*
 
 ## 过度拒答校准（宽松合规）
 

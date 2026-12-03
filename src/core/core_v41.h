@@ -284,6 +284,10 @@ int  v41_engram_fetch_row_ext(const ds4_v41_state *st, uint32_t ei, int64_t r, u
 uint32_t v41_engram4_row_bytes_ext(const ds4_v41_state *st, uint32_t ei, uint32_t hd);
 uint64_t v41_engram4_hdr_bytes_ext(void);
 void v41_engram4_unpack_ring_rows(const ds4_v41_state *st, uint32_t ei, uint8_t *raw_buf, uint32_t n_total, uint32_t hd);
+uint32_t v41_engram4_prepare_ring_reqs(const ds4_v41_state *st, uint32_t ei, const int64_t *rows, uint32_t n_total, uint32_t hd,
+                                       uint8_t *raw_buf, v41_ering_req *reqs, uint32_t *miss_idx, uint32_t *dup_src);
+void v41_engram4_finish_ring_rows(const ds4_v41_state *st, uint32_t ei, const int64_t *rows, uint32_t n_total, uint32_t hd,
+                                  uint8_t *raw_buf, const uint32_t *miss_idx, uint32_t n_miss, const uint32_t *dup_src);
 
 extern int g_ds4_v41_prof;   /* --v41-prof(core_v41_api.c) */
 extern int g_ds4_v41_no_engram;      /* --v41-no-engram: 进程级跳过 engram 层(生成/服务/打分全覆盖) */

@@ -176,7 +176,7 @@ static int tier_stage_batch(uint32_t layer, const uint32_t *uniq_exps, uint32_t 
         }
     }
 
-    uint32_t dma_cur = 0u;
+    uint32_t dma_cur = 0u, dem_cnt = 0u;
     int h2d_submitted = 0;
     uint32_t ssd_exps[512], ssd_vslots[512], n_ssd = 0;
     int32_t ssd_admit_l1[512];
@@ -204,11 +204,13 @@ static int tier_stage_batch(uint32_t layer, const uint32_t *uniq_exps, uint32_t 
                 if (!allow_evict && hot_bump_budget) (*hot_bump_budget)--;
                 g_tier.vram_hot_used++;
                 promoted = 1;
-            } else if (allow_evict && g_tier.total_hot_slots > 0u) {
+            } else if (allow_evict && g_tier.total_hot_slots > 0u && dem_cnt < 8u) {
                 uint32_t v_old = 0; uint16_t v_sc = 0;
-                /* 滞回门槛(+6): 必须严格领先淘汰候选至少 +6 分(或候选 0 分且自身非首遇), 遏制 L1<->L2 高频乒乓回迁 */
+                const uint32_t hyst = g_tier.preload_excl ? 12u : 10u;
+                /* 滞回门槛(+6 / 排他全量 +12): 必须严格领先淘汰候选至少 hyst 分(或候选 0 分且自身非首遇), 遏制 L1<->L2 高频乒乓回迁 */
                 if (tier_vram_find_victim(&v_old, &v_sc) &&
-                    ((uint32_t)ls->exp_score[e] >= (uint32_t)v_sc + 6u || (v_sc == 0u && prev_sc[i] > 0u))) {
+                    ((uint32_t)ls->exp_score[e] >= (uint32_t)v_sc + hyst || (v_sc == 0u && prev_sc[i] > 0u))) {
+                    dem_cnt++;
                     const int16_t ol = g_tier.vram_slots[v_old].layer, oe = g_tier.vram_slots[v_old].exp_id;
                     tier_layer_state *ols = &g_tier.layers[ol];
                     ols->exp_to_vram[oe] = -1;

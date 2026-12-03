@@ -137,6 +137,7 @@ int ds4_gpu_tier_init(const void *model_map, uint64_t model_size, uint32_t n_lay
     const uint32_t cur_hot = g_tier.total_hot_slots;
     const int preload_excl = (preload_mode == 2 && cur_hot > 0u && adj_ram > 16u &&
         (uint64_t)cur_hot + (uint64_t)adj_ram >= (uint64_t)total_exp_all + 16u) ? 1 : 0;
+    g_tier.preload_excl = preload_excl;
     g_tier.total_ram_slots = adj_ram;
     g_tier.ram_pin_budget = (uint64_t)adj_ram * g_tier.exp_slot_bytes;
     g_tier.ram_swap_reserve = adj_ram >= 64u ? 8u : (adj_ram >= 8u ? 2u : 0u);
@@ -177,7 +178,11 @@ int ds4_gpu_tier_init(const void *model_map, uint64_t model_size, uint32_t n_lay
         cudaStreamCreateWithFlags(&g_tier.d2h_st, cudaStreamNonBlocking) != cudaSuccess ||
         cudaEventCreateWithFlags(&g_tier.h2d_ev, cudaEventDisableTiming) != cudaSuccess ||
         cudaEventCreateWithFlags(&g_tier.d2h_ev, cudaEventDisableTiming) != cudaSuccess ||
-        cudaEventCreateWithFlags(&g_tier.comp_done_ev, cudaEventDisableTiming) != cudaSuccess) {
+        cudaEventCreateWithFlags(&g_tier.comp_done_ev, cudaEventDisableTiming) != cudaSuccess ||
+        cudaEventCreateWithFlags(&g_tier.pipe_h2d_ev[0], cudaEventDisableTiming) != cudaSuccess ||
+        cudaEventCreateWithFlags(&g_tier.pipe_h2d_ev[1], cudaEventDisableTiming) != cudaSuccess ||
+        cudaEventCreateWithFlags(&g_tier.pipe_comp_ev[0], cudaEventDisableTiming) != cudaSuccess ||
+        cudaEventCreateWithFlags(&g_tier.pipe_comp_ev[1], cudaEventDisableTiming) != cudaSuccess) {
         (void)cudaGetLastError(); cuda_tier_shutdown(); return 0;
     }
 
@@ -214,6 +219,12 @@ int ds4_gpu_tier_init(const void *model_map, uint64_t model_size, uint32_t n_lay
         }
     }
     if (cudaHostAlloc((void **)&g_tier.pinned_sel, 8192u * sizeof(int32_t), cudaHostAllocPortable) != cudaSuccess ||
+        cudaHostAlloc((void **)&g_tier.patch_h, TIER_MAX_BATCH * sizeof(tier_slot_patch), cudaHostAllocPortable) != cudaSuccess ||
+        cudaMalloc((void **)&g_tier.patch_d, TIER_MAX_BATCH * sizeof(tier_slot_patch)) != cudaSuccess ||
+        cudaHostAlloc((void **)&g_tier.dec_sel_h[0], 64u * sizeof(int32_t), cudaHostAllocPortable) != cudaSuccess ||
+        cudaHostAlloc((void **)&g_tier.dec_sel_h[1], 64u * sizeof(int32_t), cudaHostAllocPortable) != cudaSuccess ||
+        cudaMalloc((void **)&g_tier.dec_sel_d[0], 64u * sizeof(int32_t)) != cudaSuccess ||
+        cudaMalloc((void **)&g_tier.dec_sel_d[1], 64u * sizeof(int32_t)) != cudaSuccess ||
         !tier_pool_start(g_tier.exp_slot_bytes)) {
         (void)cudaGetLastError(); cuda_tier_shutdown(); return 0;
     }

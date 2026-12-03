@@ -355,7 +355,7 @@ bool v41_forward_body(ds4_engine *e, ds4_v41_state *st) {
             /* 分界层随后在 v41_layer 里对这 K 行再算一遍压缩源(同 xn 同核 ⇒ 写回同一批组、同一个值, 幂等); 索引源/候选块只算这 K 行 */
         }
         ok = v41_layer(e, st, il);
-        if (ok && (g_ds4_v41_prof || n >= 64u) && ds4_gpu_flush_commands() == 0) ok = false;   /* 解码不逐层同步(省 40 次停等), 查速度/大块才同步 */
+        if (ok && (g_ds4_v41_prof || (n >= 64u && !ds4_gpu_tier_active())) && ds4_gpu_flush_commands() == 0) ok = false;   /* 解码与分层预填不逐层阻塞 sync */
         if (g_ds4_v41_prof) { const double tn = now_sec(); lt[il] = tn - tprev; if (ok) v41_nan_scan(st, il); tprev = now_sec(); }
         if (n >= 64u) fprintf(stderr, "[v41] pos %u+%u L%02u %s %.1fs\r", st->pos0, n, il, ok ? "ok" : "★失败★", now_sec() - t0);
         if (ok && st->stop_early) break;   /* 反修钩子取完料: 余下层与出口不算 */

@@ -147,10 +147,10 @@ static bool strata_solve_branch(const ds4_tier_hw *hw, const ds4_tier_user_cfg *
     uint64_t v_pool = eff_vram > fixed_vram ? eff_vram - fixed_vram : 0;
     if (cfg->expert_cache_bytes > 0 && cfg->expert_cache_bytes < v_pool) v_pool = cfg->expert_cache_bytes;
 
-    /* 周转槽服务单步瞬态冷未命中或预填/投机验证分批(开 MTP 时留 32 槽保 4-tok 验证批 4×6=24 不越界, 关 MTP 留 16 槽) */
+    /* 周转槽服务单步瞬态冷未命中或预填/投机验证分批(大显存开 64 槽供双缓冲乒乓预填, 其馀保 16/32 槽) */
     const uint32_t min_bounce = E < K * 2u ? E : (K * 2u < 8u ? (E < 8u ? E : 8u) : K * 2u);
     uint32_t bounce = min_bounce;
-    const uint32_t want_bounce = mtp_on ? 32u : 16u;
+    const uint32_t want_bounce = (v_pool >= 20ull * TIER_GIB) ? 64u : ((v_pool >= 10ull * TIER_GIB || mtp_on) ? 32u : 16u);
     const uint32_t target_bounce = v_pool >= 512ull * TIER_MIB ? (E < want_bounce ? E : want_bounce) : (E < 12u ? E : 12u);
     if (target_bounce > bounce && (uint64_t)target_bounce * exp_slot_b <= v_pool / 4u) bounce = target_bounce;
 
@@ -169,7 +169,7 @@ static bool strata_solve_branch(const ds4_tier_hw *hw, const ds4_tier_user_cfg *
         r_usable = cfg->ram_budget_bytes > r_floor ? cfg->ram_budget_bytes - r_floor : 0;
     } else if (!hw->unified_memory) {
         const uint64_t r_floor = hw->ram_total >= 96ull * TIER_GIB ? 8ull * TIER_GIB
-                               : (hw->ram_total >= 32ull * TIER_GIB ? 4608ull * TIER_MIB : hw->ram_total / 5u);
+                               : (hw->ram_total >= 32ull * TIER_GIB ? 4096ull * TIER_MIB : hw->ram_total / 5u);
         r_usable = hw->ram_avail > r_floor ? hw->ram_avail - r_floor : 0;
     }
     const uint32_t dma_slots = E < 16u ? E : 16u;
@@ -179,7 +179,7 @@ static bool strata_solve_branch(const ds4_tier_hw *hw, const ds4_tier_user_cfg *
     uint32_t total_ram = exp_slot_b ? (uint32_t)(r_pool / exp_slot_b) : 0u;
     if (total_ram > total_exp) total_ram = total_exp;
     const int ram_covers_all = (total_ram >= total_exp) ? 1 : 0;
-    const uint32_t excl_swap = total_exp >= 256u ? 64u : (total_exp / 8u + 4u);
+    const uint32_t excl_swap = total_exp >= 256u ? 32u : (total_exp / 8u + 4u);
     const int excl_covers_all = (!ram_covers_all && total_hot > 0u && total_ram > excl_swap &&
         (uint64_t)total_hot + (uint64_t)total_ram >= (uint64_t)total_exp + (uint64_t)excl_swap) ? 1 : 0;
     if (excl_covers_all) {

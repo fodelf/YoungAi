@@ -647,12 +647,40 @@ GPQA（80.0 ± 7.3，对方 85–88）和 HMMT（50.0 ± 13.4，对方 54–63�
 | 散文和中文，投机（默认） | — | **35–36 t/s** |
 | 代码，投机（默认） | — | **41–42 t/s** |
 
-独显设备通过 Strata 动态专家分层（`--tier-mode auto`）与 DSE4 v2 Engram（`io_uring`）完整挂载 **224.16 GB**（113.56 GB 基座 + 110.60 GB DSE4 v2 Engram 字典表），`temperature = 0`（可通过 `scripts/colab_verify_tiered.sh` 与 `colab/ds4_tiered_colab_verify.ipynb` 复现）：
+独显设备通过 Strata v6 动态专家分层（`--tier-mode auto`）与 DSE4 v2 Engram（`io_uring`）完整挂载 **224.16 GB**（113.56 GB 基座 + 110.60 GB DSE4 v2 Engram 字典表），`temperature = 0`（可通过 `scripts/colab_verify_tiered.sh` 与 `colab/ds4_tiered_colab_verify.ipynb` 复现）：
 
-| 设备型号 | 硬件配置 | 运行模式 | 预填速度 | 解码速度 | 备注 |
+| 设备型号 | 硬件配置 | 运行模式 | 预填速度 | 解码速度 | 实测账本与备注 |
 |---|---|---|---:|---:|---|
-| **NVIDIA A100-SXM4-40GB**（Colab） | 40 GB 显存（`sm_80`）· 83.5 GiB 内存 · 12 vCPU · 236 GiB 盘 | Strata 显存 L1 + 锁页内存 L2 排他 100% 预装（0 盘读），投机解码 ON | **34.32 t/s**<br>（48 token 提示） | **22.60 t/s**<br>（128 token） | 预热后 `ds4-server --tier-mode auto` |
-| **NVIDIA Tesla T4**（Colab Standard） | 15 GB 显存（15,360 MiB，`sm_75`）· 12.7 GiB 内存 · 2 vCPU · 236 GiB 盘 | Strata 三级缓存（L1 + L2 + `O_DIRECT` L3），投机解码 OFF | **0.5 t/s**<br>（54 token 提示） | **0.85 t/s**<br>（64 token） | 单趟冷跑 `./ds4 --tier-mode auto` |
+| **NVIDIA A100-SXM4-40GB**<br>（Colab，Strata v6） | 40 GB 显存（`sm_80`）· 83.5 GiB 内存 · 12 vCPU · 实测 PCIe H2D 12.28 GB/s · 云盘 0.33 GiB/s | Strata L1 + 锁页内存 L2 排他 100% 预装（0 专家读盘），投机 ON | **53.7 t/s**<br>（1,348 token 提示，带云盘字典表） | **22.7 t/s**<br>（128 token） | `L01+L14` 云盘字典表读耗时 22.9 s（占预填 91.2%）；解码字典表真等 9.87 ms/step |
+| **NVIDIA A100-SXM4-40GB**<br>（Colab，Strata v6 剥离云盘字典表） | 同上（`--v41-no-engram` 绕开云盘 2.7k IOPS 瓶颈） | 同上 | **593.8 t/s**（1,348 tok）<br>**836.7 t/s**（1,933 tok，核心 839.6 t/s） | **27.4–28.4 t/s**<br>（尾段 31.0 t/s） | 预填搬运 ~28.5 GB 走 12.28 GB/s PCIe = 2.32 s（实测总耗时 2.31 s），完全受制于 PCIe 3.0 |
+| **NVIDIA L4**<br>（Colab，Strata v6） | 22.5 GB 显存（`sm_89`）· 53.0 GiB 内存 · 12 vCPU · 实测 PCIe Gen3×16 · 云盘 0.30 GiB/s | Strata 三级缓存（L1+L2 覆盖 58.1%，43.3 GiB 冷专家在盘），投机 OFF | **18.18 t/s**<br>（1,271 token 提示；48 token 为 4.54 t/s） | **6.06 t/s**<br>（热态） | `ssd=217.4 s` 占整趟 86.8%，`sync=0.0 ms`，解码字典表真等 9.91 ms/step |
+| **NVIDIA Tesla T4**<br>（Colab Standard） | 15 GB 显存（`sm_75`）· 12.7 GiB 内存 · 2 vCPU · 云盘 0.26 GiB/s | Strata 三级缓存（L1+L2 覆盖 15.9%，94.6 GiB 冷专家在盘），投机 OFF | **0.50 t/s**<br>（54 token 冷启动） | **0.85 t/s**<br>（64 token） | `ssd=151.9 s` 占整趟 86.6%，字典表真等 3.73 ms/step（被慢盘专家掩盖） |
+
+#### Colab 硬件通道实测审计（为什么上述云端实测明显偏慢）
+
+对上述 Colab 运行时直接做微基准探测，抓出了虚拟云主机对 **PCIe** 与 **磁盘** 的双重限速：
+
+| 硬件通道 | Colab 实测值 | 正常本地物理机（PCIe 4.0 + Gen4 NVMe） | 诊断与根因 |
+|---|---:|---:|---|
+| **A100 显存 HBM2** (`cudaMemcpy D2D`) | **1,368.7 GB/s** | ~1,370 GB/s | GPU 内部显存带宽未受限，完全正常 |
+| **A100 锁页 PCIe H2D / D2H** | **12.28 / 13.19 GB/s** | **25–27 GB/s** | `nvidia-smi` 显示卡到板载 PCIe 交换芯片为 `Gen4 ×16`，但 Intel Cascade Lake (`@ 2.20GHz`) 宿主机与内存通路被锁死在 **PCIe 3.0 ×16** |
+| **L4 PCIe 链路遥测** (`gpu_pcie_gen`) | **`Gen 3 × 16`** (`~11–12 GB/s`) | **25–27 GB/s** | 同样跑在 Intel Cascade Lake 老平台，`Gen4` 被降档成 `Gen3` |
+| **云盘 `O_DIRECT` 顺序/大块读** | **0.26–0.33 GiB/s** | **5.0–6.5 GB/s** | L4 `65.2 GiB / 217.4s = 0.30 GiB/s`，A100 预装 `103.2 GiB / 312.1s = 0.33 GiB/s`，慢 16–20× |
+| **云盘字典表 4K 随机读 (`io_uring`)** | **~2,700 IOPS**（单步真等 ~10 ms） | **500k–1,000k IOPS**（`<0.5 ms`） | A100 L01 32,352 次读耗时 12.0s；48–1,933 token 字典表预填吃掉 22.9 s，比本地 NVMe 慢 180–350× |
+
+#### 真实本地物理机换算与常见独显延伸估算
+
+按上述实测账本扣除云盘与 PCIe 3.0 降速因素，统一以 **完整 224.8 GB 模型 + 字典表开启**、真实本地 **PCIe 4.0 (`26 GB/s`) / PCIe 5.0 (`52 GB/s`) + Gen4 NVMe (`~5 GB/s`, `500k+ IOPS`)** 重估：
+
+| 物理机配置 | 专家分布与读盘情况 | 估算长文本预填 (1.3k–2k) | 估算热态解码 | 关键瓶颈拆解 |
+|---|---|---:|---:|---|
+| **NVIDIA A100-40GB** + 83.5G RAM (`PCIe 4.0 + Gen4 NVMe`) | 100% L1+L2（0 专家读盘） | **1,000–1,550 tok/s** | **55–68 tok/s** | 字典表本地 NVMe 预填仅 ~0.15 s、解码真等 <0.5 ms；PCIe `12.3→26 GB/s` 翻倍后，`28.5 GB` H2D 缩至 `~1.1 s` 且充分释放 HBM2 算力与 DSpark 投机收益（4k 长文预填可达 ~2,000–2,400 t/s） |
+| **NVIDIA L4** 22.5G + 53G RAM (`PCIe 4.0 + Gen4 NVMe`) | 58.1% L1+L2（43 GiB 在盘） | **180–280 tok/s** | **18–22 tok/s** | 43 GiB 冷专家读盘在 `5 GB/s` NVMe 下缩至 ~4–6 s；解码 L2 PCIe `36→16 ms`、NVMe 补读 `87→9 ms` |
+| **NVIDIA Tesla T4** 15G + 12.7G RAM (`PCIe 3.0 + Gen4 NVMe`) | 15.9% L1+L2（95 GiB 在盘） | **60–85 tok/s** | **5.5–8 tok/s** | T4 本身为 PCIe 3.0 显卡，重估收益来自 94.6 GiB 冷专家从 `0.26 GiB/s` 云盘升级至 `5 GB/s` NVMe |
+| **RTX 4060 Ti / 5060 Ti 16G** + 16G RAM (`PCIe 4.0 + Gen4 NVMe`) | ~16% L1+L2（95 GiB 在盘） | **70–100 tok/s** | **7.5–11 tok/s** | 若升级 PCIe 5.0 NVMe (`10–13 GB/s`)，重度读盘 16G 卡解码可达 **12–16 tok/s** |
+| **RTX 4090 24G** + 64G RAM (`PCIe 4.0 + Gen4 NVMe`) | ~70% L1+L2（30 GiB 在盘） | **250–380 tok/s** | **28–36 tok/s** | L1+L2 命中进一步压低盘读占比，解码转回 L2 PCIe 4.0 传输 + 显存计算均衡 |
+| **RTX 4090 24G** + 128G RAM (`PCIe 4.0 + Gen4 NVMe`) | 100% L1+L2（0 专家读盘，投机 ON） | **900–1,400 tok/s** | **50–62 tok/s** | 128G 内存全量锁页预装彻底消灭专家读盘，速度仅受限于 PCIe 4.0 `26 GB/s` |
+| **RTX 5090 32G** + 128G RAM (`PCIe 5.0 + Gen4/5 NVMe`) | 100% L1+L2（0 专家读盘，投机 ON） | **1,600–2,400 tok/s** | **95–115 tok/s** | PCIe 5.0 `52 GB/s` 再次翻倍解锁 L2→L1 搬运与高带宽 GDDR7 算力 |
 
 ---
 
@@ -833,5 +861,5 @@ bf16 的地方逐元素相同；注意力差在一个 bf16 舍入格以内；每
 - **可选过度拒答校准包（`--posttrain-cal` / `gguf/v41/posttrain_cal/`）**：GitHub 仓库仅存放源码，通过三道门槛验收的 52.4 MB 成品包 [`posttrain-cal-20261202`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/tree/main/posttrain-cal-20261202) 发布在 Hugging Face（详见 [`docs/OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)）。命令行需显式传入 `--posttrain-cal`；在工作台中，当本机 `gguf/v41/posttrain_cal/` 下放有 `base.fnv` 匹配的校准包时，加载该模型会**默认开启**对应开关，也可随时在聊天栏关闭。
 - **五个领域。** 金融、编程、法律、医疗、科研（指标见 5.1），五个侧车都在 Hugging Face 仓库里。所有侧车都只在留出文本上做过 teacher-forced 判决；还原侧车另外跑过 5.1 中的小子集任务基准。
 - **单机串行调度与网页访问边界**：单机单模型实例下，后台定时任务与交互式对话按队列顺序执行，而非并发运行；需要登录鉴权或包含验证码的网站无法由助理直接打开，助理解释未打开的原因而不会虚构内容。
-- **我们只在一种机器上做端到端验证。** 本页数字主要来自 DGX Spark（外加 5.2 中的 Colab A100/T4 Strata 实测）；只有 5.2 的 Mac 速度和第七节的 Mac 数值检查是贡献者在 128 GB 的 M5 Max 上量的。我们手上的 Mac 只有 16 GB，只跑 133 项 GPU 核测试（见第七节"在 Mac 上编译和运行"）。
+- **我们只在一种机器上做端到端验证。** 本页数字主要来自 DGX Spark（外加 5.2 中的 Colab A100/L4/T4 Strata 实测）；只有 5.2 的 Mac 速度和第七节的 Mac 数值检查是贡献者在 128 GB 的 M5 Max 上量的。我们手上的 Mac 只有 16 GB，只跑 133 项 GPU 核测试（见第七节"在 Mac 上编译和运行"）。
 - **张量核预填不是逐位相同**：专家核对老的融合路径、单遍 flash 注意力对两遍扫键的旧核，差距都在舍入噪声量级（见 4.4）。

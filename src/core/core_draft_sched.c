@@ -34,12 +34,27 @@ void v41_sched_observe(v41_sched *s, const float *conf, int hit) {
     s->real1 += hit ? 1.0 : 0.0;
 }
 
-/* 成本样本: n_rows = 1 是一个单 token 步(纯解码步或 k=0 轮的图步), ≥ 2 是验证 1+k 行; ms = 这一发的墙钟(发到等完) */
+/* 成本样本(指数滑动平均, 等效窗 16 轮): 避免分层 L1 预热期高耗时样本长期拉歪稳态估值。 */
 void v41_sched_cost(v41_sched *s, uint32_t n_rows, double ms) {
     if (!s || n_rows == 0u || n_rows > DS4_MTP_MAX_BLOCK + 1u || !(ms > 0.0)) return;
-    s->ms[n_rows] += ms; s->cnt[n_rows]++;
+    if (s->cnt[n_rows] >= 16u) {
+        s->ms[n_rows] = s->ms[n_rows] * (15.0 / 16.0) + ms;
+        s->cnt[n_rows] = 16u;
+    } else {
+        s->ms[n_rows] += ms;
+        s->cnt[n_rows]++;
+    }
 }
-void v41_sched_draft_cost(v41_sched *s, double ms) { if (s && ms > 0.0) { s->draft_ms += ms; s->draft_n++; } }
+void v41_sched_draft_cost(v41_sched *s, double ms) {
+    if (!s || !(ms > 0.0)) return;
+    if (s->draft_n >= 16u) {
+        s->draft_ms = s->draft_ms * (15.0 / 16.0) + ms;
+        s->draft_n = 16u;
+    } else {
+        s->draft_ms += ms;
+        s->draft_n++;
+    }
+}
 
 /* 验证 n 行的毫秒: 按已有样本(每个 n 一个均值, 计数为权)做加权最小二乘 ms(n) = v1 + tok·(n−1); 只有一个 x 时退化成常数。
  * 返回 false = 一个样本都没有。 */

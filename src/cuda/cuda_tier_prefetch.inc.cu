@@ -87,6 +87,10 @@ static int cuda_tier_routed_moe(ds4_gpu_tensor *out, uint32_t in_dim, uint32_t m
             uniq[p] = e;
             n_uniq++;
         }
+        if (!out) {
+            const int ov = tier_decode_overlapped(layer, in_dim, mid_dim, out_dim, n_expert_used, clamp, weights, x, n_tok, npair, st);
+            if (ov != 0) return ov > 0 ? 1 : 0;
+        }
         if (!tier_stage_batch(layer, uniq, n_uniq, 1, 1, NULL, NULL, st)) return 0;
         const int ok = v41_vq_fused_moe(out ? (float *)out->ptr : NULL, vblob, in_dim, mid_dim, out_dim,
                                         (const int32_t *)selected->ptr, (const float *)weights->ptr, n_expert_used,
@@ -97,8 +101,13 @@ static int cuda_tier_routed_moe(ds4_gpu_tensor *out, uint32_t in_dim, uint32_t m
 
     if (!g_cublas_ready) return 0;
     int32_t *sel_h = npair <= 8192u ? g_tier.pinned_sel : (int32_t *)malloc((size_t)npair * sizeof(int32_t));
-    int32_t *perm_h = (int32_t *)malloc((size_t)npair * sizeof(int32_t));
-    int32_t *inv_h = (int32_t *)malloc((size_t)npair * sizeof(int32_t));
+    if (!tier_grow_pinned((void **)&g_tier.pf_perm_h, &g_tier.pf_perm_cap, npair, sizeof(int32_t)) ||
+        !tier_grow_pinned((void **)&g_tier.pf_inv_h, &g_tier.pf_inv_cap, npair, sizeof(int32_t))) {
+        if (sel_h && sel_h != g_tier.pinned_sel) free(sel_h);
+        return 0;
+    }
+    int32_t *perm_h = g_tier.pf_perm_h;
+    int32_t *inv_h = g_tier.pf_inv_h;
     uint32_t *cnt = (uint32_t *)calloc(n_total_expert, sizeof(uint32_t));
     uint32_t *cnt_sub = (uint32_t *)calloc(n_total_expert, sizeof(uint32_t));
     uint32_t *off = (uint32_t *)malloc(((size_t)n_total_expert + 1u) * sizeof(uint32_t));
@@ -133,40 +142,45 @@ static int cuda_tier_routed_moe(ds4_gpu_tensor *out, uint32_t in_dim, uint32_t m
             (void)cudaGetLastError(); break;
         }
 
-        uint32_t act[512], n_act = 0;
-        uint32_t free_hot = g_tier.total_hot_slots > g_tier.vram_hot_used ? (g_tier.total_hot_slots - g_tier.vram_hot_used) : 0u;
-        const uint32_t layer_cap = g_tier.n_layer ? (g_tier.total_hot_slots / g_tier.n_layer) : 0u;
-        const uint32_t max_prewarm = layer_cap > 4u ? layer_cap : 4u;
-        if (free_hot > max_prewarm) free_hot = max_prewarm;
-        uint32_t stage_hot_budget = free_hot;
-        for (uint32_t e = 0; e < n_total_expert; e++) if (cnt[e]) act[n_act++] = e;
-        if (free_hot > 0 && n_act > 1u)
-            std::sort(act, act + n_act, [&](uint32_t a, uint32_t b) { return cnt[a] != cnt[b] ? cnt[a] > cnt[b] : a < b; });
+        const int pipe_rc = tier_prefill_pipelined(layer, cnt, off, n_total_expert, nvalid,
+                                                   in_dim, mid_dim, out_dim, clamp,
+                                                   (const float *)x->ptr, g_vqp.perm, n_expert_used, st);
+        if (pipe_rc < 0) break;
+        if (pipe_rc == 0) {
+            uint32_t act[512], n_act = 0;
+            uint32_t free_hot = g_tier.total_hot_slots > g_tier.vram_hot_used ? (g_tier.total_hot_slots - g_tier.vram_hot_used) : 0u;
+            const uint32_t layer_cap = g_tier.n_layer ? (g_tier.total_hot_slots / g_tier.n_layer) : 0u;
+            const uint32_t max_prewarm = layer_cap > 4u ? layer_cap : 4u;
+            if (free_hot > max_prewarm) free_hot = max_prewarm;
+            uint32_t stage_hot_budget = free_hot;
+            for (uint32_t e = 0; e < n_total_expert; e++) if (cnt[e]) act[n_act++] = e;
+            if (free_hot > 0 && n_act > 1u)
+                std::sort(act, act + n_act, [&](uint32_t a, uint32_t b) { return cnt[a] != cnt[b] ? cnt[a] > cnt[b] : a < b; });
 
-        int sub_ok = 1;
-        uint32_t idx = 0, batch_id = 0;
-        while (idx < n_act) {
-            if (batch_id > 0 && cudaStreamSynchronize(st) != cudaSuccess) { (void)cudaGetLastError(); sub_ok = 0; break; }
-            const int sub_synced = (batch_id > 0);
-            batch_id++;
-            uint32_t sub_exps[512], n_sub = 0, cold_used = 0;
+            int sub_ok = 1;
+            uint32_t idx = 0, batch_id = 0;
             while (idx < n_act) {
-                const uint32_t e = act[idx];
-                const bool is_hot_or_warm = (ls->exp_to_vram[e] >= 0) || (free_hot > 0);
-                if (!is_hot_or_warm && cold_used >= g_tier.bounce_slots) break;
-                if (ls->exp_to_vram[e] < 0) { if (free_hot > 0) free_hot--; else cold_used++; }
-                sub_exps[n_sub++] = e; idx++;
+                if (batch_id > 0 && cudaStreamSynchronize(st) != cudaSuccess) { (void)cudaGetLastError(); sub_ok = 0; break; }
+                batch_id++;
+                uint32_t sub_exps[512], n_sub = 0, cold_used = 0;
+                while (idx < n_act) {
+                    const uint32_t e = act[idx];
+                    const bool is_hot_or_warm = (ls->exp_to_vram[e] >= 0) || (free_hot > 0);
+                    if (!is_hot_or_warm && cold_used >= g_tier.bounce_slots) break;
+                    if (ls->exp_to_vram[e] < 0) { if (free_hot > 0) free_hot--; else cold_used++; }
+                    sub_exps[n_sub++] = e; idx++;
+                }
+                if (!tier_stage_batch(layer, sub_exps, n_sub, 0, 1, &stage_hot_budget, cnt, st)) { sub_ok = 0; break; }
+                memset(cnt_sub, 0, (size_t)n_total_expert * sizeof(uint32_t));
+                for (uint32_t j = 0; j < n_sub; j++) cnt_sub[sub_exps[j]] = cnt[sub_exps[j]];
+                if (!vqp_fused_run(vblob, cnt_sub, off, n_total_expert, nvalid, in_dim, mid_dim, out_dim,
+                                   ls->nc, clamp, (const float *)x->ptr, g_vqp.perm, n_expert_used, layer, ls->ver)) {
+                    sub_ok = 0; break;
+                }
+                if (cudaEventRecord(g_tier.comp_done_ev, st) == cudaSuccess) g_tier.comp_ev_pending = 1;
             }
-            if (!tier_stage_batch(layer, sub_exps, n_sub, 0, sub_synced, &stage_hot_budget, cnt, st)) { sub_ok = 0; break; }
-            memset(cnt_sub, 0, (size_t)n_total_expert * sizeof(uint32_t));
-            for (uint32_t j = 0; j < n_sub; j++) cnt_sub[sub_exps[j]] = cnt[sub_exps[j]];
-            if (!vqp_fused_run(vblob, cnt_sub, off, n_total_expert, nvalid, in_dim, mid_dim, out_dim,
-                               ls->nc, clamp, (const float *)x->ptr, g_vqp.perm, n_expert_used, layer, ls->ver)) {
-                sub_ok = 0; break;
-            }
-            if (cudaEventRecord(g_tier.comp_done_ev, st) == cudaSuccess) g_tier.comp_ev_pending = 1;
+            if (!sub_ok) break;
         }
-        if (!sub_ok) break;
         vqp_reduce_kernel<<<dim3((out_dim + 255u) / 256u, n_tok, 1), 256, 0, st>>>(
             (float *)out->ptr, g_vqp.ys, g_vqp.inv, (const float *)weights->ptr, n_expert_used, out_dim);
         ok = cuda_ok(cudaGetLastError(), "vq prefill tier reduce");
@@ -175,8 +189,8 @@ static int cuda_tier_routed_moe(ds4_gpu_tensor *out, uint32_t in_dim, uint32_t m
             if (cudaEventRecord(g_tier.comp_done_ev, st) == cudaSuccess) g_tier.comp_ev_pending = 1;
         }
     } while (0);
-    if (sel_h != g_tier.pinned_sel) free(sel_h);
-    free(perm_h); free(inv_h); free(cnt); free(cnt_sub); free(off); free(cur);
+    if (sel_h && sel_h != g_tier.pinned_sel) free(sel_h);
+    free(cnt); free(cnt_sub); free(off); free(cur);
     return ok;
 }
 
@@ -212,6 +226,17 @@ static void cuda_tier_shutdown(void) {
     if (g_tier.h2d_ev) (void)cudaEventDestroy(g_tier.h2d_ev);
     if (g_tier.d2h_ev) (void)cudaEventDestroy(g_tier.d2h_ev);
     if (g_tier.comp_done_ev) (void)cudaEventDestroy(g_tier.comp_done_ev);
+    for (int b = 0; b < 2; b++) {
+        if (g_tier.pipe_h2d_ev[b]) (void)cudaEventDestroy(g_tier.pipe_h2d_ev[b]);
+        if (g_tier.pipe_comp_ev[b]) (void)cudaEventDestroy(g_tier.pipe_comp_ev[b]);
+        if (g_tier.dec_sel_h[b]) (void)cudaFreeHost(g_tier.dec_sel_h[b]);
+        if (g_tier.dec_sel_d[b]) (void)cudaFree(g_tier.dec_sel_d[b]);
+    }
+    if (g_tier.patch_h) (void)cudaFreeHost(g_tier.patch_h);
+    if (g_tier.patch_d) (void)cudaFree(g_tier.patch_d);
+    if (g_tier.pf_perm_h) (void)cudaFreeHost(g_tier.pf_perm_h);
+    if (g_tier.pf_inv_h) (void)cudaFreeHost(g_tier.pf_inv_h);
+    if (g_tier.pf_items_h) (void)cudaFreeHost(g_tier.pf_items_h);
     if (g_tier.h2d_st) (void)cudaStreamDestroy(g_tier.h2d_st);
     if (g_tier.d2h_st) (void)cudaStreamDestroy(g_tier.d2h_st);
     if (g_tier.vram_arena) { (void)cudaFree(g_tier.vram_arena); g_tier.vram_arena = NULL; }

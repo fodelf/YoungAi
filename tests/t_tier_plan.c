@@ -13,6 +13,11 @@
 #include "../src/common/ds4_engram4.h"
 #include "../src/common/ds4_fp8.h"
 #include "../src/common/ds4_quantfmt.h"
+#ifndef DS4_NO_GPU
+#include "../ds4_internal.h"
+#include "../src/core/core_types.h"
+#include "../src/core/core_v41.h"
+#endif
 #include <math.h>
 #include <string.h>
 
@@ -200,7 +205,7 @@ static void test_a100_40g_83g_exclusive_zero_ssd(void) {
     TEST_ASSERT(p.n_ssd_layers == 0u);
     TEST_ASSERT(p.ssd_cold_experts == 0u);
     TEST_ASSERT((uint64_t)p.total_hot_slots + (uint64_t)p.total_ram_slots >= 15360u + 64u);
-    TEST_ASSERT(p.bounce_slots <= 32u);
+    TEST_ASSERT(p.bounce_slots == 64u);
 }
 
 static void test_forced_tiered_mini(void) {
@@ -333,6 +338,55 @@ static void test_dse4_v2_iq4nl_roundtrip(void) {
     TEST_ASSERT(rel_e4 < 0.100);
 }
 
+static void test_dse4_engram_ring_dedup(void) {
+#ifndef DS4_NO_GPU
+    const uint32_t hd = 256u, rb = 144u, stride = hd + hd / 32u;
+    uint8_t packed_rows[4][144];
+    float src[256];
+    uint64_t rng = 0x123456789ABCDEF0ULL;
+    for (uint32_t r = 0; r < 4u; r++) {
+        for (uint32_t i = 0; i < hd; i++) {
+            rng ^= rng >> 12; rng ^= rng << 25; rng ^= rng >> 27;
+            src[i] = ((float)(int32_t)((rng * 0x2545F4914F6CDD1DULL) >> 40) - 8388608.0f) / 4194304.0f;
+        }
+        ds4_engram4_pack_row_v2(src, hd, packed_rows[r]);
+    }
+    ds4_v41_state st;
+    memset(&st, 0, sizeof st);
+    st.eshard[0].fd = 42;
+    st.eshard[0].fp4 = DS4_ENGRAM4_VER_IQ4NL;
+    st.eshard[0].size = sizeof(ds4_engram4_hdr) + 4ull * rb;
+
+    const int64_t rows[6] = { 0, 2, 0, 3, 2, 1 };
+    uint8_t raw_buf[6 * 264];
+    v41_ering_req reqs[6];
+    uint32_t miss_idx[6], dup_src[6];
+    const uint32_t n_miss = v41_engram4_prepare_ring_reqs(&st, 0u, rows, 6u, hd, raw_buf, reqs, miss_idx, dup_src);
+    TEST_ASSERT(n_miss == 4u);
+    TEST_ASSERT(dup_src[2] == 0u && dup_src[4] == 1u);
+    for (uint32_t k = 0; k < n_miss; k++) {
+        const int64_t rid = rows[miss_idx[k]];
+        TEST_ASSERT(reqs[k].len == rb);
+        TEST_ASSERT(reqs[k].off == (uint64_t)sizeof(ds4_engram4_hdr) + (uint64_t)rid * rb);
+        memcpy(reqs[k].dst, packed_rows[rid], rb);
+    }
+    v41_engram4_finish_ring_rows(&st, 0u, rows, 6u, hd, raw_buf, miss_idx, n_miss, dup_src);
+    uint8_t want[264];
+    for (uint32_t i = 0; i < 6u; i++) {
+        ds4_engram4_unpack_row_ver(packed_rows[rows[i]], hd, DS4_ENGRAM4_VER_IQ4NL, want);
+        TEST_ASSERT(memcmp(raw_buf + (size_t)i * stride, want, stride) == 0);
+    }
+    /* 第二轮查询应全部命中紧邻写入的 RAM 行缓存(仅当主机内存 >= 24 GiB 开缓存时) */
+    uint8_t raw_buf2[6 * 264];
+    const uint32_t n_miss2 = v41_engram4_prepare_ring_reqs(&st, 0u, rows, 6u, hd, raw_buf2, reqs, miss_idx, dup_src);
+    TEST_ASSERT(n_miss2 == 0u || n_miss2 == 4u);
+    if (n_miss2 == 0u) {
+        v41_engram4_finish_ring_rows(&st, 0u, rows, 6u, hd, raw_buf2, miss_idx, 0u, dup_src);
+        TEST_ASSERT(memcmp(raw_buf2, raw_buf, sizeof raw_buf) == 0);
+    }
+#endif
+}
+
 void test_tier_plan_units(void) {
     test_spark_128g_zero_disk();
     test_discrete_128g_ram_avoids_ssd();
@@ -342,4 +396,5 @@ void test_tier_plan_units(void) {
     test_forced_tiered_mini();
     test_dse4_engram_exact_roundtrip();
     test_dse4_v2_iq4nl_roundtrip();
+    test_dse4_engram_ring_dedup();
 }

@@ -65,14 +65,32 @@ pipeline_tag: text-generation
 
 ## Supported Hardware
 
-| Device | Hardware | Prefill | Decode |
-|---|---|---:|---:|
-| **DGX Spark (GB10)** | 128 GB Unified (CUDA) | 1,040–1,070 tok/s | **48.2 tok/s** |
-| **Mac Studio (M5 Max)** | 128 GB Unified (Metal) | 627 tok/s | **35–42 tok/s** |
-| **NVIDIA A100-40GB** | 40 GB VRAM + 83.5 GiB RAM | 34.3 tok/s | **22.6 tok/s** |
-| **NVIDIA Tesla T4** | 15 GB VRAM + 12.7 GiB RAM | 0.50 tok/s | **0.85 tok/s** |
+**Measured Systems** (`temperature = 0`, full `224.8 GB` model + lookup table enabled):
 
-*Measured at `temperature = 0` · Mac Studio via [#3](https://github.com/fodelf/YoungAi/pull/3) · [full benchmarks & tiering](docs/TECHNICAL.md#52-speed).*
+| Device | Hardware | Prefill | Decode | Environment Notes |
+|---|---|---:|---:|---|
+| **DGX Spark (GB10)** | 128 GB Unified (CUDA) | 1,040–1,070 tok/s | **48.2 tok/s** | Local hardware (full model resident) |
+| **Mac Studio (M5 Max)** | 128 GB Unified (Metal) | 627 tok/s | **35–42 tok/s** | Community ([#3](https://github.com/fodelf/YoungAi/pull/3), full model resident) |
+| **NVIDIA A100-40GB**<br>*(Colab Constrained)* | 40 GB VRAM + 83.5 GiB RAM | 53.7 tok/s<br>*(no cloud-disk table: **836.7**)* | **22.7 tok/s**<br>*(no cloud-disk table: **28.4**)* | 1.3k–1.9k prompt; measured PCIe 12.3 GB/s + disk ~2,700 IOPS |
+| **NVIDIA L4**<br>*(Colab Constrained)* | 22.5 GB VRAM + 53 GiB RAM | 18.2 tok/s | **6.06 tok/s** | 1.3k prompt; measured PCIe Gen3 + disk 0.30 GiB/s |
+| **NVIDIA Tesla T4**<br>*(Colab Constrained)* | 15 GB VRAM + 12.7 GiB RAM | 0.50 tok/s | **0.85 tok/s** | 54-tok cold pass; measured disk 0.26 GiB/s |
+
+> [!NOTE]
+> The Colab discrete-GPU VMs above run on older Intel Cascade Lake hosts with throttled virtual cloud disks: live measured pinned PCIe H2D bandwidth is capped at **12.28 GB/s** (PCIe 3.0 ×16, half of PCIe 4.0) and cloud-disk reads run at **0.26–0.33 GiB/s** / **~2,700 IOPS** (16–200× slower than local PCIe 4.0 NVMe). The Colab numbers above represent strict lower bounds under constrained cloud virtualization.
+
+**Local Hardware Re-Estimation & Common Workstation Profiles** (full `224.8 GB` + lookup table ON · PCIe 4.0 `26 GB/s` / PCIe 5.0 `52 GB/s` + local Gen4 NVMe `5 GB/s`, `500k+ IOPS` · 1.3k–2k prompt prefill / warm decode):
+
+| Local Workstation Profile | Expert Placement & Disk Footprint | Est. Long Prefill | Est. Warm Decode |
+|---|---|---:|---:|
+| **NVIDIA A100-40GB** + 83.5G RAM (`PCIe 4.0 + Gen4 NVMe`) | 100% L1+L2 (0 expert SSD reads) | 1,000–1,550 tok/s | **55–68 tok/s** |
+| **NVIDIA L4** 22.5G + 53G RAM (`PCIe 4.0 + Gen4 NVMe`) | 58.1% L1+L2 (43 GiB on disk) | 180–280 tok/s | **18–22 tok/s** |
+| **NVIDIA Tesla T4** 15G + 12.7G RAM (`PCIe 3.0 + Gen4 NVMe`) | 15.9% L1+L2 (95 GiB on disk) | 60–85 tok/s | **5.5–8 tok/s** |
+| **RTX 4060 Ti / 5060 Ti 16G** + 16G RAM (`PCIe 4.0 + Gen4 NVMe`) | ~16% L1+L2 (95 GiB on disk) | 70–100 tok/s | **7.5–11 tok/s** |
+| **RTX 4090 24G** + 64G RAM (`PCIe 4.0 + Gen4 NVMe`) | ~70% L1+L2 (30 GiB on disk) | 250–380 tok/s | **28–36 tok/s** |
+| **RTX 4090 24G** + 128G RAM (`PCIe 4.0 + Gen4 NVMe`) | 100% L1+L2 (0 expert SSD reads) | 900–1,400 tok/s | **50–62 tok/s** |
+| **RTX 5090 32G** + 128G RAM (`PCIe 5.0 + Gen4/5 NVMe`) | 100% L1+L2 (0 expert SSD reads) | 1,600–2,400 tok/s | **95–115 tok/s** |
+
+*Estimates are derived physically from Strata v6's measured byte/latency ledgers scaled to local PCIe and NVMe link bandwidths (not yet directly benchmarked on physical local workstations) · [full benchmarks, bus audit & tiering notes](docs/TECHNICAL.md#52-speed).*
 
 ## Over-Refusal Calibration
 

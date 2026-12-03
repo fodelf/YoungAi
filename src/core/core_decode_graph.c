@@ -106,7 +106,7 @@ bool v41_graph_ready(const ds4_v41_state *st) {
  * 去掉了 n=1 暖过的要求(v41_graph_batch_ready), 草稿图漏了。草稿图自己的暖身由 dr->gwarm[rows] 守。 */
 bool v41_graph_allowed(const ds4_v41_state *st) {
     const decode_graph *g = (const decode_graph *)st->dgraph;
-    return g_ds4_v41_graph && !ds4_gpu_tier_active() && !st->draft && !g_ds4_v41_prof && !g_ds4_v41_hook && !st->dump_prefix && !(g && g->n1_off);
+    return g_ds4_v41_graph && !st->draft && !g_ds4_v41_prof && !g_ds4_v41_hook && !st->dump_prefix && !(g && g->n1_off);
 }
 /* 验证批同上, 且这个 n 直发暖过(每个 n 的暂存/核属性各自懒建)、这个批的快照缓冲建过(直发那一轮 v41_spec_snapshot 建) */
 bool v41_graph_batch_ready(const ds4_v41_state *st, uint32_t n) {

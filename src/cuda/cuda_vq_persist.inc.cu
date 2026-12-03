@@ -12,6 +12,21 @@
  * 【出错会怎样】某个载荷的码本不指向本层那一本(格式违约)⇒ __trap() 硬停, 不许拿错码本算出一套"看着正常"的假权重。
  * ★必须在 cuda_vq_decode.inc.cu 之后 include★(用它的 v41_vq_cb_to_shared / v41_vq_swiglu / V41_VQ_WARPS)。 */
 
+/* 无硬件 FP8 转换的架构(sm_80)在 block 入口把 E4M3 码本预转为 f16 存 shared, 内层走原生 f16→f32 查表 */
+__device__ __forceinline__ static void v41_vq_cb_e4m3_to_f16_shared(uint8_t *dst, const uint8_t *src, uint32_t nc) {
+    const uint2 *s = (const uint2 *)src;
+    uint4 *d = (uint4 *)dst;
+    for (uint32_t i = threadIdx.x; i < nc; i += blockDim.x) {
+        const uint2 w = s[i];
+        uint4 q;
+        q.x = ds4_e4m3x2_to_f16x2_u32(w.x);
+        q.y = ds4_e4m3x2_to_f16x2_u32(w.x >> 16);
+        q.z = ds4_e4m3x2_to_f16x2_u32(w.y);
+        q.w = ds4_e4m3x2_to_f16x2_u32(w.y >> 16);
+        d[i] = q;
+    }
+}
+
 /* 本块第一个有效对的某个矩阵的码本 = 本层码本(全块同值, 所以下面的 return 是全块一致的, 不会有 warp 漏掉屏障) */
 __device__ __forceinline__ static const uint8_t *v41_vq_layer_cb(const uint8_t *blob, const int32_t *sel, uint32_t np, int which,
                                                                  uint32_t rows, uint32_t cols) {
@@ -44,7 +59,7 @@ __device__ __forceinline__ static const uint8_t *v41_vq_layer_cb(const uint8_t *
  * 位流读一遍、码字解一次(v41_vq_cw), 对每个 token 各做一次 v41_vq_dot8_cw —— 与 M=1 的 v41_vq_dot8(= cw + dot8_cw, 内联后
  * 同一棵表达式树)同式, 每个 token 自己的累加序/规约树/增益乘序一字不差 ⇒ 验证批第 t 行 == 纯解码那一位, 投机同轨门靠这一条。
  * M=1 仍走原来那一句 v41_vq_dot8 调用, 纯解码的代码生成不动。结果: lane i 的 res[j] = 第 r0+i 行对第 j 个 token 的值。 */
-template <int NBIT, int EXT, int M>
+template <int NBIT, int EXT, int M, int CB_F16 = 0>
 __device__ __forceinline__ static void v41_vq_stream(const v41_vq_mat &m, uint32_t r0, uint32_t n, const uint32_t *const *xs, uint32_t nt,
                                                      const uint8_t *cbs, v41_vq_blk *carry, const uint32_t *next, const uint32_t *nextex,
                                                      float *res) {
@@ -80,10 +95,10 @@ __device__ __forceinline__ static void v41_vq_stream(const v41_vq_mat &m, uint32
             const uint32_t hi = __shfl_sync(0xffffffffu, v41_vq_sel3(hi_r, cur.w0, cur.w1, cur.w2), (int)(f + a + 1u));
             uint32_t v = __funnelshift_r(lo, hi, sh) & 0xFFFu;
             if (EXT) { const uint32_t exw = __shfl_sync(0xffffffffu, cur.ex, (int)k); v |= ((exw >> lane) & 1u) << 12; }
-            if (M == 1) acc[0] += v41_vq_dot8<1>(v, xa0, cbs, 1);
+            if (M == 1) acc[0] += v41_vq_dot8<CB_F16 ? 0 : 1>(v, xa0, cbs, 1);
             else {
                 float c[8];
-                v41_vq_cw<1>(v, cbs, 1, c);
+                v41_vq_cw<CB_F16 ? 0 : 1>(v, cbs, 1, c);
                 #pragma unroll
                 for (int j = 0; j < M; j++)
                     if ((uint32_t)j < nt) acc[j] += v41_vq_dot8_cw(c, *(const uint4 *)(xs[j] + (size_t)(kin * 32u + lane) * 4u));
@@ -113,7 +128,7 @@ __device__ __forceinline__ static void v41_vq_stream(const v41_vq_mat &m, uint32
 #define V41_VQ_SEG(U, UEND, ROWS, P, R0, N) \
     const uint32_t P = (U) / (ROWS), R0 = (U) % (ROWS); \
     uint32_t N = (UEND) - (U); if (N > (ROWS) - R0) N = (ROWS) - R0; if (N > 32u) N = 32u
-template <int NBIT, int EXT>
+template <int NBIT, int EXT, int CB_F16 = 0>
 __global__ static void __launch_bounds__(1024, 1) v41_vq_gu_persist_kernel(uint16_t *h, const uint8_t *blob, const int32_t *sel, const uint32_t *x,
                                                 uint32_t IN, uint32_t MID, uint32_t np, float clamp, uint32_t cbb) {
     extern __shared__ __align__(16) uint8_t vqsh[];
@@ -124,9 +139,13 @@ __global__ static void __launch_bounds__(1024, 1) v41_vq_gu_persist_kernel(uint1
     /* PDL: 码本是常量, 用 0 号专家的载荷定位(v3 同层共用一本)先搬; sel/x 是上游产出, 等 v41_pdl_wait 之后才碰 */
     const v41_vq_mat m0 = v41_vq_open<1>(blob, 0, 0, MID, IN, NULL);
     const uint8_t *cb = m0.ok ? m0.cb : NULL;
-    if (cb) v41_vq_cb_to_shared(vqsh, cb, cbb);
+    if (cb) { if (CB_F16) v41_vq_cb_e4m3_to_f16_shared(vqsh, cb, cbb >> 4); else v41_vq_cb_to_shared(vqsh, cb, cbb); }
     v41_pdl_wait();
-    if (!cb) { cb = v41_vq_layer_cb(blob, sel, np, 0, MID, IN); if (!cb) return; v41_vq_cb_to_shared(vqsh, cb, cbb); }
+    if (!cb) {
+        cb = v41_vq_layer_cb(blob, sel, np, 0, MID, IN);
+        if (!cb) return;
+        if (CB_F16) v41_vq_cb_e4m3_to_f16_shared(vqsh, cb, cbb >> 4); else v41_vq_cb_to_shared(vqsh, cb, cbb);
+    }
     v41_vq_blk carry; carry.w0 = 0u; carry.w1 = 0u; carry.w2 = 0u; carry.ex = 0u;
     if (u < uend) {   /* 首段首块先发, 藏在激活搬运后面 */
         const int32_t e = sel[u / MID];
@@ -148,13 +167,13 @@ __global__ static void __launch_bounds__(1024, 1) v41_vq_gu_persist_kernel(uint1
         first = false;
         /* gate 段 → up 段(gate 末块顺手装 up 首块); 两段都 ≥ 8 轮(一行 20 轮) */
         float gs, us;
-        v41_vq_stream<NBIT, EXT, 1>(mg, r0, n, &x, 1u, vqsh, &carry, v41_vq_row_ptr<NBIT, 1>(mu, r0), EXT ? v41_vq_ext_ptr(mu, r0) : NULL, &gs);
-        v41_vq_stream<NBIT, EXT, 1>(mu, r0, n, &x, 1u, vqsh, &carry, NULL, NULL, &us);
+        v41_vq_stream<NBIT, EXT, 1, CB_F16>(mg, r0, n, &x, 1u, vqsh, &carry, v41_vq_row_ptr<NBIT, 1>(mu, r0), EXT ? v41_vq_ext_ptr(mu, r0) : NULL, &gs);
+        v41_vq_stream<NBIT, EXT, 1, CB_F16>(mu, r0, n, &x, 1u, vqsh, &carry, NULL, NULL, &us);
         if (lane < n) h[(uint64_t)p * MID + r0 + lane] = v41_vq_swiglu(v41_bf16r(gs), v41_bf16r(us), clamp);
     }
 }
 
-template <int NBIT, int EXT>
+template <int NBIT, int EXT, int CB_F16 = 0>
 __global__ static void __launch_bounds__(1024, 1) v41_vq_dn_persist_kernel(float *partial, const uint8_t *blob, const int32_t *sel, const uint32_t *h,
                                                 uint32_t MID, uint32_t OUT, uint32_t np, uint32_t cbb, const float *gr) {
     extern __shared__ __align__(16) uint8_t vqsh[];
@@ -164,9 +183,13 @@ __global__ static void __launch_bounds__(1024, 1) v41_vq_dn_persist_kernel(float
     const uint32_t uend = (u + per < total) ? u + per : total;
     const v41_vq_mat m0 = v41_vq_open<1>(blob, 0, 2, OUT, MID, NULL);   /* PDL: 同 gateup, 码本先搬 */
     const uint8_t *cb = m0.ok ? m0.cb : NULL;
-    if (cb) v41_vq_cb_to_shared(vqsh, cb, cbb);
+    if (cb) { if (CB_F16) v41_vq_cb_e4m3_to_f16_shared(vqsh, cb, cbb >> 4); else v41_vq_cb_to_shared(vqsh, cb, cbb); }
     v41_pdl_wait();
-    if (!cb) { cb = v41_vq_layer_cb(blob, sel, np, 2, OUT, MID); if (!cb) return; v41_vq_cb_to_shared(vqsh, cb, cbb); }
+    if (!cb) {
+        cb = v41_vq_layer_cb(blob, sel, np, 2, OUT, MID);
+        if (!cb) return;
+        if (CB_F16) v41_vq_cb_e4m3_to_f16_shared(vqsh, cb, cbb >> 4); else v41_vq_cb_to_shared(vqsh, cb, cbb);
+    }
     v41_vq_blk carry; carry.w0 = 0u; carry.w1 = 0u; carry.w2 = 0u; carry.ex = 0u;
     if (u < uend) {
         const int32_t e = sel[u / OUT];
@@ -188,7 +211,7 @@ __global__ static void __launch_bounds__(1024, 1) v41_vq_dn_persist_kernel(float
         first = false;
         const uint32_t *hp = h + (uint64_t)p * (MID / 2u);
         float ys;
-        v41_vq_stream<NBIT, EXT, 1>(md, r0, n, &hp, 1u, vqsh, &carry, NULL, NULL, &ys);
+        v41_vq_stream<NBIT, EXT, 1, CB_F16>(md, r0, n, &hp, 1u, vqsh, &carry, NULL, NULL, &ys);
         if (lane < n) partial[(uint64_t)p * OUT + r0 + lane] = v41_bf16r(ys);
     }
 }
@@ -225,7 +248,7 @@ __device__ __forceinline__ static void v41_vqpn_groups(const int32_t *sel, const
         *ng = g;
     }
 }
-template <int NBIT, int EXT, int M, int NW>
+template <int NBIT, int EXT, int M, int NW, int CB_F16 = 0>
 __global__ static void __launch_bounds__(NW * 32, 1) v41_vq_gu_persist_n_kernel(uint16_t *h, const uint8_t *blob, const int32_t *sel,
         const int32_t *order, const uint32_t *x, uint32_t IN, uint32_t MID, uint32_t K, uint32_t np, float clamp, uint32_t cbb) {
     extern __shared__ __align__(16) uint8_t vqsh[];
@@ -233,9 +256,13 @@ __global__ static void __launch_bounds__(NW * 32, 1) v41_vq_gu_persist_n_kernel(
     const uint32_t lane = threadIdx.x & 31u;
     const v41_vq_mat m0 = v41_vq_open<1>(blob, 0, 0, MID, IN, NULL);   /* PDL: 码本是常量先搬, sel/order/x 等 v41_pdl_wait 之后才碰 */
     const uint8_t *cb = m0.ok ? m0.cb : NULL;
-    if (cb) v41_vq_cb_to_shared(vqsh, cb, cbb);
+    if (cb) { if (CB_F16) v41_vq_cb_e4m3_to_f16_shared(vqsh, cb, cbb >> 4); else v41_vq_cb_to_shared(vqsh, cb, cbb); }
     v41_pdl_wait();
-    if (!cb) { cb = v41_vq_layer_cb(blob, sel, np, 0, MID, IN); if (!cb) return; v41_vq_cb_to_shared(vqsh, cb, cbb); }
+    if (!cb) {
+        cb = v41_vq_layer_cb(blob, sel, np, 0, MID, IN);
+        if (!cb) return;
+        if (CB_F16) v41_vq_cb_e4m3_to_f16_shared(vqsh, cb, cbb >> 4); else v41_vq_cb_to_shared(vqsh, cb, cbb);
+    }
     v41_vqpn_groups(sel, order, np, gq, gm, &ng);
     __syncthreads();   /* 全核唯一一次全体屏障(码本 + 组表) */
     const uint32_t gw = blockIdx.x * NW + (threadIdx.x >> 5), nw = gridDim.x * NW;
@@ -259,8 +286,8 @@ __global__ static void __launch_bounds__(NW * 32, 1) v41_vq_gu_persist_n_kernel(
         }
         v41_vq_blk carry = v41_vq_row_first_blk<NBIT, 1, EXT>(mg, r0);
         float gs[M], us[M];
-        v41_vq_stream<NBIT, EXT, M>(mg, r0, n, xs, nt, vqsh, &carry, v41_vq_row_ptr<NBIT, 1>(mu, r0), EXT ? v41_vq_ext_ptr(mu, r0) : NULL, gs);
-        v41_vq_stream<NBIT, EXT, M>(mu, r0, n, xs, nt, vqsh, &carry, NULL, NULL, us);
+        v41_vq_stream<NBIT, EXT, M, CB_F16>(mg, r0, n, xs, nt, vqsh, &carry, v41_vq_row_ptr<NBIT, 1>(mu, r0), EXT ? v41_vq_ext_ptr(mu, r0) : NULL, gs);
+        v41_vq_stream<NBIT, EXT, M, CB_F16>(mu, r0, n, xs, nt, vqsh, &carry, NULL, NULL, us);
         if (lane < n) {
             #pragma unroll
             for (int j = 0; j < M; j++)
@@ -268,7 +295,7 @@ __global__ static void __launch_bounds__(NW * 32, 1) v41_vq_gu_persist_n_kernel(
         }
     }
 }
-template <int NBIT, int EXT, int M, int NW>
+template <int NBIT, int EXT, int M, int NW, int CB_F16 = 0>
 __global__ static void __launch_bounds__(NW * 32, 1) v41_vq_dn_persist_n_kernel(float *partial, const uint8_t *blob, const int32_t *sel,
         const int32_t *order, const uint32_t *h, uint32_t MID, uint32_t OUT, uint32_t np, uint32_t cbb, const float *gr) {
     extern __shared__ __align__(16) uint8_t vqsh[];
@@ -276,9 +303,13 @@ __global__ static void __launch_bounds__(NW * 32, 1) v41_vq_dn_persist_n_kernel(
     const uint32_t lane = threadIdx.x & 31u;
     const v41_vq_mat m0 = v41_vq_open<1>(blob, 0, 2, OUT, MID, NULL);
     const uint8_t *cb = m0.ok ? m0.cb : NULL;
-    if (cb) v41_vq_cb_to_shared(vqsh, cb, cbb);
+    if (cb) { if (CB_F16) v41_vq_cb_e4m3_to_f16_shared(vqsh, cb, cbb >> 4); else v41_vq_cb_to_shared(vqsh, cb, cbb); }
     v41_pdl_wait();
-    if (!cb) { cb = v41_vq_layer_cb(blob, sel, np, 2, OUT, MID); if (!cb) return; v41_vq_cb_to_shared(vqsh, cb, cbb); }
+    if (!cb) {
+        cb = v41_vq_layer_cb(blob, sel, np, 2, OUT, MID);
+        if (!cb) return;
+        if (CB_F16) v41_vq_cb_e4m3_to_f16_shared(vqsh, cb, cbb >> 4); else v41_vq_cb_to_shared(vqsh, cb, cbb);
+    }
     v41_vqpn_groups(sel, order, np, gq, gm, &ng);
     __syncthreads();
     const uint32_t gw = blockIdx.x * NW + (threadIdx.x >> 5), nw = gridDim.x * NW;
@@ -305,23 +336,23 @@ __global__ static void __launch_bounds__(NW * 32, 1) v41_vq_dn_persist_n_kernel(
         if (md.cb != cb) __trap();
         v41_vq_blk carry = v41_vq_row_first_blk<NBIT, 1, EXT>(md, r0);
         float ys[M];
-        v41_vq_stream<NBIT, EXT, M>(md, r0, n, hs, nt, vqsh, &carry, NULL, NULL, ys);
+        v41_vq_stream<NBIT, EXT, M, CB_F16>(md, r0, n, hs, nt, vqsh, &carry, NULL, NULL, ys);
         if (lane < n) {
             #pragma unroll
             for (int j = 0; j < M; j++) if ((uint32_t)j < nt) partial[(uint64_t)pr[j] * OUT + r0 + lane] = v41_bf16r(ys[j]);
         }
     }
 }
-/* 一档(M, NW)的 opt-in + 发射。opt-in 按实例记(函数模板的 static 每实例一份; 两档码本 32/64 KB 并存, 09-22 的教训)。 */
-template <int NBIT, int EXT, int M, int NW>
+/* 一档(M, NW, CB_F16)的 opt-in + 发射。opt-in 按实例记(函数模板的 static 每实例一份)。 */
+template <int NBIT, int EXT, int M, int NW, int CB_F16 = 0>
 static int v41_vq_persist_n_go(int stage, uint16_t *h, float *part, const uint8_t *blob, const int32_t *sel, const int32_t *ord,
                                const uint32_t *xb, uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t K, uint32_t np, float clamp,
                                uint32_t cbb, const float *gr, int nsm) {
     static uint32_t s_optin[2] = { 0u, 0u };
     if (s_optin[stage] < cbb) {
         const cudaError_t e = stage == 0
-            ? cudaFuncSetAttribute(v41_vq_gu_persist_n_kernel<NBIT, EXT, M, NW>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb)
-            : cudaFuncSetAttribute(v41_vq_dn_persist_n_kernel<NBIT, EXT, M, NW>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb);
+            ? cudaFuncSetAttribute(v41_vq_gu_persist_n_kernel<NBIT, EXT, M, NW, CB_F16>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb)
+            : cudaFuncSetAttribute(v41_vq_dn_persist_n_kernel<NBIT, EXT, M, NW, CB_F16>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)cbb);
         if (e != cudaSuccess) {
             fprintf(stderr, "ds4: [v41] VQ 验证批常驻核(M=%d)批不到 %u B 动态 shared: %s\n", M, cbb, cudaGetErrorString(e));
             (void)cudaGetLastError();
@@ -330,55 +361,72 @@ static int v41_vq_persist_n_go(int stage, uint16_t *h, float *part, const uint8_
         s_optin[stage] = cbb;
     }
     if (stage == 0) {
-        v41_pdl_register((const void *)v41_vq_gu_persist_n_kernel<NBIT, EXT, M, NW>);   /* 碰 sel/order/x 之前 v41_pdl_wait */
-        v41_vq_gu_persist_n_kernel<NBIT, EXT, M, NW><<<(unsigned)nsm, NW * 32, cbb, g_cur_stream>>>(h, blob, sel, ord, xb, IN, MID, K, np, clamp, cbb);
+        v41_pdl_register((const void *)v41_vq_gu_persist_n_kernel<NBIT, EXT, M, NW, CB_F16>);
+        v41_vq_gu_persist_n_kernel<NBIT, EXT, M, NW, CB_F16><<<(unsigned)nsm, NW * 32, cbb, g_cur_stream>>>(h, blob, sel, ord, xb, IN, MID, K, np, clamp, cbb);
     } else {
-        v41_pdl_register((const void *)v41_vq_dn_persist_n_kernel<NBIT, EXT, M, NW>);
-        v41_vq_dn_persist_n_kernel<NBIT, EXT, M, NW><<<(unsigned)nsm, NW * 32, cbb, g_cur_stream>>>(part, blob, sel, ord, (const uint32_t *)h, MID, OUT, np, cbb, gr);
+        v41_pdl_register((const void *)v41_vq_dn_persist_n_kernel<NBIT, EXT, M, NW, CB_F16>);
+        v41_vq_dn_persist_n_kernel<NBIT, EXT, M, NW, CB_F16><<<(unsigned)nsm, NW * 32, cbb, g_cur_stream>>>(part, blob, sel, ord, (const uint32_t *)h, MID, OUT, np, cbb, gr);
     }
     return cuda_ok(cudaGetLastError(), stage == 0 ? "v41 vq gateup persist(验证批)" : "v41 vq down persist(验证批)");
 }
-/* 返回 1 = 发了; 0 = 不适用或批不到 shared(调用方回逐对 + 分组核)。组大小恒 ≤ V41_VQPN_M, 与批大小无关 ⇒ 一个实例。 */
+/* 返回 1 = 发了; 0 = 不适用或批不到 shared(调用方回逐对 + 分组核)。sm_80 等无硬件 FP8 卡若 shared 够用则预转 f16 码本。 */
 template <int NBIT, int EXT>
 static int v41_vq_persist_n_launch(int stage, uint32_t n_tok, uint16_t *h, float *part, const uint8_t *blob, const int32_t *sel,
                                    const int32_t *ord, const uint32_t *xb, uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t K,
                                    uint32_t np, float clamp, uint32_t cbb, const float *gr) {
-    static int s_nsm = 0;
+    static int s_nsm = 0, s_sh_optin = -1;
     if (np > V41_VQPN_MAXP || n_tok < 2u) return 0;
     if (!s_nsm && cudaDeviceGetAttribute(&s_nsm, cudaDevAttrMultiProcessorCount, 0) != cudaSuccess) { (void)cudaGetLastError(); return 0; }
-    /* ★判负存档(2026-10-07)★ "13 位层(EXT=1)实例改 24 warp/块去掉 16 B 栈溢出": gu<13> 1024 线程下 REG 64 STACK 16(12 位实例 0),
-     * 怀疑溢出是 gu<13> 比 gu<12> 慢 17~32% 的来源。768 线程 REG 72 不溢, 但同请求 A/B(0908 512 token)46.08 → 45.09 t/s, 验证 58.6 → 60.0 ms:
-     * 少一档 warp 在飞的请求就少一档, 比溢出贵(09-24 同一句话)。输出逐字节同, 已回退。 */
-    return v41_vq_persist_n_go<NBIT, EXT, (int)V41_VQPN_M, 32>(stage, h, part, blob, sel, ord, xb, IN, MID, OUT, K, np, clamp, cbb, gr, s_nsm);
+    if (s_sh_optin < 0 && cudaDeviceGetAttribute(&s_sh_optin, cudaDevAttrMaxSharedMemoryPerBlockOptin, 0) != cudaSuccess) { (void)cudaGetLastError(); s_sh_optin = 0; }
+    const uint32_t cbb_f16 = cbb * 2u;
+    if (!ds4_has_hw_fp8_cvt() && s_sh_optin >= (int)cbb_f16)
+        return v41_vq_persist_n_go<NBIT, EXT, (int)V41_VQPN_M, 32, 1>(stage, h, part, blob, sel, ord, xb, IN, MID, OUT, K, np, clamp, cbb_f16, gr, s_nsm);
+    return v41_vq_persist_n_go<NBIT, EXT, (int)V41_VQPN_M, 32, 0>(stage, h, part, blob, sel, ord, xb, IN, MID, OUT, K, np, clamp, cbb, gr, s_nsm);
 }
 #undef V41_VQ_SEG
 
-/* 发射: stage 0 = gateup, 1 = down。返回 1 = 发了; 0 = 启动失败(调用方按错误处理, 不回退旧核)。
- * opt-in 的量按"这个实例已批到多少"记(与 v41_vq_fused_moe_n 那段同一个坑: 两档码本 32/64 KB 并存)。 */
+/* 发射: stage 0 = gateup, 1 = down。sm_80 等无硬件 FP8 卡若 shared 装得下 f16 码本+激活, 预转为 f16 走硬件转换。 */
 template <int NBIT, int EXT>
 static int v41_vq_persist_launch(int stage, uint16_t *h, float *part, const uint8_t *blob, const int32_t *sel, const uint32_t *xb,
                                  uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t np, float clamp, uint32_t cbb, const float *gr) {
-    static uint32_t s_optin[2] = { 0u, 0u };   /* [gateup, down] 已批到的动态 shared */
-    static int s_nsm = 0;
-    const uint32_t need = cbb + (stage == 0 ? IN * 2u : np * MID * 2u);   /* 码本 + 激活(bf16) */
+    static uint32_t s_optin[2] = { 0u, 0u }, s_optin_f16[2] = { 0u, 0u };
+    static int s_nsm = 0, s_sh_optin = -1;
+    const uint32_t act_b = stage == 0 ? IN * 2u : np * MID * 2u;
     if (!s_nsm && cudaDeviceGetAttribute(&s_nsm, cudaDevAttrMultiProcessorCount, 0) != cudaSuccess) {
         fprintf(stderr, "ds4: [v41] VQ 常驻核取不到 SM 数: %s\n", cudaGetErrorString(cudaGetLastError()));
         return 0;
     }
-    if (s_optin[stage] < need) {
-        const cudaError_t e = stage == 0
-            ? cudaFuncSetAttribute(v41_vq_gu_persist_kernel<NBIT, EXT>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)need)
-            : cudaFuncSetAttribute(v41_vq_dn_persist_kernel<NBIT, EXT>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)need);
-        if (e != cudaSuccess) {   /* 例: 64 KB 码本 + 验证批的大 h 超 99 KB。常驻核只接 n=1, 现役最大 91 KB */
-            fprintf(stderr, "ds4: [v41] VQ 常驻核批不到 %u B 动态 shared(码本 %u + 激活): %s\n", need, cbb, cudaGetErrorString(e));
+    if (s_sh_optin < 0 && cudaDeviceGetAttribute(&s_sh_optin, cudaDevAttrMaxSharedMemoryPerBlockOptin, 0) != cudaSuccess) {
+        (void)cudaGetLastError(); s_sh_optin = 0;
+    }
+    const uint32_t need_f16 = cbb * 2u + act_b;
+    const bool use_f16 = !ds4_has_hw_fp8_cvt() && s_sh_optin >= (int)need_f16;
+    const uint32_t use_cbb = use_f16 ? (cbb * 2u) : cbb;
+    const uint32_t need = use_cbb + act_b;
+    uint32_t *opt_arr = use_f16 ? s_optin_f16 : s_optin;
+    if (opt_arr[stage] < need) {
+        const cudaError_t e = use_f16
+            ? (stage == 0 ? cudaFuncSetAttribute(v41_vq_gu_persist_kernel<NBIT, EXT, 1>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)need)
+                          : cudaFuncSetAttribute(v41_vq_dn_persist_kernel<NBIT, EXT, 1>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)need))
+            : (stage == 0 ? cudaFuncSetAttribute(v41_vq_gu_persist_kernel<NBIT, EXT, 0>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)need)
+                          : cudaFuncSetAttribute(v41_vq_dn_persist_kernel<NBIT, EXT, 0>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)need));
+        if (e != cudaSuccess) {
+            fprintf(stderr, "ds4: [v41] VQ 常驻核批不到 %u B 动态 shared(码本 %u + 激活): %s\n", need, use_cbb, cudaGetErrorString(e));
             (void)cudaGetLastError();
             return 0;
         }
-        s_optin[stage] = need;
+        opt_arr[stage] = need;
     }
-    v41_pdl_register((const void *)v41_vq_gu_persist_kernel<NBIT, EXT>);   /* 两核都在碰 sel/x/h 之前 v41_pdl_wait */
-    v41_pdl_register((const void *)v41_vq_dn_persist_kernel<NBIT, EXT>);
-    if (stage == 0) v41_vq_gu_persist_kernel<NBIT, EXT><<<(unsigned)s_nsm, V41_VQ_WARPS * 32u, need, g_cur_stream>>>(h, blob, sel, xb, IN, MID, np, clamp, cbb);
-    else v41_vq_dn_persist_kernel<NBIT, EXT><<<(unsigned)s_nsm, V41_VQ_WARPS * 32u, need, g_cur_stream>>>(part, blob, sel, (const uint32_t *)h, MID, OUT, np, cbb, gr);
+    if (use_f16) {
+        v41_pdl_register((const void *)v41_vq_gu_persist_kernel<NBIT, EXT, 1>);
+        v41_pdl_register((const void *)v41_vq_dn_persist_kernel<NBIT, EXT, 1>);
+        if (stage == 0) v41_vq_gu_persist_kernel<NBIT, EXT, 1><<<(unsigned)s_nsm, V41_VQ_WARPS * 32u, need, g_cur_stream>>>(h, blob, sel, xb, IN, MID, np, clamp, use_cbb);
+        else v41_vq_dn_persist_kernel<NBIT, EXT, 1><<<(unsigned)s_nsm, V41_VQ_WARPS * 32u, need, g_cur_stream>>>(part, blob, sel, (const uint32_t *)h, MID, OUT, np, use_cbb, gr);
+    } else {
+        v41_pdl_register((const void *)v41_vq_gu_persist_kernel<NBIT, EXT, 0>);
+        v41_pdl_register((const void *)v41_vq_dn_persist_kernel<NBIT, EXT, 0>);
+        if (stage == 0) v41_vq_gu_persist_kernel<NBIT, EXT, 0><<<(unsigned)s_nsm, V41_VQ_WARPS * 32u, need, g_cur_stream>>>(h, blob, sel, xb, IN, MID, np, clamp, use_cbb);
+        else v41_vq_dn_persist_kernel<NBIT, EXT, 0><<<(unsigned)s_nsm, V41_VQ_WARPS * 32u, need, g_cur_stream>>>(part, blob, sel, (const uint32_t *)h, MID, OUT, np, use_cbb, gr);
+    }
     return cuda_ok(cudaGetLastError(), stage == 0 ? "v41 vq gateup persist" : "v41 vq down persist");
 }

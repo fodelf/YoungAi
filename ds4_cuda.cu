@@ -113,6 +113,7 @@
 #include "src/cuda/cuda_tier_io.inc.cu"     /* Strata 专家级三层全局缓存: 元数据/slab锁页 L2/O_DIRECT L3(借 vq_vstep 的 g_vsp 补丁) */
 #include "src/cuda/cuda_tier_init.inc.cu"   /* Strata 专家级三层全局缓存: blob 解析与显存池/RAM slab 初始化 */
 #include "src/cuda/cuda_tier_cache.inc.cu"  /* Strata 专家级三层全局缓存: Clock-LFU 淘汰与流式搬运执行器 */
+#include "src/cuda/cuda_tier_pipe.inc.cu"   /* Strata v6 预填双缓冲乒乓流式流水线与解码异步掩盖 */
 #include "src/cuda/cuda_tier_prefetch.inc.cu" /* Strata 专家级三层全局缓存: 注意力前瞻预取与耗时账本 */
 #include "src/cuda/cuda_bwd_moe.inc.cu"     /* 后训练反传: SwiGLU / 路由 / routed 专家(借 v41_vq_open·v41_vq_cw 解码与 g_v41_gr 增益覆盖) */
 #include "src/cuda/cuda_draft_attn.inc.cu"  /* 草稿器蒸馏(2026-10-07): 批量全可见块注意力前向(借 sparse_attn_mma 的打分/统计积木与 attn_split 的分段公式)/反向、陪审团、批量取行 */

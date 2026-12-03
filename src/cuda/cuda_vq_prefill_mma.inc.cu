@@ -221,12 +221,12 @@ __global__ __launch_bounds__(VQM_THREADS, 1) static void vqm_kernel(
 }
 
 static struct { vqp_item *d; uint64_t cap; uint16_t *xs16, *h16; float *g32; uint32_t *doff;
-                uint64_t xs16_cap, h16_cap, g32_cap, doff_cap; int ready, nsm; int occ[2][3]; } g_vqm;
+                uint64_t xs16_cap, h16_cap, g32_cap, doff_cap; int ready, nsm, sh_optin; int occ[2][2][3]; } g_vqm;
 
 /* 每个实例的 grid: SM 数 × 占用率 API 算出的每 SM block 数(不写死档位; 96 KB shared 下现在是 1) */
 template <int EXT, int MODE, int CB>
 static int vqm_grid_of(size_t shb, uint32_t nwork) {
-    int *occ = &g_vqm.occ[EXT][MODE];
+    int *occ = &g_vqm.occ[EXT][CB][MODE];
     if (*occ == 0) {
         if (cudaFuncSetAttribute(vqm_kernel<EXT, MODE, CB>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)shb) != cudaSuccess ||
             cudaOccupancyMaxActiveBlocksPerMultiprocessor(occ, vqm_kernel<EXT, MODE, CB>, (int)VQM_THREADS, shb) != cudaSuccess || *occ <= 0) {
@@ -246,31 +246,77 @@ static int vqs_launch3(float *g32, uint16_t *h16, float *hu, float *ys, const ui
                        const uint16_t *xs, const uint32_t *doff, uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t nc, uint32_t nbit,
                        float clamp, const float *gr, uint32_t layer_index);
 
-/* 返回 0 = 失败(调用方硬失败)。ys = 排序后的 down 输出 [nvalid][OUT], 与融合路写的是同一个缓冲, reduce 一字不改。
- * hg/ha/hu 非空 = 逐对中间量写进调用方的缓冲(排序序, [nvalid][MID]): hg = H_g(f32, 值在 bf16 格点), ha = A = SwiGLU 出口(bf16 位),
- * hu = H_u(f32, bf16 格点)—— 后训练反传要它们(vqm_run_parts); 空 = 用本文件的暂存, 只出 ys(推理路)。 */
-static int vqm_run_impl(const uint8_t *blob, const uint32_t *cnt, const uint32_t *off_h, uint32_t n_total_expert, uint32_t nvalid,
-                        uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t nc, float clamp, const float *x, const int32_t *perm,
-                        uint32_t n_expert, uint32_t layer_index, float *ys, const float *gr, float *hg, uint16_t *ha, float *hu) {
+/* 每层准备一次: 检查形状 + 上传 off_h + gather16 全部有效 token 的 bf16 激活。Strata 多波流式预填每层只调一次, 免得子批重复算 gather16。 */
+static int vqm_prepare_layer(const uint8_t *blob, const uint32_t *off_h, uint32_t n_total_expert, uint32_t nvalid,
+                             uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t nc, const float *x, const int32_t *perm,
+                             uint32_t n_expert, uint32_t layer_index, float *hg, uint16_t *ha, int *out_use_vqs, uint32_t *out_bn) {
     uint32_t nbit = 0; while ((1u << nbit) < nc) nbit++;
     if ((nbit != 12u && nbit != 13u) || IN % VQM_BK || MID % VQM_BK) {
         fprintf(stderr, "ds4: [vq-prefill] L%u 张量核路不认这个形状(码本 %u 词, IN %u MID %u)\n", layer_index, nc, IN, MID);
         return 0;
     }
-    /* 12 位层码本进 shared 时转成 bf16(nc×16 B = 64 KB); 13 位层 8192 词转 bf16 要 128 KB 放不下, 留 E4M3(64 KB)现场转 */
-    const int cb = nbit == 12u ? 1 : 0;
-    const uint32_t cbb = nc * (cb ? 16u : 8u), shb = cbb + VQM_TILE_BYTES;
     if (!g_vqm.ready) {
-        int nsm = 0;
+        int nsm = 0, sh_optin = 0;
         const bool ok = cudaDeviceGetAttribute(&nsm, cudaDevAttrMultiProcessorCount, 0) == cudaSuccess && nsm > 0;
+        if (cudaDeviceGetAttribute(&sh_optin, cudaDevAttrMaxSharedMemoryPerBlockOptin, 0) != cudaSuccess) sh_optin = 0;
         (void)cudaGetLastError();
-        g_vqm.ready = ok ? 1 : -1; g_vqm.nsm = nsm;
+        g_vqm.ready = ok ? 1 : -1; g_vqm.nsm = nsm; g_vqm.sh_optin = sh_optin;
         fprintf(stderr, "ds4: [vq-prefill] 张量核路(bf16 mma, 一工作项 ≤%u token, %u 线程) %s, %d 个 SM\n",
                 VQM_BN, VQM_THREADS, ok ? "就绪" : "★不可用★", nsm);
     }
     if (g_vqm.ready != 1) return 0;
     const bool rs = vqs_shape_ok(IN, MID, OUT, nbit) && vqs_blob_fits(layer_index, blob, n_total_expert, IN, MID, OUT);
-    const uint32_t bn = rs ? vqs_item_tokens() : VQM_BN;   /* 一个工作项最多几个 token: 两种核切法不同 */
+    const uint32_t bn = rs ? vqs_item_tokens() : VQM_BN;
+    if (out_use_vqs) *out_use_vqs = rs ? 1 : 0;
+    if (out_bn) *out_bn = bn;
+    const int ok = vqp_grow((void **)&g_vqm.doff, &g_vqm.doff_cap, n_total_expert + 1u, sizeof(uint32_t), "mma off") &&
+                   vqp_grow((void **)&g_vqm.xs16, &g_vqm.xs16_cap, (uint64_t)nvalid * IN, sizeof(uint16_t), "mma xs16") &&
+                   (ha || vqp_grow((void **)&g_vqm.h16, &g_vqm.h16_cap, (uint64_t)nvalid * MID, sizeof(uint16_t), "mma h16")) &&
+                   (hg || vqp_grow((void **)&g_vqm.g32, &g_vqm.g32_cap, (uint64_t)nvalid * MID, sizeof(float), "mma g32")) &&
+                   cudaMemcpyAsync(g_vqm.doff, off_h, (size_t)(n_total_expert + 1u) * sizeof(uint32_t), cudaMemcpyHostToDevice, g_cur_stream) == cudaSuccess;
+    if (!ok) { (void)cudaGetLastError(); fprintf(stderr, "ds4: [vq-prefill] L%u 张量核路暂存/拷贝失败\n", layer_index); return 0; }
+    vqm_gather16_kernel<<<nvalid, 256, 0, g_cur_stream>>>(g_vqm.xs16, x, perm, n_expert, IN);
+    return cuda_ok(cudaGetLastError(), "vq prefill mma gather16");
+}
+
+/* 消费已上传到设备的工作项 d_items[0..nit), 共用 vqm_prepare_layer 准备好的 xs16/doff。 */
+static int vqm_exec_items(const uint8_t *blob, const vqp_item *d_items, uint32_t nit,
+                          uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t nc, float clamp,
+                          float *ys, const float *gr, uint32_t layer_index, int use_vqs,
+                          float *hg, uint16_t *ha, float *hu) {
+    if (!nit) return 1;
+    uint32_t nbit = 0; while ((1u << nbit) < nc) nbit++;
+    float *g32 = hg ? hg : g_vqm.g32;
+    uint16_t *h16 = ha ? ha : g_vqm.h16;
+    if (use_vqs) return vqs_launch3(g32, h16, hu, ys, blob, d_items, nit, g_vqm.xs16, g_vqm.doff, IN, MID, OUT, nc, nbit, clamp, gr, layer_index);
+    const int cb = (nbit == 12u || (!ds4_has_hw_fp8_cvt() && g_vqm.sh_optin >= (int)(nc * 16u + VQM_TILE_BYTES))) ? 1 : 0;
+    const uint32_t cbb = nc * (cb ? 16u : 8u), shb = cbb + VQM_TILE_BYTES;
+    const uint32_t tg = (MID + VQM_BM - 1u) / VQM_BM, td = (OUT + VQM_BM - 1u) / VQM_BM;
+#define VQM_LAUNCH(E, CB) do { \
+        const int bg = vqm_grid_of<E, 0, CB>(shb, nit * tg), bu = vqm_grid_of<E, 1, CB>(shb, nit * tg), bd = vqm_grid_of<E, 2, CB>(shb, nit * td); \
+        if (bg <= 0 || bu <= 0 || bd <= 0) { fprintf(stderr, "ds4: [vq-prefill] L%u 张量核实例开不出 %u KB shared\n", layer_index, shb >> 10); return 0; } \
+        vqm_kernel<E, 0, CB><<<bg, VQM_THREADS, shb, g_cur_stream>>>(g32, NULL, NULL, blob, d_items, nit, g_vqm.xs16, g_vqm.doff, MID, IN, clamp, cbb, NULL); \
+        if (!cuda_ok(cudaGetLastError(), "vq prefill mma gate")) return 0; \
+        vqm_kernel<E, 1, CB><<<bu, VQM_THREADS, shb, g_cur_stream>>>(g32, h16, hu, blob, d_items, nit, g_vqm.xs16, g_vqm.doff, MID, IN, clamp, cbb, NULL); \
+        if (!cuda_ok(cudaGetLastError(), "vq prefill mma up")) return 0; \
+        vqm_kernel<E, 2, CB><<<bd, VQM_THREADS, shb, g_cur_stream>>>(NULL, NULL, ys, blob, d_items, nit, h16, g_vqm.doff, OUT, MID, clamp, cbb, gr); \
+        return cuda_ok(cudaGetLastError(), "vq prefill mma down"); \
+    } while (0)
+    if (nbit == 13u) {
+        if (cb) VQM_LAUNCH(1, 1);
+        VQM_LAUNCH(1, 0);
+    }
+    VQM_LAUNCH(0, 1);
+#undef VQM_LAUNCH
+}
+
+/* 返回 0 = 本路不可用(调用方硬失败)。ys = 排序后的 down 输出 [nvalid][OUT], 与融合路写的是同一个缓冲, reduce 一字不改。 */
+static int vqm_run_impl(const uint8_t *blob, const uint32_t *cnt, const uint32_t *off_h, uint32_t n_total_expert, uint32_t nvalid,
+                        uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t nc, float clamp, const float *x, const int32_t *perm,
+                        uint32_t n_expert, uint32_t layer_index, float *ys, const float *gr, float *hg, uint16_t *ha, float *hu) {
+    int use_vqs = 0; uint32_t bn = VQM_BN;
+    if (!vqm_prepare_layer(blob, off_h, n_total_expert, nvalid, IN, MID, OUT, nc, x, perm, n_expert, layer_index, hg, ha, &use_vqs, &bn))
+        return 0;
     uint32_t nit = 0;
     for (uint32_t e = 0; e < n_total_expert; e++) nit += (cnt[e] + bn - 1u) / bn;
     if (!nit) return 0;
@@ -281,35 +327,11 @@ static int vqm_run_impl(const uint8_t *blob, const uint32_t *cnt, const uint32_t
         for (uint32_t t0 = 0; t0 < cnt[e]; t0 += bn) {
             ih[k].e = (int32_t)e; ih[k].t0 = (int32_t)t0; ih[k].nt = (int32_t)(cnt[e] - t0 < bn ? cnt[e] - t0 : bn); k++;
         }
-    int ok = vqp_grow((void **)&g_vqm.d, &g_vqm.cap, nit, sizeof(vqp_item), "mma items") &&
-             vqp_grow((void **)&g_vqm.doff, &g_vqm.doff_cap, n_total_expert + 1u, sizeof(uint32_t), "mma off") &&
-             vqp_grow((void **)&g_vqm.xs16, &g_vqm.xs16_cap, (uint64_t)nvalid * IN, sizeof(uint16_t), "mma xs16") &&
-             (ha || vqp_grow((void **)&g_vqm.h16, &g_vqm.h16_cap, (uint64_t)nvalid * MID, sizeof(uint16_t), "mma h16")) &&
-             (hg || vqp_grow((void **)&g_vqm.g32, &g_vqm.g32_cap, (uint64_t)nvalid * MID, sizeof(float), "mma g32"));
-    float *g32 = hg ? hg : g_vqm.g32;
-    uint16_t *h16 = ha ? ha : g_vqm.h16;
-    if (ok) ok = cudaMemcpyAsync(g_vqm.d, ih, (size_t)nit * sizeof(vqp_item), cudaMemcpyHostToDevice, g_cur_stream) == cudaSuccess &&
-                 cudaMemcpyAsync(g_vqm.doff, off_h, (size_t)(n_total_expert + 1u) * sizeof(uint32_t), cudaMemcpyHostToDevice, g_cur_stream) == cudaSuccess;
-    /* ih 是异步 H2D 的源, 主机内存可分页 ⇒ cudaMemcpyAsync 在返回前已拷进暂存, 这里释放是安全的(融合路同款) */
+    const int ok = vqp_grow((void **)&g_vqm.d, &g_vqm.cap, nit, sizeof(vqp_item), "mma items") &&
+                   cudaMemcpyAsync(g_vqm.d, ih, (size_t)nit * sizeof(vqp_item), cudaMemcpyHostToDevice, g_cur_stream) == cudaSuccess;
     free(ih);
     if (!ok) { (void)cudaGetLastError(); fprintf(stderr, "ds4: [vq-prefill] L%u 张量核路暂存/拷贝失败\n", layer_index); return 0; }
-    vqm_gather16_kernel<<<nvalid, 256, 0, g_cur_stream>>>(g_vqm.xs16, x, perm, n_expert, IN);
-    if (!cuda_ok(cudaGetLastError(), "vq prefill mma gather16")) return 0;
-    if (rs) return vqs_launch3(g32, h16, hu, ys, blob, g_vqm.d, nit, g_vqm.xs16, g_vqm.doff, IN, MID, OUT, nc, nbit, clamp, gr, layer_index);
-    const uint32_t tg = (MID + VQM_BM - 1u) / VQM_BM, td = (OUT + VQM_BM - 1u) / VQM_BM;
-#define VQM_LAUNCH(E, CB) do { \
-        const int bg = vqm_grid_of<E, 0, CB>(shb, nit * tg), bu = vqm_grid_of<E, 1, CB>(shb, nit * tg), bd = vqm_grid_of<E, 2, CB>(shb, nit * td); \
-        if (bg <= 0 || bu <= 0 || bd <= 0) { fprintf(stderr, "ds4: [vq-prefill] L%u 张量核实例开不出 %u KB shared\n", layer_index, shb >> 10); return 0; } \
-        vqm_kernel<E, 0, CB><<<bg, VQM_THREADS, shb, g_cur_stream>>>(g32, NULL, NULL, blob, g_vqm.d, nit, g_vqm.xs16, g_vqm.doff, MID, IN, clamp, cbb, NULL); \
-        if (!cuda_ok(cudaGetLastError(), "vq prefill mma gate")) return 0; \
-        vqm_kernel<E, 1, CB><<<bu, VQM_THREADS, shb, g_cur_stream>>>(g32, h16, hu, blob, g_vqm.d, nit, g_vqm.xs16, g_vqm.doff, MID, IN, clamp, cbb, NULL); \
-        if (!cuda_ok(cudaGetLastError(), "vq prefill mma up")) return 0; \
-        vqm_kernel<E, 2, CB><<<bd, VQM_THREADS, shb, g_cur_stream>>>(NULL, NULL, ys, blob, g_vqm.d, nit, h16, g_vqm.doff, OUT, MID, clamp, cbb, gr); \
-        return cuda_ok(cudaGetLastError(), "vq prefill mma down"); \
-    } while (0)
-    if (nbit == 13u) VQM_LAUNCH(1, 0);
-    VQM_LAUNCH(0, 1);
-#undef VQM_LAUNCH
+    return vqm_exec_items(blob, g_vqm.d, nit, IN, MID, OUT, nc, clamp, ys, gr, layer_index, use_vqs, hg, ha, hu);
 }
 
 /* 后训练重算截留(10-02): 反传要逐对 H_g/A/H_u/O —— H_g/A 本来就留在本文件暂存(g_vqm.g32/h16), O 在 g_vqp.ys, 重算刚算完、反传紧接着就用;

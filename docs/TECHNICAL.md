@@ -786,12 +786,40 @@ temperature 0, 512 tokens, best of two runs.
 | Prose and Chinese, speculative (default) | — | **35–36 t/s** |
 | Code, speculative (default) | — | **41–42 t/s** |
 
-Discrete GPUs via Strata dynamic expert-tiering (`--tier-mode auto`) and DSE4 v2 Engram (`io_uring`), running the full **224.16 GB** model (113.56 GB base + 110.60 GB DSE4 v2 Engram tables) at `temperature = 0` (reproducible via `scripts/colab_verify_tiered.sh` and `colab/ds4_tiered_colab_verify.ipynb`):
+Discrete GPUs via Strata v6 dynamic expert-tiering (`--tier-mode auto`) and DSE4 v2 Engram (`io_uring`), running the full **224.16 GB** model (113.56 GB base + 110.60 GB DSE4 v2 Engram tables) at `temperature = 0` (reproducible via `scripts/colab_verify_tiered.sh` and `colab/ds4_tiered_colab_verify.ipynb`):
 
-| Device | Hardware Configuration | Execution Mode | Prefill Speed | Decode Speed | Notes |
+| Device | Hardware Configuration | Execution Mode | Prefill Speed | Decode Speed | Measured Ledger & Notes |
 |---|---|---|---:|---:|---|
-| **NVIDIA A100-SXM4-40GB** (Colab) | 40 GB VRAM (`sm_80`) · 83.5 GiB RAM · 12 vCPU · 236 GiB disk | Strata exclusive L1 VRAM + L2 pinned RAM 100% preload (0 SSD reads), speculative decoding ON | **34.32 t/s**<br>(48-token prompt) | **22.60 t/s**<br>(128 tokens) | Warm `ds4-server --tier-mode auto` |
-| **NVIDIA Tesla T4** (Colab Standard) | 15 GB VRAM (15,360 MiB, `sm_75`) · 12.7 GiB RAM · 2 vCPU · 236 GiB disk | Strata 3-tier cache (L1 + L2 + L3 `O_DIRECT`), speculative decoding OFF | **0.5 t/s**<br>(54-token prompt) | **0.85 t/s**<br>(64 tokens) | Single-pass cold `./ds4 --tier-mode auto` |
+| **NVIDIA A100-SXM4-40GB**<br>(Colab, Strata v6) | 40 GB VRAM (`sm_80`) · 83.5 GiB RAM · 12 vCPU · measured PCIe H2D 12.28 GB/s · disk 0.33 GiB/s | Strata exclusive L1 VRAM + L2 pinned RAM 100% preload (0 expert SSD reads), speculative ON | **53.7 t/s**<br>(1,348-token prompt with cloud-disk table) | **22.7 t/s**<br>(128 tokens) | Cloud-disk Engram reads at `L01+L14` consumed 22.9 s (91.2% of prefill); decode true-wait averaged 9.87 ms/step |
+| **NVIDIA A100-SXM4-40GB**<br>(Colab, Strata v6 w/o cloud-disk table) | Same host (`--v41-no-engram`, isolating compute/PCIe from 2.7k-IOPS cloud disk) | Same as above | **593.8 t/s** (1,348 tok)<br>**836.7 t/s** (1,933 tok, core 839.6 t/s) | **27.4–28.4 t/s**<br>(tail chunk 31.0 t/s) | ~28.5 GB H2D over measured 12.28 GB/s PCIe = 2.32 s vs 2.31 s measured total prefill — strictly PCIe 3.0 bound |
+| **NVIDIA L4**<br>(Colab, Strata v6) | 22.5 GB VRAM (`sm_89`) · 53.0 GiB RAM · 12 vCPU · measured PCIe Gen3×16 · disk 0.30 GiB/s | Strata 3-tier cache (58.1% L1+L2 coverage, 43.3 GiB cold experts on disk), speculative OFF | **18.18 t/s**<br>(1,271-token prompt; 4.54 t/s on 48-token) | **6.06 t/s**<br>(warm) | `ssd=217.4 s` accounted for 86.8% of total wall time; `sync=0.0 ms`; decode Engram true-wait 9.91 ms/step |
+| **NVIDIA Tesla T4**<br>(Colab Standard) | 15 GB VRAM (`sm_75`) · 12.7 GiB RAM · 2 vCPU · disk 0.26 GiB/s | Strata 3-tier cache (15.9% L1+L2 coverage, 94.6 GiB cold experts on disk), speculative OFF | **0.50 t/s**<br>(54-token cold pass) | **0.85 t/s**<br>(64 tokens) | `ssd=151.9 s` accounted for 86.6% of wall time; Engram wait (3.73 ms) hidden behind slow cloud-disk expert reads |
+
+#### Colab Bus & Storage Audit (Why Cloud VM Numbers Are Strictly Lower Bounds)
+
+Direct microbenchmarks on the active Colab runtimes revealed dual bottlenecks on both **PCIe** and **virtual cloud storage**:
+
+| Hardware Path | Measured on Colab | Normal Local Physical Box (PCIe 4.0 + Gen4 NVMe) | Root Cause & Diagnosis |
+|---|---:|---:|---|
+| **A100 HBM2** (`cudaMemcpy D2D`) | **1,368.7 GB/s** | ~1,370 GB/s | On-card HBM bandwidth is completely unthrottled |
+| **A100 Pinned PCIe H2D / D2H** | **12.28 / 13.19 GB/s** | **25–27 GB/s** | `nvidia-smi` reports `Gen4 ×16` between GPU and HGX board switch, but the Intel Cascade Lake (`@ 2.20GHz`) host root complex caps the CPU-RAM path at **PCIe 3.0 ×16** |
+| **L4 PCIe Link Telemetry** (`gpu_pcie_gen`) | **`Gen 3 × 16`** (`~11–12 GB/s`) | **25–27 GB/s** | Hosted on the same Cascade Lake generation, downgrading L4 from Gen4 to Gen3 |
+| **Cloud Disk `O_DIRECT` Throughput** | **0.26–0.33 GiB/s** | **5.0–6.5 GB/s** | L4 `65.2 GiB / 217.4s = 0.30 GiB/s`; A100 preload `103.2 GiB / 312.1s = 0.33 GiB/s` (16–20× slower) |
+| **Cloud Disk 4K Random Read (`io_uring`)** | **~2,700 IOPS** (~10 ms/step wait) | **500k–1,000k IOPS** (`<0.5 ms`) | A100 `L01` 32,352 reads took 12.0 s; Engram prefill consumed 22.9 s (180–350× slower than local NVMe) |
+
+#### Local Physical Hardware Re-Estimation & Workstation Profiles
+
+Anchored to the measured byte transfers and compute timings above, replacing Colab's PCIe 3.0 + 0.3 GiB/s cloud disk with physical **PCIe 4.0 (`26 GB/s`) / PCIe 5.0 (`52 GB/s`) + local Gen4 NVMe (`~5 GB/s`, `500k+ IOPS`)** for the **full 224.8 GB model + Engram ON** yields:
+
+| Local Workstation Profile | Expert Placement & Disk Footprint | Est. Long Prefill (1.3k–2k) | Est. Warm Decode | Physical Bottleneck Breakdown |
+|---|---|---:|---:|---|
+| **NVIDIA A100-40GB** + 83.5G RAM (`PCIe 4.0 + Gen4 NVMe`) | 100% L1+L2 (0 expert SSD reads) | **1,000–1,550 tok/s** | **55–68 tok/s** | Local NVMe drops Engram prefill to ~0.15 s and decode wait `<0.5 ms`; doubling PCIe (`12.3→26 GB/s`) cuts `28.5 GB` H2D to `~1.1 s` and unlocks HBM2 + DSpark speculation (4k prompt prefill reaches ~2,000–2,400 t/s) |
+| **NVIDIA L4** 22.5G + 53G RAM (`PCIe 4.0 + Gen4 NVMe`) | 58.1% L1+L2 (43 GiB on disk) | **180–280 tok/s** | **18–22 tok/s** | 43 GiB cold expert reads at `5 GB/s` drop to ~4–6 s; decode L2 PCIe falls `36→16 ms` and NVMe miss read falls `87→9 ms` |
+| **NVIDIA Tesla T4** 15G + 12.7G RAM (`PCIe 3.0 + Gen4 NVMe`) | 15.9% L1+L2 (95 GiB on disk) | **60–85 tok/s** | **5.5–8 tok/s** | T4 itself is PCIe 3.0; gains come purely from upgrading 94.6 GiB cold reads from 0.26 GiB/s cloud disk to 5 GB/s NVMe |
+| **RTX 4060 Ti / 5060 Ti 16G** + 16G RAM (`PCIe 4.0 + Gen4 NVMe`) | ~16% L1+L2 (95 GiB on disk) | **70–100 tok/s** | **7.5–11 tok/s** | Pairing with PCIe 5.0 NVMe (`10–13 GB/s`) lifts L3-heavy 16 GB cards to **12–16 tok/s** decode |
+| **RTX 4090 24G** + 64G RAM (`PCIe 4.0 + Gen4 NVMe`) | ~70% L1+L2 (30 GiB on disk) | **250–380 tok/s** | **28–36 tok/s** | Higher L1+L2 hit rate curbs SSD misses; decode balances L2 PCIe 4.0 transfers with GDDR6X compute |
+| **RTX 4090 24G** + 128G RAM (`PCIe 4.0 + Gen4 NVMe`) | 100% L1+L2 (0 expert SSD reads, speculative ON) | **900–1,400 tok/s** | **50–62 tok/s** | 128G RAM pinned preload eliminates expert disk reads completely; throughput is PCIe 4.0 `26 GB/s` bound |
+| **RTX 5090 32G** + 128G RAM (`PCIe 5.0 + Gen4/5 NVMe`) | 100% L1+L2 (0 expert SSD reads, speculative ON) | **1,600–2,400 tok/s** | **95–115 tok/s** | PCIe 5.0 `52 GB/s` doubles L2→L1 streaming again alongside GDDR7 bandwidth |
 
 ---
 
@@ -1016,7 +1044,7 @@ the build predates Mac support: pull the latest source and run `make` again.
 - **Single-machine serial scheduling & web access limits.** One machine hosts one model instance: background tasks and
   interactive chat queue sequentially rather than running in parallel. Websites behind a login wall or CAPTCHA stay
   inaccessible to the assistant; it reports what could not be opened instead of guessing.
-- **We test end to end on one machine type.** Every number on this page is from a DGX Spark (plus Colab A100/T4 Strata
+- **We test end to end on one machine type.** Every number on this page is from a DGX Spark (plus Colab A100/L4/T4 Strata
   runs in §5.2), except the Mac speeds in §5.2 and the Mac numerics check in §7, which a contributor measured on a
   128 GB M5 Max. Our own Mac has 16 GB and only runs the 133 GPU kernel tests (see [Building and running on a Mac](#building-and-running-on-a-mac)).
 - **Prefill on tensor cores is not bit-identical** to the fused scalar path (experts) or to the two-pass

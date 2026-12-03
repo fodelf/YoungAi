@@ -31,6 +31,18 @@ static int ds4_cc_major(void) {
     }
     return maj;
 }
+static int ds4_cc_num(void) {
+    static int cc = 0;
+    if (cc == 0) {
+        int dev = 0, maj = 8, min = 0;
+        (void)cudaGetDevice(&dev);
+        if (cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess || maj <= 0) { (void)cudaGetLastError(); maj = 8; }
+        if (cudaDeviceGetAttribute(&min, cudaDevAttrComputeCapabilityMinor, dev) != cudaSuccess || min < 0) { (void)cudaGetLastError(); min = 0; }
+        cc = maj * 10 + min;
+    }
+    return cc;
+}
+static inline int ds4_has_hw_fp8_cvt(void) { return ds4_cc_num() >= 89; }
 /* 统一内存判据(运行时; 2026-10-07 前是编译宏 DS4_CUDA_SPARK_HBM_CACHE, make cuda-spark 才开): GPU 经主机页表访问整机内存
  * (GB10/Grace 的 ATS)或 iGPU 共享内存(Jetson)时, "显存"就是整机内存 —— 启动缓存按整机内存减余量收编全部权重含专家;
  * 独显(含开了 HMM 的: pageable access 可为 1 但 ATS 为 0)显存是独立池, 只缓骨架、预算按显存算。 */

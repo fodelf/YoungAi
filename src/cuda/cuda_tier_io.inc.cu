@@ -77,8 +77,14 @@ typedef struct {
     int       started;
 } tier_worker_ctx;
 
+typedef struct {
+    uint32_t exp_id;
+    uint32_t _pad;
+    uint64_t off[3];
+} tier_slot_patch;
+
 static struct {
-    int              active, preload_ram_all, ram_pin_disabled, cuda_dev;
+    int              active, preload_ram_all, preload_excl, ram_pin_disabled, cuda_dev;
     uint32_t         n_layer, n_expert;
     uint32_t         total_hot_slots, total_vram_slots, bounce_slots, vram_hot_used, vram_clock;
     uint32_t        *vram_free, n_vram_free;
@@ -97,8 +103,14 @@ static struct {
     uint64_t         layer_tab_stride_u64;
     int32_t         *pinned_sel;
     cudaStream_t     h2d_st, d2h_st;
-    cudaEvent_t      h2d_ev, d2h_ev, comp_done_ev;
+    cudaEvent_t      h2d_ev, d2h_ev, comp_done_ev, pipe_h2d_ev[2], pipe_comp_ev[2];
     int              h2d_ev_pending, d2h_ev_pending, comp_ev_pending;
+    tier_slot_patch *patch_h, *patch_d;
+    int32_t         *dec_sel_h[2], *dec_sel_d[2];
+    int32_t         *pf_perm_h, *pf_inv_h;
+    uint64_t         pf_perm_cap, pf_inv_cap;
+    vqp_item        *pf_items_h;
+    uint64_t         pf_items_cap;
     uint32_t         batch_vram_pinned[TIER_MAX_BATCH], n_batch_vram_pinned;
     uint32_t         inflight_ram_pinned[TIER_MAX_BATCH], n_inflight_ram_pinned;
     uint32_t         pending_ram_free[TIER_MAX_BATCH], n_pending_ram_free;

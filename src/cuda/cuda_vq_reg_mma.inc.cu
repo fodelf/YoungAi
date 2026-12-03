@@ -90,7 +90,7 @@ static constexpr uint32_t vqs_smem(uint32_t cbb, int ext, uint32_t rs, uint32_t 
 
 /* MODE 0 = gate: g32 = bf16(W1·x·g) | 1 = up: 读 g32 做 clamp+SwiGLU 写 h16(ys 非空 = 顺手写 H_u) | 2 = down: ys = bf16(W2·h·g)。
  * 参数与 vqm_kernel 一字不差(调用方 vqm_run_impl 同一套工作项/偏移/暂存), 只是工作项按 VQS_NTM 切。 */
-template <int EXT, int MODE, uint32_t RS, uint32_t S>
+template <int EXT, int MODE, uint32_t RS, uint32_t S, int CB_BF16 = 0>
 __global__ __launch_bounds__(VQS_THREADS, 1) static void vqs_kernel(
         float *g32, uint16_t *h16, float *ys, const uint8_t *blob, const vqp_item *items, uint32_t nitems,
         const uint16_t *act, const uint32_t *off, uint32_t M, uint32_t K, float clamp, uint32_t cb_bytes, const float *gr) {
@@ -102,10 +102,23 @@ __global__ __launch_bounds__(VQS_THREADS, 1) static void vqs_kernel(
     uint8_t *cbs = vqssh, *ring = vqssh + cb_bytes;
     const int which = MODE;   /* 载荷槽: 0 w1(gate) / 1 w3(up) / 2 w2(down) */
     const uint32_t tid = threadIdx.x, lane = tid & 31u, warp = tid >> 5, g = lane >> 2, q = lane & 3u, h = q >> 1, hf = q & 1u;
-    {   /* v3 码本一层一本(三矩阵、全部专家共用), 原样 E4M3 进 shared */
+    {   /* v3 码本一层一本(三矩阵、全部专家共用); sm_80 等无硬件 FP8 指令卡在块入口一次预转为 bf16 */
         const v41_vq_mat m0 = v41_vq_open<1>(blob, items[0].e, which, M, K, NULL);
-        if (!m0.ok || m0.nc * 8u != cb_bytes) return;   /* 整个 block 同一判断, 不会有人卡在后面的 barrier 上 */
-        v41_vq_cb_to_shared(cbs, m0.cb, cb_bytes);
+        if (CB_BF16 == 0) {
+            if (!m0.ok || m0.nc * 8u != cb_bytes) return;   /* 整个 block 同一判断, 不会有人卡在后面的 barrier 上 */
+            v41_vq_cb_to_shared(cbs, m0.cb, cb_bytes);
+        } else {
+            if (!m0.ok || m0.nc * 16u != cb_bytes) return;
+            for (uint32_t v = tid; v < m0.nc; v += VQS_THREADS) {
+                const uint2 cw = *(const uint2 *)(m0.cb + (size_t)v * 8u);
+                uint4 bf;
+                bf.x = vqs_e4m3x2_bf16x2(cw.x);
+                bf.y = vqs_e4m3x2_bf16x2(cw.x >> 16);
+                bf.z = vqs_e4m3x2_bf16x2(cw.y);
+                bf.w = vqs_e4m3x2_bf16x2(cw.y >> 16);
+                *(uint4 *)(cbs + (size_t)v * 16u) = bf;
+            }
+        }
     }
     __syncthreads();
     const uint32_t ntile = M / VQS_BM, nwork = nitems * ntile, nst = K / (64u * RS);
@@ -187,8 +200,15 @@ __global__ __launch_bounds__(VQS_THREADS, 1) static void vqs_kernel(
                     for (uint32_t kk = 0; kk < 4u; kk++) {
                         uint32_t va = vqs_code(wa[3 * r], wa[3 * r + 1], wa[3 * r + 2], kk, h), vb = vqs_code(wb[3 * r], wb[3 * r + 1], wb[3 * r + 2], kk, h);
                         if (EXT) { const uint32_t c = eb + 2u * kk + h; va |= ((xe >> c) & 1u) << 12; vb |= ((ye >> c) & 1u) << 12; }
-                        const uint32_t ea = *(const uint32_t *)(cbs + (size_t)va * 8u + hf * 4u), ebb = *(const uint32_t *)(cbs + (size_t)vb * 8u + hf * 4u);
-                        const uint32_t a[4] = { vqs_e4m3x2_bf16x2(ea), vqs_e4m3x2_bf16x2(ebb), vqs_e4m3x2_bf16x2(ea >> 16), vqs_e4m3x2_bf16x2(ebb >> 16) };
+                        uint32_t a[4];
+                        if (CB_BF16 == 1) {
+                            const uint2 qa = *(const uint2 *)(cbs + (size_t)va * 16u + hf * 8u);
+                            const uint2 qb = *(const uint2 *)(cbs + (size_t)vb * 16u + hf * 8u);
+                            a[0] = qa.x; a[1] = qb.x; a[2] = qa.y; a[3] = qb.y;
+                        } else {
+                            const uint32_t ea = *(const uint32_t *)(cbs + (size_t)va * 8u + hf * 4u), ebb = *(const uint32_t *)(cbs + (size_t)vb * 8u + hf * 4u);
+                            a[0] = vqs_e4m3x2_bf16x2(ea); a[1] = vqs_e4m3x2_bf16x2(ebb); a[2] = vqs_e4m3x2_bf16x2(ea >> 16); a[3] = vqs_e4m3x2_bf16x2(ebb >> 16);
+                        }
                         const uint8_t *ap = as + r * VQS_NTM * 128u + cofs[kk];
                         #pragma unroll
                         for (uint32_t j = 0; j < NNT; j++) {
@@ -264,28 +284,39 @@ static bool vqs_shape_ok(uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t nbit)
 static int vqs_launch3(float *g32, uint16_t *h16, float *hu, float *ys, const uint8_t *blob, const vqp_item *items, uint32_t nitems,
                        const uint16_t *xs, const uint32_t *doff, uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t nc, uint32_t nbit,
                        float clamp, const float *gr, uint32_t layer_index) {
-    static int occ[2][3];
-    const uint32_t cbb = nc * 8u;
-#define VQS_GO(E, RS_) do { \
-        const uint32_t shb = vqs_smem(cbb, E, RS_, 2u); \
-        int *oc = occ[E]; \
-        if (!oc[0]) { \
-            const bool ok = cudaFuncSetAttribute(vqs_kernel<E, 0, RS_, 2>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)shb) == cudaSuccess && \
-                            cudaFuncSetAttribute(vqs_kernel<E, 1, RS_, 2>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)shb) == cudaSuccess && \
-                            cudaFuncSetAttribute(vqs_kernel<E, 2, RS_, 2>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)shb) == cudaSuccess && \
-                            cudaOccupancyMaxActiveBlocksPerMultiprocessor(&oc[0], vqs_kernel<E, 0, RS_, 2>, (int)VQS_THREADS, shb) == cudaSuccess && oc[0] > 0; \
-            if (!ok) { (void)cudaGetLastError(); oc[0] = -1; } \
+    static int occ[2][2];
+    static int s_sh_optin = -1;
+    if (s_sh_optin < 0) {
+        if (cudaDeviceGetAttribute(&s_sh_optin, cudaDevAttrMaxSharedMemoryPerBlockOptin, 0) != cudaSuccess) {
+            (void)cudaGetLastError(); s_sh_optin = 0;
+        }
+    }
+    const uint32_t cbb_e4 = nc * 8u, cbb_bf16 = nc * 16u;
+#define VQS_TRY_CB(E, RS_, CBBF, CBB) do { \
+        const uint32_t shb = vqs_smem((CBB), E, RS_, 2u); \
+        int *oc = &occ[E][CBBF]; \
+        if (!*oc) { \
+            const bool ok = cudaFuncSetAttribute(vqs_kernel<E, 0, RS_, 2, CBBF>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)shb) == cudaSuccess && \
+                            cudaFuncSetAttribute(vqs_kernel<E, 1, RS_, 2, CBBF>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)shb) == cudaSuccess && \
+                            cudaFuncSetAttribute(vqs_kernel<E, 2, RS_, 2, CBBF>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)shb) == cudaSuccess && \
+                            cudaOccupancyMaxActiveBlocksPerMultiprocessor(oc, vqs_kernel<E, 0, RS_, 2, CBBF>, (int)VQS_THREADS, shb) == cudaSuccess && *oc > 0; \
+            if (!ok) { (void)cudaGetLastError(); *oc = -1; } \
         } \
-        if (oc[0] < 0) { fprintf(stderr, "ds4: [vq-prefill] L%u 寄存器直解核开不出 %u KB shared\n", layer_index, shb >> 10); return 0; } \
-        const uint32_t gcap = (uint32_t)g_vqm.nsm * (uint32_t)oc[0], ng = nitems * (MID / VQS_BM), nd = nitems * (OUT / VQS_BM); \
-        vqs_kernel<E, 0, RS_, 2><<<ng < gcap ? ng : gcap, VQS_THREADS, shb, g_cur_stream>>>(g32, NULL, NULL, blob, items, nitems, xs, doff, MID, IN, clamp, cbb, NULL); \
+        if (*oc < 0) { fprintf(stderr, "ds4: [vq-prefill] L%u 寄存器直解核开不出 %u KB shared\n", layer_index, shb >> 10); return 0; } \
+        const uint32_t gcap = (uint32_t)g_vqm.nsm * (uint32_t)*oc, ng = nitems * (MID / VQS_BM), nd = nitems * (OUT / VQS_BM); \
+        vqs_kernel<E, 0, RS_, 2, CBBF><<<ng < gcap ? ng : gcap, VQS_THREADS, shb, g_cur_stream>>>(g32, NULL, NULL, blob, items, nitems, xs, doff, MID, IN, clamp, (CBB), NULL); \
         if (!cuda_ok(cudaGetLastError(), "vq prefill reg gate")) return 0; \
-        vqs_kernel<E, 1, RS_, 2><<<ng < gcap ? ng : gcap, VQS_THREADS, shb, g_cur_stream>>>(g32, h16, hu, blob, items, nitems, xs, doff, MID, IN, clamp, cbb, NULL); \
+        vqs_kernel<E, 1, RS_, 2, CBBF><<<ng < gcap ? ng : gcap, VQS_THREADS, shb, g_cur_stream>>>(g32, h16, hu, blob, items, nitems, xs, doff, MID, IN, clamp, (CBB), NULL); \
         if (!cuda_ok(cudaGetLastError(), "vq prefill reg up")) return 0; \
-        vqs_kernel<E, 2, RS_, 2><<<nd < gcap ? nd : gcap, VQS_THREADS, shb, g_cur_stream>>>(NULL, NULL, ys, blob, items, nitems, h16, doff, OUT, MID, clamp, cbb, gr); \
+        vqs_kernel<E, 2, RS_, 2, CBBF><<<nd < gcap ? nd : gcap, VQS_THREADS, shb, g_cur_stream>>>(NULL, NULL, ys, blob, items, nitems, h16, doff, OUT, MID, clamp, (CBB), gr); \
         return cuda_ok(cudaGetLastError(), "vq prefill reg down"); \
+    } while (0)
+#define VQS_GO(E, RS_) do { \
+        if (!ds4_has_hw_fp8_cvt() && s_sh_optin >= (int)vqs_smem(cbb_bf16, E, RS_, 2u)) VQS_TRY_CB(E, RS_, 1, cbb_bf16); \
+        else VQS_TRY_CB(E, RS_, 0, cbb_e4); \
     } while (0)
     if (nbit == 13u) VQS_GO(1, 2u);
     VQS_GO(0, 4u);
 #undef VQS_GO
+#undef VQS_TRY_CB
 }

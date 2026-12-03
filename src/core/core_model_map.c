@@ -155,6 +155,33 @@ static bool parse_blk_vq_layer(ds4_str name, uint32_t *layer_out) {
     return true;
 }
 
+static uint64_t v41_calc_kv_scratch_bytes(uint64_t v_avail, uint64_t dense_bytes) {
+#ifndef DS4_NO_GPU
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_V41 && DS4_N_LAYER > 0 && DS4_N_EMBD > 0) {
+        const uint64_t ck = g_ds4_v41_chunk > 0 ? (uint64_t)g_ds4_v41_chunk : (uint64_t)DS4_V41_CHUNK;
+        const uint64_t K = DS4_N_EXPERT_USED ? (uint64_t)DS4_N_EXPERT_USED : 6ull;
+        const uint64_t E = (uint64_t)DS4_N_EMBD, FF = (uint64_t)DS4_N_FF_EXP;
+        const uint64_t st_b = ds4_v41_req_prefill_bytes((int)ck);
+        const uint64_t res_b = ds4_v41_req_resident_bytes();
+        const uint64_t st_adj = st_b > res_b / 2u ? (st_b - res_b / 2u) : st_b;
+        /* MoE 预填张量核暂存(g_vqp.ys + g_vqm.{xs16,h16,g32}, 不在 ds4_v41_req_prefill_bytes 账上) */
+        const uint64_t moe_pf = (ck * K + 2048ull) * E * 4ull + ck * K * (E * 2ull + FF * 6ull);
+        uint64_t need = st_adj + moe_pf;
+        /* 小显存保护: 单块预填暂存至多占扣骨架后余量的 20%, 为 L1 热专家池留出 80% 预算 */
+        if (v_avail > dense_bytes) {
+            const uint64_t rem = v_avail - dense_bytes;
+            const uint64_t floor_kv = st_b / 2u + (256ull << 20);
+            const uint64_t cap = rem / 5u > floor_kv ? rem / 5u : floor_kv;
+            if (need > cap) need = cap;
+        }
+        return need > (128ull << 20) ? need : (128ull << 20);
+    }
+#else
+    (void)v_avail;
+#endif
+    return dense_bytes * 2u > (128ull << 20) ? dense_bytes * 2u : (128ull << 20);
+}
+
 static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *cached_out, uint64_t *want_out) {
     ds4_tier_model_spec spec;
     memset(&spec, 0, sizeof spec);
@@ -184,9 +211,9 @@ static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *c
     memset(&plan, 0, sizeof plan);
     if (has_vq_layers) {
         spec.n_layer = max_vq_l;
-        spec.kv_scratch_bytes = spec.dense_bytes > 1073741824ull
-            ? 1610612736ull /* 1.50 GiB: 1M 压缩 KV+窗口环+logits 实占 ~1.14 GiB, 回收 +1.7 GiB 显存并留出安全余量 */
-            : (spec.dense_bytes * 2u > 128ull * 1048576ull ? spec.dense_bytes * 2u : 128ull * 1048576ull);
+        uint64_t vfree = 0, vtotal = 0;
+        ds4_gpu_query_vram(&vfree, &vtotal);
+        spec.kv_scratch_bytes = v41_calc_kv_scratch_bytes(vfree > 0 ? vfree : vtotal, spec.dense_bytes);
         if (DS4_MODEL_VARIANT == DS4_VARIANT_V41 && !g_ds4_v41_no_engram) {
             for (uint32_t k = 0; k < g_ds4_v41.n_engram; k++) {
                 struct stat est;
@@ -194,8 +221,6 @@ static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *c
                     spec.engram_bytes += (uint64_t)est.st_size;
             }
         }
-        uint64_t vfree = 0, vtotal = 0;
-        ds4_gpu_query_vram(&vfree, &vtotal);
         ds4_tier_hw hw;
         ds4_tier_probe_hw(&hw, NULL, vfree, vtotal, ds4_gpu_unified_memory_host());
         struct statvfs vfs;
