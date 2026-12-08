@@ -109,7 +109,7 @@ int ds4_gpu_decode_graph_launch(void *exec) {
 }
 
 void ds4_gpu_decode_graph_free(void *exec) {
-    if (exec) (void)cudaGraphExecDestroy((cudaGraphExec_t)exec);
+    if (exec && !g_cuda_fatal_error) (void)cudaGraphExecDestroy((cudaGraphExec_t)exec);
 }
 
 /* ★GPU 自旋等主机标志(2026-09-18, 取代 host 节点)★

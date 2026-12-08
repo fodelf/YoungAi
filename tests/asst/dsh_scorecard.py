@@ -48,7 +48,7 @@ def plan(run):
     r = one(run) or {}
     txt = ""
     for dp, dn, fn in os.walk(os.path.join(run, "ws")):
-        dn[:] = [d for d in dn if not d.startswith(".")]
+        dn[:] = [d for d in dn if not d.startswith(".") and d != "node_modules"]
         for f in fn:
             if f == r.get("file"): txt = open(os.path.join(dp, f), encoding="utf-8", errors="replace").read()
     tags = [m.lower() for m in TAG.findall(txt)]
@@ -77,7 +77,7 @@ def one(run):
     best, size = None, 0
     ws = os.path.join(run, "ws")
     for dp, dn, fn in os.walk(ws):
-        dn[:] = [d for d in dn if not d.startswith(".")]
+        dn[:] = [d for d in dn if not d.startswith(".") and d != "node_modules"]
         for f in fn:
             if f.endswith((".html", ".svg")):
                 p = os.path.join(dp, f); s = os.path.getsize(p)

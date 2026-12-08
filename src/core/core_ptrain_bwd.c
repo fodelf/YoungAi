@@ -101,12 +101,13 @@ bool pt_run_alloc(ds4_engine *e, const pt_cfg *c, pt_run *r) {
     r->st.tsave = &r->save;
     const uint32_t TK = c->topk;
     r->tid = v41_alloc((uint64_t)cap * TK * 4, &ok); r->tp = v41_alloc((uint64_t)cap * TK * 4, &ok);
-    r->trest = v41_alloc((uint64_t)cap * 4, &ok); r->loss = v41_alloc((uint64_t)cap * 4, &ok);
+    r->trest = v41_alloc((uint64_t)cap * 4, &ok); r->loss = v41_alloc((uint64_t)cap * 4, &ok); r->wrow = v41_alloc((uint64_t)cap * 4, &ok);
     r->gxn = v41_alloc((uint64_t)cap * E * 4, &ok); r->gx = v41_alloc((uint64_t)cap * E * 4, &ok);
     r->ghc = v41_alloc((uint64_t)cap * HC * E * 4, &ok); r->gpre = v41_alloc((uint64_t)cap * HC * 4, &ok);
     r->gy = v41_alloc((uint64_t)cap * E * 4, &ok);
     r->T = v41_alloc((uint64_t)cap * K * 4, &ok); r->gT = v41_alloc((uint64_t)cap * K * 4, &ok);
-    r->loss_h = xmalloc((size_t)cap * 4);
+    r->loss_h = xmalloc((size_t)cap * 4); r->wrow_h = xmalloc((size_t)cap * 4);
+    r->dec_ids[0] = r->dec_ids[1] = -1;
     if (!ok) { fprintf(stderr, "ds4: [ptrain] 训练缓冲分配失败(maxlen %u)\n", cap); pt_run_free(r); }
     return ok;
 }
@@ -114,7 +115,7 @@ bool pt_run_alloc(ds4_engine *e, const pt_cfg *c, pt_run *r) {
 void pt_run_free(pt_run *r) {
     pt_pack_free(r);   /* 槽的视图指着批态的缓冲: 先摘槽再放批态 */
     pt_layer_free(r);
-    ds4_gpu_tensor **all[] = { &r->tid, &r->tp, &r->trest, &r->loss, &r->gxn, &r->gx, &r->ghc, &r->gpre, &r->gy, &r->T, &r->gT };
+    ds4_gpu_tensor **all[] = { &r->tid, &r->tp, &r->trest, &r->loss, &r->wrow, &r->gxn, &r->gx, &r->ghc, &r->gpre, &r->gy, &r->T, &r->gT };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (*all[i]) { ds4_gpu_tensor_free(*all[i]); *all[i] = NULL; }
     for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) {
         ds4_gpu_tensor **pl[] = { &r->gA[il], &r->gB[il], &r->mA[il], &r->vA[il], &r->mB[il], &r->vB[il], &r->save.moe_in[il], &r->save.hc_in[il], &r->save.pm_in[il] };
@@ -122,7 +123,7 @@ void pt_run_free(pt_run *r) {
     }
     r->st.tsave = NULL;
     v41_state_free(&r->st);   /* 放大器 A/B 与 ampT 在状态里, 由 v41_amp_free 一起放 */
-    free(r->loss_h); r->loss_h = NULL;
+    free(r->loss_h); r->loss_h = NULL; free(r->wrow_h); r->wrow_h = NULL;
 }
 
 /* 损失仍返回未归一的 KL 和；梯度按 loss_norm 选各段等权或本批各 token 等权(core_ptrain_norm.c)。
@@ -130,10 +131,29 @@ void pt_run_free(pt_run *r) {
 bool pt_loss_rows(const pt_cfg *c, pt_run *r, ds4_gpu_tensor *logits, uint32_t row, const pt_sample *s, uint32_t off, double *loss, uint32_t *ntok, ds4_gpu_tensor **glog) {
     const uint32_t m = s->m - off, V = DS4_N_VOCAB, TK = c->topk;   /* off = 落在前缀里的答案位(没有 logits 行), 表从第 off 位起 */
     const float scale = pt_loss_scale(c, r, m);
+    const bool dec_w = c->dec_boost > 1.f && pt_loss_is_training();
+    if (dec_w) {
+        for (uint32_t k = 0; k < m; k++) {
+            const size_t kk = (size_t)off + k;
+            const int32_t y = s->sids[s->sa0 + kk];
+            float w = 1.f;
+            if ((r->dec_ids[0] >= 0 && y == r->dec_ids[0]) || (r->dec_ids[1] >= 0 && y == r->dec_ids[1])) {
+                float py = 0.f, pmax = 0.f;
+                for (uint32_t q = 0; q < TK; q++) {
+                    const float pq = s->top_p[kk * TK + q];
+                    if (pq > pmax) pmax = pq;
+                    if (s->top_id[kk * TK + q] == y) py = pq;
+                }
+                if (py >= 0.5f && py >= pmax - 1e-6f) w = c->dec_boost;
+            }
+            r->wrow_h[k] = w;
+        }
+    }
     *glog = pt_rows(logits, row, m, V);
     bool ok = *glog && ds4_gpu_tensor_write(r->tid, 0, s->top_id + (size_t)off * TK, (uint64_t)m * TK * 4) &&
               ds4_gpu_tensor_write(r->tp, 0, s->top_p + (size_t)off * TK, (uint64_t)m * TK * 4) &&
               ds4_gpu_tensor_write(r->trest, 0, s->top_rest + off, (uint64_t)m * 4) &&
+              (!dec_w || ds4_gpu_tensor_write(r->wrow, 0, r->wrow_h, (uint64_t)m * 4)) &&
               pt_loss_kl(c, r, *glog, logits, row, m, scale) &&
               ds4_gpu_tensor_read(r->loss, 0, r->loss_h, (uint64_t)m * 4) &&
               pt_split_mask(c, r, *glog, off, m);

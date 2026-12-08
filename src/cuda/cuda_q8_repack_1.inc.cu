@@ -111,8 +111,18 @@ static float *cuda_q8_f32_ptr(
     return dev;
 }
 
+static volatile int g_cuda_fatal_error = 0;
+
+static int cuda_is_sticky_fatal(cudaError_t err) {
+    return err == cudaErrorIllegalAddress || err == cudaErrorLaunchFailure ||
+           err == cudaErrorIllegalInstruction || err == cudaErrorHardwareStackError ||
+           err == cudaErrorMisalignedAddress || err == cudaErrorInvalidAddressSpace ||
+           err == cudaErrorDeviceUninitialized;
+}
+
 static int cuda_ok(cudaError_t err, const char *what) {
     if (err == cudaSuccess) return 1;
+    if (cuda_is_sticky_fatal(err)) g_cuda_fatal_error = 1;
     fprintf(stderr, "ds4: CUDA %s failed: %s\n", what, cudaGetErrorString(err));
     return 0;
 }

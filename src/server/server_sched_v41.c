@@ -119,7 +119,10 @@ void v41_sched_run(server *s) {
             if (lanes[i].phase == 3) nd++;
             else if (!P || lanes[i].order < P->order) P = &lanes[i];
         }
-        if (P && (nd == 0 || t_dec >= t_chunk)) (void)sched_prefill(s, P, &nl, nd, &t_chunk, &t_dec);
+        if (P && (nd == 0 || t_dec >= t_chunk)) {
+            (void)sched_prefill(s, P, &nl, nd, &t_chunk, &t_dec);
+            if (server_gpu_fatal_stop()) break;
+        }
         nd = 0;
         for (int i = 0; i < cap; i++) {
             if (!lanes[i].j || lanes[i].phase != 3) continue;
@@ -130,6 +133,7 @@ void v41_sched_run(server *s) {
         const double t0 = now_sec();
         if (ds4_v41_multi_round(b, dreq, nd) != 0) {   /* 投机一轮(引擎投机关 / 没三塔时就是纯解码一步) */
             for (int i = 0; i < nd; i++) { lane_finish(dl[i], 1); nl--; }
+            if (server_gpu_fatal_stop()) break;
             continue;
         }
         for (int i = 0; i < nd; i++) {

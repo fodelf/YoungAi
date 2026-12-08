@@ -28,7 +28,7 @@ bool pt_cfg_load(pt_cfg *c, const char *path) {
     /* 多形式扩展缺省开(10-11 用户: 验证过的机制进默认, 不藏在 extra= 里): youngai 24 行 换问法 12 题 挂 ③ 6/12 → 11/12, 泛化留出 2.13 → 1.80; 代价 = 每题一次性改写 ~7 s + 每轮训练量 ×5~7。
      * expand=0 回到只训原料(老路逐位同) */
     c->expand = 4;
-    c->lr = 2e-4f; c->clip = 1.0f; c->init_std = 0.f;
+    c->lr = 2e-4f; c->clip = 1.0f; c->init_std = 0.f; c->dec_boost = 1.0f;
     c->vq_hot = 4; c->vq_knn = 16; c->vq_group = 5; c->vq_bs = 16; c->vq_check = 1; c->vq_frac = 0.005f; c->vq_docs = 4;   /* V 步缺省(见 pt_cfg.vq_*; vq_layers 不给 = 不走 V 步) */
     c->margin_p1 = 0.5f; c->margin_gap = 1.0f;   /* 边际项缺省(margin=0 关): p1 阈 0.5 = Same 缺口拆账里"教师拿得准"的线; δ 上限 1 nat = 学生 top-1 比对手高 e 倍 */
     char *b = pt_slurp(path);
@@ -115,7 +115,7 @@ bool pt_cfg_load(pt_cfg *c, const char *path) {
             }
         }
         else if (!strcmp(k, "lr")) c->lr = (float)atof(v); else if (!strcmp(k, "lr_b")) c->lr_b = (float)atof(v);
-        else if (!strcmp(k, "clip")) c->clip = (float)atof(v); else if (!strcmp(k, "rankprob")) c->rankprob = (float)atof(v);
+        else if (!strcmp(k, "clip")) c->clip = (float)atof(v); else if (!strcmp(k, "rankprob")) c->rankprob = (float)atof(v); else if (!strcmp(k, "dec_boost")) c->dec_boost = (float)atof(v);
         else if (!strcmp(k, "init_std")) c->init_std = (float)atof(v);
         else { fprintf(stderr, "ds4: --ptrain 不认识的配置项 %s\n", k); free(b); return false; }
     }

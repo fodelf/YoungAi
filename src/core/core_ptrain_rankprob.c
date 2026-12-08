@@ -14,8 +14,13 @@ bool pt_loss_config(const pt_cfg *c) {
     if (!isfinite(c->rankprob) || c->rankprob < 0.f || (c->rankprob > 0.f && (c->margin > 0.f || c->vq_nl || c->sample_n))) {
         fprintf(stderr, "ds4: rankprob要有限非负，不能与margin、V步或在线采样同时开\n"); return false;
     }
+    if (!isfinite(c->dec_boost) || c->dec_boost < 0.f || c->dec_boost > 64.f) {
+        fprintf(stderr, "ds4: dec_boost要在 [0, 64] 有限范围内\n"); return false;
+    }
     return true;
 }
+
+bool pt_loss_is_training(void) { return pt_keep_training; }
 
 bool pt_loss_mode(const pt_cfg *c, bool training) {
 #ifdef __APPLE__
@@ -28,16 +33,17 @@ bool pt_loss_mode(const pt_cfg *c, bool training) {
 
 bool pt_loss_kl(const pt_cfg *c, pt_run *r, ds4_gpu_tensor *g, ds4_gpu_tensor *logits,
                  uint32_t row, uint32_t m, float scale) {
+    const ds4_gpu_tensor *w = (pt_keep_training && c->dec_boost > 1.f) ? r->wrow : NULL;
 #ifndef __APPLE__
     if((c->diag==16 || c->diag==18) && pt_keep_training && pt_protect_mask())
         return ds4_gpu_bwd_kl_keepmargin_tensor(g,r->loss,logits,row,m,DS4_N_VOCAB,r->tid,r->tp,r->trest,
             c->topk,scale,pt_protect_mask(),c->margin,
             c->diag==18 && PT_TAIL_ALLKEEP?1.01f:c->margin_p1,c->margin_gap);
     return ds4_gpu_bwd_kl_rankprob_tensor(g, r->loss, logits, row, m, DS4_N_VOCAB,
-        r->tid, r->tp, r->trest, NULL, c->topk, scale, pt_rankprob_lambda);
+        r->tid, r->tp, r->trest, w, c->topk, scale, pt_rankprob_lambda);
 #else
     return ds4_gpu_bwd_kl_topk_tensor(g, r->loss, logits, row, m, DS4_N_VOCAB,
-        r->tid, r->tp, r->trest, NULL, c->topk, scale);
+        r->tid, r->tp, r->trest, w, c->topk, scale);
 #endif
 }
 #endif

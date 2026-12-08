@@ -227,6 +227,8 @@ uint64_t ds4_gpu_recommended_max_working_set_bytes(void);
 uint64_t ds4_gpu_current_allocated_bytes(void);
 /* 设备名(Metal: MTLDevice.name; CUDA: cudaDeviceProp.name), 初始化前是空串。服务端监控页(/metrics hardware_static.gpu_name)用。 */
 const char *ds4_gpu_device_name(void);
+/* 1 = CUDA 上下文已触发粘滞致命异常(Xid 13/43, IllegalAddress/LaunchFailure 等), 后续同步与释放会卡死或无意义, 服务端应退进程交由 OS 回收。 */
+int ds4_gpu_has_fatal_error(void);
 /* P2.1 cross-layer router prediction prefetch (project.md): register one routed
  * MoE layer's router metadata so the backend can re-evaluate the next layer's
  * router on the CPU during decode and issue async read-ahead for the predicted

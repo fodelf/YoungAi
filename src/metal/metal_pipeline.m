@@ -142,6 +142,7 @@ int ds4_gpu_device_name_contains(const char *needle) {
 }
 
 const char *ds4_gpu_device_name(void) { return g_metal_device_name; }
+int ds4_gpu_has_fatal_error(void) { return 0; }
 
 static int ds4_gpu_compile_tensor_probe(void) {
 #if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000

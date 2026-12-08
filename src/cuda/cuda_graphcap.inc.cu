@@ -256,7 +256,7 @@ void *ds4_gpu_host_alloc(uint64_t bytes) {
     if (cudaHostAlloc(&p, (size_t)bytes, cudaHostAllocMapped) != cudaSuccess) { (void)cudaGetLastError(); return NULL; }
     return p;
 }
-void ds4_gpu_host_free(void *p) { if (p) (void)cudaFreeHost(p); }
+void ds4_gpu_host_free(void *p) { if (p && !g_cuda_fatal_error) (void)cudaFreeHost(p); }
 
 void ds4_gpu_token_graph_set_pos(uint32_t pos) { g_tok_launch_pos = pos; }
 int ds4_gpu_token_graph_begin(void) {
@@ -386,6 +386,7 @@ int ds4_gpu_token_graph_precapture_end(uint32_t pos, int need_logits, int encode
 
 int ds4_gpu_begin_commands(void) { return 1; }
 int ds4_gpu_flush_commands(void) {
+    if (g_cuda_fatal_error) return 0;
     /* 在 token-graph capture 期间, flush(全设备同步)既非法也无意义 —— 图作为整体
      * 执行, 中途没有 host 可见状态。capture 态直接成功返回。 */
     cudaStreamCaptureStatus cs = cudaStreamCaptureStatusNone;
@@ -397,13 +398,17 @@ int ds4_gpu_flush_commands(void) {
     return cuda_ok(cudaDeviceSynchronize(), "flush");
 }
 int ds4_gpu_end_commands(void) {
+    if (g_cuda_fatal_error) return 0;
     /* capture 期间全设备同步既非法也无意义(图整体执行), 直接成功返回。 */
     cudaStreamCaptureStatus cs = cudaStreamCaptureStatusNone;
     if (cudaStreamIsCapturing(cudaStreamPerThread, &cs) == cudaSuccess &&
         cs == cudaStreamCaptureStatusActive) return 1;
     return cuda_ok(cudaDeviceSynchronize(), "end commands");
 }
-int ds4_gpu_synchronize(void) { return cuda_ok(cudaDeviceSynchronize(), "synchronize"); }
+int ds4_gpu_synchronize(void) {
+    if (g_cuda_fatal_error) return 0;
+    return cuda_ok(cudaDeviceSynchronize(), "synchronize");
+}
 /* TP rendezvous: CUDA has no MTLSharedEvent fast path, but ds4_gpu_flush_commands
  * already does a full device sync, so by the time the host waits the results are
  * visible. signal returns a nonzero token; host_wait is a no-op success. */

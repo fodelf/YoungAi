@@ -380,6 +380,7 @@ int primer_copy_step(server *s, primer_copy *cm, const char *stopchars, int stop
 int primer_divergence_token(server *s, int exclude_tok);
 void generate_job(server *s, job *j);
 bool enqueue(server *s, job *j);
+bool server_gpu_fatal_stop(void);
 void *worker_main(void *arg);
 void append_model_json_values(buf *b, const char *id, const char *name, int ctx, int default_tokens);
 void *client_main(void *arg);

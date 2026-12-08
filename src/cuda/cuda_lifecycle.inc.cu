@@ -3,6 +3,7 @@
  */
 static char g_cuda_device_name[256];   /* ds4_gpu_device_name: 服务端监控页报设备名 */
 const char *ds4_gpu_device_name(void) { return g_cuda_device_name; }
+int ds4_gpu_has_fatal_error(void) { return g_cuda_fatal_error; }
 
 int ds4_gpu_init(void) {
     int dev = 0;
@@ -50,6 +51,10 @@ int ds4_gpu_init(void) {
 }
 
 void ds4_gpu_cleanup(void) {
+    if (g_cuda_fatal_error) {
+        fprintf(stderr, "ds4: fatal CUDA context error active, skipping GPU teardown to avoid hang\n");
+        return;
+    }
     (void)cudaDeviceSynchronize();
     cuda_tier_shutdown();
     if (g_cublas_ready) {
@@ -188,7 +193,7 @@ ds4_gpu_tensor *ds4_gpu_tensor_view(const ds4_gpu_tensor *base, uint64_t offset,
 
 void ds4_gpu_tensor_free(ds4_gpu_tensor *tensor) {
     if (!tensor) return;
-    if (tensor->owner && tensor->ptr) (void)cudaFree(tensor->ptr);
+    if (tensor->owner && tensor->ptr && !g_cuda_fatal_error) (void)cudaFree(tensor->ptr);
     free(tensor);
 }
 
@@ -197,7 +202,7 @@ uint64_t ds4_gpu_tensor_bytes(const ds4_gpu_tensor *tensor) {
 }
 
 void *ds4_gpu_tensor_contents(ds4_gpu_tensor *tensor) {
-    if (!tensor) return NULL;
+    if (!tensor || g_cuda_fatal_error) return NULL;
     (void)cudaDeviceSynchronize();
     return tensor->ptr;
 }

@@ -249,8 +249,10 @@ int ds4_gpu_v41_routed_moe_tensor(ds4_gpu_tensor *out, const void *model_map, ui
         if (off0 && off0 + 8 <= blob_bytes) { uint16_t n16; memcpy(&n16, bh + off0 + 6, 2); nc = n16; }
     }
     /* 缓存命中优先(2026-09-20): 封顶模式下整映射不注册, 装进缓存的层仍从设备副本读; 未命中而整映射已注册/已拷
-     * ⇒ 旧路(UVA 映射指针, 与改前逐字节同); 两者皆无 ⇒ 下面的逐层流式路 —— 封顶模式装不下的层就靠这一条。 */
-    if (!blob && (g_model_registered || g_model_device_owned)) {
+     * ⇒ 旧路(UVA 映射指针, 与改前逐字节同); 两者皆无 ⇒ 下面的逐层流式路 —— 封顶模式装不下的层就靠这一条。
+     * ★统一内存机器(cuda_unified_memory_host)遇 avail_floor 停缓时: g_model_registered 已为 1, 但余下未缓层若是文件映射
+     * cudaHostRegister 仍会走 nvidia_uvm 缺页 → filemap_fault → NV_ERR_NO_MEMORY / Xid 13, 必须也落到下面的 v41_stage_fill 锁页暂存。 */
+    if (!blob && (g_model_device_owned || (g_model_registered && !cuda_unified_memory_host()))) {
         blob = (const uint8_t *)cuda_model_range_ptr(model_map, blob_offset, blob_bytes, "v41 vq blob");
         if (!blob) return 0;
     }

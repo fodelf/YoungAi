@@ -1,6 +1,9 @@
 /* server_batch.c — 机械拆分自 ds4_server.c (12247-12448 行): 任务队列与并发批处理。 */
 
 #include "server_internal.h"
+#ifndef DS4_NO_GPU
+#include "ds4_gpu.h"
+#endif
 
 bool enqueue(server *s, job *j) {
     pthread_mutex_lock(&s->mu);
@@ -200,6 +203,17 @@ static void generate_jobs_batched(server *s, job **jobs, uint32_t n) {
     }
 }
 
+bool server_gpu_fatal_stop(void) {
+#ifndef DS4_NO_GPU
+    if (ds4_gpu_has_fatal_error()) {
+        server_log(DS4_LOG_DEFAULT, "ds4-server: fatal sticky GPU error, stopping server to release GPU context and lock");
+        if (!g_stop_requested) stop_signal_handler(SIGTERM);
+        return true;
+    }
+#endif
+    return false;
+}
+
 void *worker_main(void *arg) {
     server *s = arg;
     /* V4.1 + --batch N(≥2): 整个 worker 交给并发调度器(server_sched_v41.c); 下面的 V4 合批快路与单 job 圈不再走 */
@@ -221,10 +235,15 @@ void *worker_main(void *arg) {
                 nanosleep(&ts, NULL);
             }
             const uint32_t extra = dequeue_batchable(s, batch + 1, (uint32_t)s->batch_max - 1u);
-            if (extra > 0) { generate_jobs_batched(s, batch, extra + 1u); continue; }
+            if (extra > 0) {
+                generate_jobs_batched(s, batch, extra + 1u);
+                if (server_gpu_fatal_stop()) break;
+                continue;
+            }
         }
         generate_job(s, j);
         job_finish(j);
+        if (server_gpu_fatal_stop()) break;
     }
     return NULL;
 }

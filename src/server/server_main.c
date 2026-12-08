@@ -266,6 +266,7 @@ int main(int argc, char **argv) {
     }
 
     server_log(DS4_LOG_DEFAULT, "ds4-server: shutdown requested, draining requests");
+    alarm(10);   /* 保底硬时限: GPU 卡死/客户端未断时 10s 后由内核终止并立刻释放端口与 /tmp/ds4.lock */
     pthread_mutex_lock(&s.mu);
     s.stopping = true;
     pthread_cond_broadcast(&s.cv);

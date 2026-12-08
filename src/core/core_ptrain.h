@@ -80,6 +80,7 @@ typedef struct {
     int32_t dbg_layer;             /* ≥0 = 该层 ffn 半层反传逐步打梯度范数(第一题那几行, core_ptrain_layer.c pt_dbg), 定位哪一步把梯度算大; 缺省 -1 */
     uint32_t poison;               /* 1 = 毒值测试: 每层反传前把梯度暂存整块、状态第 n 行以后、本层窗口填 NaN, 哪层先出 NaN = 那层读了没写过的内存 */
     float lr, lr_b, clip, init_std; /* lr_b=0 沿用 lr；诊断双学习率时只改变 B 的更新。 */
+    float dec_boost;               /* dec_boost(>1 开启, 缺省 1 关): 仅训练期对 EOS/</think> 决策位放大损失与梯度权重, 评估保持 unweighted KL */
 } pt_cfg;
 
 /* 一个教师上下文块(同一份 context 的题共一块): 教师序列 = 材料 + 空行 + 问题, 同块的题共享前 lcp 个 token(前缀快照的依据)。
@@ -196,9 +197,9 @@ typedef struct {
     uint32_t K;      /* A/B 的总行数 = k2 + rank */
     uint32_t k2;     /* 前 k2 行是挂着的 ② 的低秩件(冻结: 梯度每步清零, 落盘不写; 11-01 ③ 叠 ②); ② 无低秩 / 训 ② 本身时 0 */
     ds4_gpu_tensor *gA[DS4_MAX_LAYER], *gB[DS4_MAX_LAYER], *mA[DS4_MAX_LAYER], *vA[DS4_MAX_LAYER], *mB[DS4_MAX_LAYER], *vB[DS4_MAX_LAYER];
-    ds4_gpu_tensor *tid, *tp, *trest, *loss;   /* 一个样本的教师表 / 逐行损失(设备) */
+    ds4_gpu_tensor *tid, *tp, *trest, *loss, *wrow;   /* 一个样本的教师表 / 逐行损失 / 逐行权重(设备) */
     ds4_gpu_tensor *gxn, *gx, *ghc, *gpre, *gy, *T, *gT;   /* 反传暂存(按 maxlen 行); ghc/gpre 在多层模式下 = 逐层往下传的 g_hc / g_pre_mix */
-    float *loss_h;
+    float *loss_h, *wrow_h;
     uint64_t grad_tokens;          /* 本次 pt_run_list 的有效目标总数；0 = 单题诊断，按该题目标数归一。退出批次后恢复。 */
     /* 决策位读数(10-22, docs/think_close.md §4): dec_on 期间 pt_loss_rows 把目标是 dec_ids(EOS / </think>)的位单独累计 —— 这几位的 KL 与教师给它的 p。
      * 为什么: 留出 KL 是逐位平权, 一道题几百位里决策位只有一位, 量化把它压 4~22 倍在总 KL 里看不见(10-17 的 ③ 留出 −46% 而生成纹丝不动) */
@@ -266,6 +267,7 @@ bool pt_geometry_project(const pt_cfg *c, pt_run *r, pt_geometry *g, double *gno
 double pt_geometry_reference(const pt_geometry *g);
 bool pt_loss_mode(const pt_cfg *c, bool training);
 bool pt_loss_config(const pt_cfg *c);
+bool pt_loss_is_training(void);
 bool pt_loss_kl(const pt_cfg *c, pt_run *r, ds4_gpu_tensor *g, ds4_gpu_tensor *logits, uint32_t row, uint32_t m, float scale);
 
 /* core_ptrain_layer.c: 多层模式。alloc 分逐层缓冲与前向存档(层入口 hc/pre_mix/组号, engram 层另存门输入); bwd 从 r->ghc/r->gpre
