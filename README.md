@@ -141,8 +141,8 @@ Open `http://<host>:8000/` → *Models* → *Assistant* (mobile HTTPS setup: [`d
 git clone https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main && make
 bash gguf-tools/scripts/hf_install.sh download --dir ~/youngai
 M=~/youngai/model/DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative
-./ds4-server --metal -m $M.gguf --zchain $M-grrb-code_fit_n15360-engine \
-    --posttrain ~/youngai/model/posttrain-code-20261022 \
+./ds4-server --metal -m $M.gguf --zchain $M-grrb-restore_fit_n15360-engine \
+    --posttrain ~/youngai/model/posttrain-restore-20261208 \
     --engram-dir ~/youngai/deepseek-engram --mem-budget-mb 110000 --port 8000
 ```
 
@@ -150,7 +150,7 @@ M=~/youngai/model/DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative
 
 ```sh
 curl -fsSLO https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/resolve/main/install.sh
-bash install.sh --posttrain          # --endpoint https://hf-mirror.com for mirror
+bash install.sh                      # restore stack + posttrain-restore-20261208 default (--no-posttrain to skip, --endpoint https://hf-mirror.com for mirror)
 ```
 
 Prebuilt binaries and plug-in overlays live on [Hugging Face](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017); manual and low-VRAM setup: [Technical Notes §7](docs/TECHNICAL.md#7-running-by-hand).

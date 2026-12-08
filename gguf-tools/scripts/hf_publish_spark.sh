@@ -67,20 +67,20 @@ INSTALL="$ROOT/gguf-tools/scripts/hf_install.sh"
 ins_var(){ sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$INSTALL"; }   # 带引号与不带引号的赋值都认(GGUF="…" / PART_BASE=…)
 GGUF_NAME=$(ins_var GGUF); VISION_NAME=$(ins_var VISION)
 [ -n "$GGUF_NAME" ] && [ -n "$VISION_NAME" ] || die "install.sh 缺 GGUF= 或 VISION="
-AMP_NAMES=$(sed -n 's/^ *[a-z]*) *echo "\(DeepSeek-[^"]*-engine\)";;$/\1/p' "$INSTALL")
+AMP_NAMES=$(sed -n '/^ *restore)/d; s/^ *[a-z]*) *echo "\(DeepSeek-[^"]*-engine\)";;$/\1/p' "$INSTALL")
 # ③: 仓库里的目录名与配哪个领域只从 install.sh 读; 本机源目录(选中的那一轮 ckpt)和它训练时挂的 ② 写在这里 —— 换 ③ 只改这两行 + install.sh 两行。
 # Mac 上发: 把这两个目录按同样的相对路径拷到 Mac 仓库的 gguf/v41/ 下(gguf/ 不进 git)。
 PT_WANT=$(ins_var POSTTRAIN)          # 空 = 这一版底座不发 ③
 PT_DOMAIN=$(ins_var POSTTRAIN_DOMAIN)
-PT_SRC="$V41/posttrain/fp-formal2-A-B-M-L0-39-lr2e-4-e2-1022/ckpt_e02"
-PT_ZD="$V41/DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-code_fit_n15360-engine.1018"
 # 还原侧车(spark 默认挂的那份: ② 式增益 + ③ 式秩 64 修正一个目录, 修正之后按轮向官方 API 学, 见 restore_B_api_round_spark.sh)。
-# 不在 install.sh 的 sidecar_of 表里(--domain 选不到), 用户靠 install.sh "除分块外整仓下载"拿到, 传 ds4-server --zchain 用
+# 通过 --domain restore(默认)下载, 传 ds4-server --zchain 用
 RS_NAME="DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine"
-# 还原配对后训练包 ③(11-29 晚升版, Round 187 pt-vl187/candidate: 在 vl186 全层大脑基础上混入 122 条真实 10k+ Agent DSML 工具调用轨迹 + 纯代码 510GB FP 锚 + 完整 On-Policy 精调 L0-39 秩 64 amp + L10-29 索引补丁 + 无偏 BF16 出口头 FP4x32 残差 head_fp4.bin, 469.09 MB):
-# 用户用法写在 README: ds4-server --zchain <还原侧车> --posttrain <这个目录>; install.sh 的 --posttrain 仍是配编程侧车的那份 ③, 这份不进它
-VQ_NAME="posttrain-restore-20261129"
-VQ_SRC="$V41/posttrain/pt-vl187/candidate"
+PT_SRC="$V41/posttrain/pt-r238/candidate"
+PT_ZD="$V41/$RS_NAME"
+# 还原配对后训练包 ③(2026-12-08 升版 r238-dsh-silhouette-critique, 2-stage FP4x32 447.79 MB):
+# 在 r228 基础上经零泄漏哺乳动物轮廓+弯肘/弯腿 IK+自省修改轨迹 + 510 GB FP 教师端到端微调 L0-39 MoE amp + L10-29 索引补丁 + head_fp4.bin(无偏 exit, 无 exit_ctrl):
+VQ_NAME="posttrain-restore-20261208"
+VQ_SRC="$V41/posttrain/pt-r238/candidate"
 CAL_NAME="posttrain-cal-20261202"
 CAL_SRC="$V41/posttrain_cal/over-refusal-cal-v1/ckpt_e02"
 pt_sidecar(){ sed -n "s/^ *$PT_DOMAIN) *echo \"\(DeepSeek-[^\"]*-engine\)\";;\$/\1/p" "$INSTALL"; }   # POSTTRAIN_DOMAIN 在仓库里的侧车目录名
@@ -457,7 +457,7 @@ case "$CMD" in
     if remote_same "$VQ_NAME" "$D"; then LOG "远端 $VQ_NAME 已与本机逐字节同, 跳过"; exit 0; fi
     t0=$(date +%s); LOG "$VQ_NAME (amp $na 层 + 补丁 $n 层 + 出口件, $(du -sb "$D" 2>/dev/null | cut -f1 || du -sk "$D" | cut -f1) B) ← $VQ_SRC"
     run_with_stall_guard "$STALL_S" "$PLOG" ${NOXET[@]+"${NOXET[@]}"} "$HF" upload "$REPO" "$D" "$VQ_NAME" --repo-type model \
-        --commit-message "Restore post-training package ($VQ_NAME, pt-vl187, 469.1 MB): L0-39 rank-64 MoE brain (Agent 10k DSML tool trajectories + 510GB FP On-Policy + pure-code anchors) + L10-29 index patch + unbiased BF16 lm_head FP4x32 residual (code KL 0.2030, WT2 82.23%/0.550, svgheld KL 0.0775, graphics 89.56%); load with ds4-server --zchain <restore sidecar> --posttrain $VQ_NAME" \
+        --commit-message "Restore post-training package ($VQ_NAME, r238b, 447.8 MB): 2-stage FP4x32 L0-39 MoE amp residual + L10-29 index patch + unbiased BF16 lm_head FP4x32 residual (code_judge smin 0.8498, official_pel1 smin 0.9330, coord smin 0.7938, graphics_judge smin 0.9058, pf_code_close 0.5347, pel_simpl 0.8966); load with ds4-server --zchain <restore sidecar> --posttrain $VQ_NAME" \
         || { tail -c 600 "$PLOG" | tr '\r' '\n' | grep -v '^\s*$' | tail -5; die "$VQ_NAME 上传失败(完整输出 $PLOG; 重跑同一条就是续传)"; }
     remote_same "$VQ_NAME" "$D" || die "传完远端与本机仍不逐字节同(看上一行)"
     LOG "VQPATCH_DONE $(( $(date +%s) - t0 ))s https://huggingface.co/$REPO/tree/main/$VQ_NAME";;

@@ -681,22 +681,24 @@ It was what the Spark ran by default from Nov 3 (`serve_pick.txt` carries the `-
 general English −0.6 pp (3 of 512 tokens). We pick versions by the code ruler and only report general English, with
 80% as the floor it may not cross.
 
-**Full-brain post-training package** (repository directory `posttrain-restore-20261129`, 469.1 MB, default on the Spark
-since Nov 29, replacing `posttrain-restore-20261125`): unfreezes the 40-layer rank-64 MoE correction (`amp_L00..39.bin`, 104.9 MB)
-for end-to-end backpropagation through the live layers 10–29 index patch (12.6 MB) and the unbiased `FP4x32` residual of the
-factory `BF16` output head minus `q4_K` (`head_fp4.bin`, 351.6 MB, `alpha = 1.0`, recovering 98.8% of `lm_head` variance),
-removing the code-specialized `exit_ctrl.bin` (30.5 MB) and training L00–L39 on **510 GB FP-teacher On-Policy student rollouts,
-pure-code FP anchors, and 122 real 10k-context Agent DSML tool-calling trajectories with a margin objective** (`pt-vl187/candidate`):
+**Full-brain post-training package** (repository directory `posttrain-restore-20261208`, 447.8 MB, default on the Spark
+and via `install.sh` since Dec 8, superseding `posttrain-restore-20261129`): builds atop `posttrain-restore-20261129`
+(`L00–L39` MoE adapters, layers 10–29 index patch, and unbiased `head_fp4.bin`, without `exit_ctrl.bin`) and stacks a
+2-stage `FP4x32` rank-128 extension (`pt-r238/candidate`) fine-tuned end to end against the 510 GB FP teacher on
+zero-leak mammal SVG anatomy/IK critique rollouts and verified anchors (`code_judge` Σmin `0.8498`, `official_pel1` Σmin
+`0.9330`, coordinate region Σmin `0.7938`, `graphics_judge` Σmin `0.9058`, `pf_code_close 0.5347`, `pel_simpl 0.8966`).
+For comparison against `①+②+③` (`101 MB` rank-64 code adapter), the Nov 29 baseline (`posttrain-restore-20261129`,
+469.1 MB `pt-vl187/candidate`) scored:
 
 | | Same top-1 | Σmin | Mean KL | PPL ratio |
 |---|---:|---:|---:|---:|
 | Code judge slice, 15,360 | 85.83% | 0.850 | **0.2030** | **1.053** |
 | WikiText-2, 512 | **82.23%** | 0.793 | **0.550** | **1.239** |
 
-Graphics, unseen SVG, On-Policy, and Agent tool-calling improve together: `graphics_judge` reaches `89.56%` (KL `0.0897`),
-`svgheld_003` hits an all-time low KL `0.0775`, `official_pel1` hits an all-time low PPL `1.792` (ratio `1.052`),
-On-Policy `local_pel_v1` drops to KL `0.0439`, and in real Assistant `think=true` tool-call testing, thinking length shrinks
-`72.5%` (calling `write_file` cleanly in `146s`).
+On that Nov 29 baseline, `graphics_judge` reached `89.56%` (KL `0.0897`), `svgheld_003` hit KL `0.0775`, `official_pel1`
+hit PPL `1.792` (ratio `1.052`), On-Policy `local_pel_v1` dropped to KL `0.0439`, and `posttrain-restore-20261208`
+(`r238b`, `447.8 MB` in 2-stage `FP4x32`) lifts `official_pel1` Σmin to `0.9330` and `graphics_judge` Σmin to `0.9058`
+while cutting adapter size by `21.3 MB`.
 
 **Restoration progression ladder** ("Same top" means our model and the 510 GB original rank the exact same top-1 token; code is 15,360 held-out tokens across 30 languages; general English is WikiText-2, 512 tokens):
 
@@ -862,7 +864,7 @@ The one-command installer and its options are in the [README](../README.md#quick
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-sci_fit_n15360-engine/` | ② science sidecar: gains on 40 layers, router bias on 30 layers |
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine/` | Restore sidecar (145 MB): gains + router biases (40 MB) and rank-64 correction (105 MB) in one directory |
 | `posttrain-code-20261022/` | ③ post-training file, 101 MB: `amp_L00.bin` … `amp_L39.bin` (rank 64 per layer, f32) + `base.fnv` (the code sidecar's fingerprint); pairs with the code sidecar only |
-| `posttrain-restore-20261129/` | Full-brain post-training package (469.1 MB): pairs with the restore sidecar (layer 10–29 index patch + `head_fp4.bin` + 40-layer rank-64 `amp`) |
+| `posttrain-restore-20261208/` | Default full-brain post-training package (447.8 MB, `r238b`, 2-stage `FP4x32`): pairs with the restore sidecar (layer 10–29 index patch + `head_fp4.bin` + 40-layer `amp`); `posttrain-restore-20261129/` stays as the previous Nov 29 snapshot |
 | `posttrain-cal-20261202/` | Optional over-refusal calibration overlay (52.4 MB, `base.fnv = 15b450a63f12242c 65`); pairs with the restore sidecar via `--posttrain-cal` |
 | `bin/ds4`, `bin/ds4-server` | Prebuilt DGX Spark (`linux-aarch64`, CUDA 13) binaries with Strata v5, DSE4 v2 Engram, and `--posttrain-cal` enabled |
 | `bin/darwin-arm64/ds4`, `bin/darwin-arm64/ds4-server` | Prebuilt Apple Silicon (`darwin-arm64`, Metal) binaries with Strata v5, DSE4 v2 Engram, and `--posttrain-cal` enabled |
@@ -960,11 +962,11 @@ Started from the source tree they are there; an install made by `install.sh` has
 ./bin/ds4-server … --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-code_fit_n15360-engine \
     --posttrain posttrain-code-20261022
 
-# Restore sidecar + full-brain post-training (469.1 MB) + optional over-refusal calibration (52.4 MB)
+# Restore sidecar + default full-brain post-training (447.8 MB) + optional over-refusal calibration (52.4 MB)
 hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-20261202/*" --local-dir ~/youngai/model
 ./bin/ds4-server --cuda -m DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf \
     --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine \
-    --posttrain posttrain-restore-20261129 \
+    --posttrain posttrain-restore-20261208 \
     --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
     --engram-dir /data/DeepSeek-V4.1-Flash-1017 --mem-budget-mb 110000 --port 8000
 # In Studio, copy or symlink posttrain-cal-20261202 into gguf/v41/posttrain_cal/posttrain-cal-20261202/ so matching loads enable it by default.

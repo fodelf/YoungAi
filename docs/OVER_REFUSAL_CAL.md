@@ -78,7 +78,7 @@ hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-
 
 ./ds4-server --cuda -m gguf/v41/<model>.gguf \
   --zchain <还原侧车目录> \
-  --posttrain <posttrain-restore-20261129 目录> \
+  --posttrain <posttrain-restore-20261208 目录> \
   --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
   --engram-dir <engram目录> --mem-budget-mb 110000 --port 8000
 ```

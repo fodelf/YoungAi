@@ -561,7 +561,7 @@ KL 0.5149 → 0.5131、top-1 一致率 74.56% → 74.77%；除注意力核外其
 11 月 3 日起曾作为 Spark 默认（`serve_pick.txt` 里带 `--posttrain` 那两行）：编程 KL 降 1.4%，通用英文退 0.6 个点
 （512 个 token 里差 3 个）。我们按编程尺选版本，通用英文只报数，守的底线是 80%。
 
-**全层大脑后训练还原包**（仓库目录 `posttrain-restore-20261129`，469.1 MB，11 月 29 日起作为 Spark 默认，取代 11 月 25/27 日的 `posttrain-restore-20261125`）：将 11 月 8 日起冻结的 40 层秩 64 MoE 修正（`amp_L00..39.bin`，104.9 MB）解冻，挂着第 10～29 层索引补丁（`12.6 MB`）与出厂 `BF16` 出口头减 `q4_K` 的 `FP4x32` 全秩残差（`head_fp4.bin`，`351.6 MB`，恢复出口头 98.8% 量化方差、`alpha = 1.0`），卸除偏科代码 Top-1 的 `exit_ctrl.bin`（`30.5 MB`），改用 **510 GB FP 原件打分的学生自生成 On-Policy 轨迹 + 纯代码 FP 锚 + 122 条真实 10k+ 上下文 Agent DSML 工具调用轨迹 + Margin 目标**端到端反传 L00–L39（`pt-vl187/candidate`）：
+**全层大脑后训练还原包**（仓库目录 `posttrain-restore-20261208`，`447.8 MB`，12 月 8 日起作为 Spark 与 `install.sh` 默认，接替 11 月 29 日的 `posttrain-restore-20261129` `469.1 MB`）：在 `posttrain-restore-20261129`（L00–L39 MoE 修正 + 第 10～29 层索引补丁 `vqpatch_L10..29` + `head_fp4.bin`，无偏科 `exit_ctrl.bin`）的基础上采用 2-stage `FP4x32` 打包与零泄漏哺乳动物 SVG 轮廓/IK 自审轨迹（`pt-r238/candidate`）端到端微调，`code_judge Σmin 0.8498`、`official_pel1 Σmin 0.9330`、`coord Σmin 0.7938`、`graphics_judge Σmin 0.9058`、`pf_code_close 0.5347`、`pel_simpl 0.8966`，且体积再减 `21.3 MB`。以下为 11 月 29 日基线（`posttrain-restore-20261129`，`pt-vl187/candidate`）全量对照读数：
 
 | | Same top-1 | Σmin | 平均 KL | PPL 比值 |
 |---|---:|---:|---:|---:|
@@ -725,7 +725,7 @@ GPQA（80.0 ± 7.3，对方 85–88）和 HMMT（50.0 ± 13.4，对方 54–63�
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-sci_fit_n15360-engine/` | ② 科研侧车：增益 40 层，路由偏置 30 层 |
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine/` | 还原侧车（145 MB）：同一目录整合增益 + 路由偏置（40 MB）与秩 64 修正（105 MB） |
 | `posttrain-code-20261022/` | ③ 后训练文件，101 MB：`amp_L00.bin` … `amp_L39.bin`（每层秩 64，f32）+ `base.fnv`（编程侧车的指纹）；只配编程侧车 |
-| `posttrain-restore-20261129/` | 全层大脑后训练包（469.1 MB）：配对还原侧车（第 10–29 层索引补丁 + `head_fp4.bin` + 40 层秩 64 `amp`） |
+| `posttrain-restore-20261208/` | 默认全层大脑后训练包（447.8 MB，`r238b`，2-stage `FP4x32`）：配对还原侧车（第 10–29 层索引补丁 + `head_fp4.bin` + 40 层 `amp`）；`posttrain-restore-20261129/` 保留为上一版本对照 |
 | `posttrain-cal-20261202/` | 可选过度拒答校准包（52.4 MB，`base.fnv = 15b450a63f12242c 65`），配对还原侧车，通过 `--posttrain-cal` 挂载 |
 | `bin/ds4`、`bin/ds4-server` | DGX Spark（`linux-aarch64` CUDA 13）预编译二进制，内置 Strata v5、DSE4 v2 Engram 与 `--posttrain-cal` 支持 |
 | `bin/darwin-arm64/ds4`、`bin/darwin-arm64/ds4-server` | Apple Silicon（`darwin-arm64` Metal）预编译二进制，内置 Strata v5、DSE4 v2 Engram 与 `--posttrain-cal` 支持 |
@@ -806,11 +806,11 @@ SIDECAR=DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-vqfin41_vqhalf_a_n81
 ./bin/ds4-server … --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-code_fit_n15360-engine \
     --posttrain posttrain-code-20261022
 
-# 还原侧车 + 全层大脑后训练包（469.1 MB）+ 可选过度拒答校准包（52.4 MB）
+# 还原侧车 + 默认全层大脑后训练包（447.8 MB）+ 可选过度拒答校准包（52.4 MB）
 hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-20261202/*" --local-dir ~/youngai/model
 ./bin/ds4-server --cuda -m DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf \
     --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine \
-    --posttrain posttrain-restore-20261129 \
+    --posttrain posttrain-restore-20261208 \
     --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
     --engram-dir /data/DeepSeek-V4.1-Flash-1017 --mem-budget-mb 110000 --port 8000
 # 在工作台使用：将 posttrain-cal-20261202 拷贝或软链至 gguf/v41/posttrain_cal/posttrain-cal-20261202/，加载匹配模型时默认开启。

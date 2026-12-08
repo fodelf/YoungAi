@@ -12,8 +12,8 @@
 #                                    workbench loads one only while it speaks a line and frees it right after
 #                                    seg/mobile_sam.pt (41 MB, MobileSAM, Apache-2.0, from huggingface.co/dhkim2810/MobileSAM) is
 #                                    the workbench's point-prompt segmenter for edit_image; ds4-seg loads it per edit and exits
-#   bash install.sh --domain law    the same, serving with the law sidecar instead of the coding one
-#                                    (domains: finance, code, law, medicine, science)
+#   bash install.sh --domain law    the same, serving with the law sidecar instead of the restore stack
+#                                    (domains: restore, code, finance, law, medicine, science)
 #   bash install.sh --no-start       everything except starting the server
 #   bash install.sh start | stop | status
 #   bash install.sh download         download only, on any machine (no hardware check, no server start); the
@@ -23,8 +23,8 @@
 #                                    · seg NAME TOTAL HAVE
 #
 # Options:
-#   --domain NAME      which domain sidecar the server loads (docs/TECHNICAL.md §3): code (default), finance, law, medicine,
-#                      science, or none (bare base). Every sidecar is downloaded (~40 MB each), so switching is just: stop, start --domain X
+#   --domain NAME      which domain sidecar the server loads (docs/TECHNICAL.md §3): restore (default), code, finance,
+#                      law, medicine, science, or none (bare base). Switching is just: stop, start --domain X
 #   --dir DIR          install directory (default: $HOME/youngai); needs ~325 GB free, ~122 GB with --engram-dir
 #   --engram-dir DIR   you already have the two official n-gram shards (a folder holding
 #                      model-00047-of-00048.safetensors and model-00048-of-00048.safetensors): use them where they
@@ -36,8 +36,9 @@
 #   --port N           listen port (default 8000)
 #   --endpoint URL     Hugging Face endpoint for the downloads, e.g. https://hf-mirror.com
 #   --pip-index URL    package index, used only if the `hf` CLI has to be installed first
-#   --posttrain        also load the post-training file published with this base (~101 MB, docs/TECHNICAL.md §4.3). It was
-#                      trained on top of the code sidecar, so it implies --domain code and refuses any other domain
+#   --posttrain        also load the default full-brain post-training package (~447.8 MB, enabled by default with
+#                      --domain restore; --no-posttrain skips it)
+#   --no-posttrain     do not load the post-training package when starting the server
 #   --no-xet           download over the plain LFS channel instead of Xet (use it if downloads keep failing with
 #                      "peer closed connection": some proxies cut Xet transfers)
 #
@@ -63,6 +64,7 @@ PART_EXTRA=24
 # Domain → sidecar directory in this repository. A new domain = one more line here (and in the README quality table).
 sidecar_of() {
     case "$1" in
+        restore) echo "DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine";;
         finance) echo "DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-vqfin41_vqhalf_a_n8192-engine";;
         code)    echo "DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-code_fit_n15360-engine";;
         law)     echo "DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-law_fit_n15360-engine";;
@@ -72,12 +74,12 @@ sidecar_of() {
         *)       return 1;;
     esac
 }
-DOMAINS="finance | code | law | medicine | science | none"
+DOMAINS="restore | code | finance | law | medicine | science | none"
 # ③ published in this repository and the domain whose sidecar it was solved on (its base.fnv is that sidecar's
 # fingerprint); the engine refuses any other pairing, but only after a 2-minute load — so the script refuses first.
 # Empty = none for this base. One assignment per line: hf_publish_spark.sh reads POSTTRAIN= / POSTTRAIN_DOMAIN= from this file.
-POSTTRAIN="posttrain-code-20261022"
-POSTTRAIN_DOMAIN="code"
+POSTTRAIN="posttrain-restore-20261208"
+POSTTRAIN_DOMAIN="restore"
 # The image tool's segmenter is fetched from its authors' repository, not re-published in ours (it is their file under their
 # license). The workbench looks for <dir>/model/seg/mobile_sam.pt (src/assistant/tools/tool_image.c); without it edit_image still
 # works, but falls back to picking regions by colour, which bleeds into backgrounds of a similar shade.
@@ -93,8 +95,8 @@ START_FLOOR_MB=100000  # MemAvailable needed before loading (an idle DGX Spark s
 RUN_FLOOR_MB=10000     # MemAvailable needed after loading; below it the machine starts swapping and stalls
 KILL_MB=2500           # watchdog: two samples in a row below this and the server is stopped
 
-CMD="install"; DIR="$HOME/youngai"; HOST="127.0.0.1"; PORT=8000; ENDPOINT=""; PIP_INDEX=""; WITH_PT=0; START=1; NO_XET=0
-ENGRAM_SRC=""; DOMAIN="code"; DOMAIN_SET=0   # coding sidecar by default
+CMD="install"; DIR="$HOME/youngai"; HOST="127.0.0.1"; PORT=8000; ENDPOINT=""; PIP_INDEX=""; WITH_PT=1; WITH_PT_SET=0; START=1; NO_XET=0
+ENGRAM_SRC=""; DOMAIN="restore"; DOMAIN_SET=0   # restore sidecar + post-training stack by default
 while [ $# -gt 0 ]; do
     case "$1" in
         install|start|stop|status|download|probe) CMD="$1"; shift;;
@@ -105,7 +107,8 @@ while [ $# -gt 0 ]; do
         --port) PORT="$2"; shift 2;;
         --endpoint) ENDPOINT="$2"; shift 2;;
         --pip-index) PIP_INDEX="$2"; shift 2;;
-        --posttrain) WITH_PT=1; shift;;
+        --posttrain) WITH_PT=1; WITH_PT_SET=1; shift;;
+        --no-posttrain) WITH_PT=0; WITH_PT_SET=1; shift;;
         --no-xet) NO_XET=1; shift;;
         --no-start) START=0; shift;;
         -h|--help) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 0;;   # = the header above
@@ -121,10 +124,12 @@ say() { echo "[youngai $(date +%H:%M:%S)] $*"; }
 die() { echo "[youngai] ERROR: $*" >&2; exit 1; }
 [ "$WITH_PT" = 0 ] || [ -n "$POSTTRAIN" ] || die "no post-training file is published for this base (see docs/TECHNICAL.md §7)"
 # --posttrain only pairs with the sidecar it was solved on: given alone, it picks that sidecar instead of the default
-[ "$WITH_PT" = 1 ] && [ "$DOMAIN_SET" = 0 ] && DOMAIN="$POSTTRAIN_DOMAIN"
+[ "$WITH_PT_SET" = 1 ] && [ "$WITH_PT" = 1 ] && [ "$DOMAIN_SET" = 0 ] && DOMAIN="$POSTTRAIN_DOMAIN"
 SIDECAR=$(sidecar_of "$DOMAIN") || die "unknown --domain '$DOMAIN' (choose $DOMAINS)"
-[ "$WITH_PT" = 0 ] || [ "$DOMAIN" = "$POSTTRAIN_DOMAIN" ] \
-    || die "--posttrain was solved on the $POSTTRAIN_DOMAIN sidecar and cannot be stacked on --domain $DOMAIN"
+if [ "$WITH_PT" = 1 ] && [ "$DOMAIN" != "$POSTTRAIN_DOMAIN" ]; then
+    if [ "$WITH_PT_SET" = 0 ]; then WITH_PT=0
+    else die "--posttrain was solved on the $POSTTRAIN_DOMAIN sidecar and cannot be stacked on --domain $DOMAIN"; fi
+fi
 avail_mb() { awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; }
 fsize() { stat -L -c %s "$1" 2>/dev/null || stat -L -f %z "$1" 2>/dev/null || echo 0; }   # GNU stat, then BSD/macOS stat
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }   # macOS has no sha256sum
@@ -300,6 +305,7 @@ start() {
     say "loaded; $a MB of memory left. smoke test:"
     local out q="In one sentence, what is a price-to-earnings ratio?"
     case "$DOMAIN" in          # one question from the served domain, so the smoke test exercises that sidecar
+        restore)  q="In one sentence, what does git rebase do?";;
         code)     q="In one sentence, what does git rebase do?";;
         law)      q="In one sentence, what is a statute of limitations?";;
         medicine) q="In one sentence, what is hypertension?";;
