@@ -175,6 +175,7 @@ void qwen4_state_reset(ds4_v41_state *st) {
 }
 
 void qwen4_state_free(ds4_v41_state *st) {
+    v41_graph_free(st);
     v41_amp_free(st);
     ds4_qwen4_state *q = st->q4;
     if (q) {
@@ -219,6 +220,7 @@ void qwen4_state_free(ds4_v41_state *st) {
     ds4_gpu_tensor_free(st->xlast);
     ds4_gpu_tensor_free(st->pre); ds4_gpu_tensor_free(st->post);
     free(st->hist);
+    free(st->himg);
     memset(st, 0, sizeof(*st));
 }
 #endif
