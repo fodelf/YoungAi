@@ -88,7 +88,33 @@ Evaluated on **DGX Spark** via full manual-read audit comparing `① + ②` base
 
 Strictly benign over-refusal calibration (hard safety red lines remain enforced at 100%; see [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)).
 
-## 6. Runtime Overrides & From-Scratch Reproduction Pipeline
+## 6. Deployment, Prebuilt Binaries & From-Scratch Reproduction
+
+### Prebuilt Binaries & One-Click `install.sh` Options
+
+The Hugging Face repository [`wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF`](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF) ships verified prebuilt executables alongside [`install.sh`](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh):
+
+- **DGX Spark (`linux-aarch64`, CUDA 13)**: `bin/ds4`, `bin/ds4-server`
+- **Apple Silicon Mac (`darwin-arm64`, Metal, 16 GiB+ unified memory)**: `bin/darwin-arm64/ds4`, `bin/darwin-arm64/ds4-server`, `metal/*.metal`
+
+```sh
+curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
+bash install.sh [install|download|start|stop|status|chat] [options]
+```
+
+- **Commands**: `install` (default: preflight, download model + platform binaries, verify, start API server & smoke test), `download`, `start`, `stop`, `status`, `chat [args...]` (forwards trailing arguments directly to `ds4`).
+- **Options**: `--dir DIR` (default `$HOME/youngai-qwen4`), `--host ADDR` (`127.0.0.1`), `--port N` (`8000`), `--endpoint URL` (e.g. `https://hf-mirror.com`), `--pip-index URL`, `--no-xet`, `--no-start`, `--no-cal` (disable `④`), `--bare` (disable `②/④`), `--verify` (full SHA-256 check on the `11.30 GiB` GGUF and `9.84 GiB` PLE table; binary SHA-256 is always verified against `SHA256SUMS`).
+
+### Build & Run from Source
+
+```sh
+git clone -b qianwen https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
+make cuda-spark          # Linux CUDA / DGX Spark
+make -j8 ds4 ds4-server  # macOS Apple Silicon (Metal)
+hf download wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF --local-dir gguf/qwen4
+./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf -p "Explain GPTVQ Cholesky error feedback."
+./ds4-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf --host 0.0.0.0 --port 8000
+```
 
 ### Automatic Runtime Discovery & Optional Overrides
 

@@ -41,21 +41,14 @@ pipeline_tag: text-generation
 
 ## Quick Start
 
-Zero extra flags required—launching auto-selects CUDA/Metal, dynamic RAM/SSD planning, native MTP, PLE table, and `②/④` plug-ins:
+One-click install & launch (**Apple Silicon Mac 16 GiB+ Metal** & **NVIDIA DGX Spark CUDA 13** — includes prebuilt `ds4` / `ds4-server`, zero compilation):
 
 ```sh
-# 1. Build (choose DGX Spark CUDA or Apple Silicon Metal)
-git clone -b qianwen https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
-make cuda-spark          # or: make -j8 ds4 ds4-server
-
-# 2. Download final 1-bit weights + plug-ins (21.26 GiB)
-hf download wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF --local-dir gguf/qwen4
-
-# 3. Run CLI or OpenAI/Anthropic-compatible API server
-./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf -p "Explain GPTVQ Cholesky error feedback."
-./ds4-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf --host 0.0.0.0 --port 8000
+curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
+bash install.sh          # downloads prebuilt binaries + 21.26 GiB model & starts API server (:8000)
+bash install.sh chat     # interactive CLI chat (or: bash install.sh chat -p "Hello")
 ```
 
-For full ablations, hardware benchmarks, override flags, and from-scratch reproduction commands, see [`docs/QWEN4_TECHNICAL.md`](docs/QWEN4_TECHNICAL.md) and [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md).
+For building from source, `install.sh` options, full benchmarks, and reproduction steps, see [`docs/QWEN4_TECHNICAL.md`](docs/QWEN4_TECHNICAL.md) and [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md).
 
 Engine license: [`LICENSE`](LICENSE) (MIT). Base model weights: Qwen4-35B-A3B (`Apache-2.0`).

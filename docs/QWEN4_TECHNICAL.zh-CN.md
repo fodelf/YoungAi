@@ -88,7 +88,33 @@
 
 该外挂仅校准良性场景过度拒答，保持硬安全红线 100% 拒答（合规条款见 [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)）。
 
-## 六、可选参数与从头复现全流程
+## 六、预编译部署、`install.sh` 参数与从头复现流程
+
+### 预编译二进制与一键脚本 `install.sh`
+
+Hugging Face 仓库 [`wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF`](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF) 同步附带跨平台一键脚本 [`install.sh`](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh) 与预编译可执行文件：
+
+- **DGX Spark（`linux-aarch64` · CUDA 13）**：`bin/ds4`、`bin/ds4-server`
+- **Apple Silicon Mac（`darwin-arm64` · 16 GiB+ Metal）**：`bin/darwin-arm64/ds4`、`bin/darwin-arm64/ds4-server`、`metal/*.metal`
+
+```sh
+curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
+bash install.sh [install|download|start|stop|status|chat] [参数]
+```
+
+- **子命令**：`install`（默认：硬件预检、只下当前平台引擎与模型、核验并启动 API 服务 + 冒烟测试）、`download`、`start`、`stop`、`status`、`chat [参数...]`（后续参数原样透传给 `ds4`）。
+- **常用选项**：`--dir DIR`（默认 `$HOME/youngai-qwen4`）、`--host ADDR`（默认 `127.0.0.1`）、`--port N`（默认 `8000`）、`--endpoint URL`（镜像如 `https://hf-mirror.com`）、`--pip-index URL`、`--no-xet`、`--no-start`、`--no-cal`（关闭 `④`）、`--bare`（关闭 `②/④`）、`--verify`（额外对 `11.30 GiB` GGUF 与 `9.84 GiB` PLE 表做全量 SHA-256 校验；二进制每次都会强制核对 `SHA256SUMS`）。
+
+### 从源码编译运行
+
+```sh
+git clone -b qianwen https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
+make cuda-spark          # Linux CUDA / DGX Spark
+make -j8 ds4 ds4-server  # macOS Apple Silicon (Metal)
+hf download wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF --local-dir gguf/qwen4
+./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf -p "解释 GPTVQ Cholesky 误差反馈量化。"
+./ds4-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf --host 0.0.0.0 --port 8000
+```
 
 ### 自动挂载与覆盖参数
 

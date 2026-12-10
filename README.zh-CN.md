@@ -21,21 +21,14 @@
 
 ## 快速开始
 
-零冗余参数，启动即自动选择 CUDA/Metal、动态内存/SSD 规划、原生 MTP、PLE 字典与 `②/④` 外挂：
+一键安装运行（原生支持 **Apple Silicon Mac 16 GiB+ Metal** 与 **NVIDIA DGX Spark CUDA 13**，内置预编译 `ds4` / `ds4-server`，免编译开箱即用）：
 
 ```sh
-# 1. 编译（按机器选 DGX Spark CUDA 或 Apple Silicon Metal）
-git clone -b qianwen https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
-make cuda-spark          # 或 Mac: make -j8 ds4 ds4-server
-
-# 2. 下载最终 1-bit 模型与外挂（共 21.26 GiB）
-hf download wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF --local-dir gguf/qwen4
-
-# 3. 启动 CLI 或兼容 OpenAI / Anthropic 协议的 API 服务
-./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf -p "解释 GPTVQ Cholesky 误差反馈量化。"
-./ds4-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf --host 0.0.0.0 --port 8000
+curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
+bash install.sh          # 自动下好平台引擎 + 21.26 GiB 模型并启动 API 服务 (:8000)
+bash install.sh chat     # 启动交互式命令行对话（或 bash install.sh chat -p "你好"）
 ```
 
-完整消融数据、全尺寸速度矩阵、可选覆盖参数与从头量化/训练复现命令见 [`docs/QWEN4_TECHNICAL.zh-CN.md`](docs/QWEN4_TECHNICAL.zh-CN.md) 与 [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md)。
+从源码编译、`install.sh` 详细参数、全量跑分表与从头复现流程见 [`docs/QWEN4_TECHNICAL.zh-CN.md`](docs/QWEN4_TECHNICAL.zh-CN.md) 与 [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md)。
 
 推理引擎许可证：[`LICENSE`](LICENSE)（MIT）。基础模型权重源自 Qwen4-35B-A3B（`Apache-2.0`）。

@@ -1,5 +1,8 @@
 /* metal_source.m — ds4_metal.m 机械拆分产物(不改名/不改逻辑/不改字符串)。 */
 #import "metal_internal.h"
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdlib.h>
 
 void ds4_gpu_print_memory_report(const char *label) {
     const uint64_t scratch =
@@ -202,14 +205,29 @@ NSString *ds4_gpu_full_source(void) {
         @"metal/asr.metal",   /* 语音识别(2026-10-14): 自带参数块, 不依赖 v41 公共件 */
     ];
 
+    NSMutableArray<NSString *> *prefixes = [NSMutableArray arrayWithObjects:@"", @"./", nil];
+    char raw_exe[4096];
+    uint32_t raw_len = (uint32_t)sizeof(raw_exe);
+    if (_NSGetExecutablePath(raw_exe, &raw_len) == 0) {
+        char real_exe[PATH_MAX];
+        if (realpath(raw_exe, real_exe) != NULL) {
+            NSString *exe_dir = [[NSString stringWithUTF8String:real_exe] stringByDeletingLastPathComponent];
+            NSString *parent1 = [exe_dir stringByDeletingLastPathComponent];
+            NSString *parent2 = [parent1 stringByDeletingLastPathComponent];
+            for (NSString *dir in @[exe_dir, parent1, parent2]) {
+                if (dir.length == 0) continue;
+                NSString *pref = [dir hasSuffix:@"/"] ? dir : [dir stringByAppendingString:@"/"];
+                if (![prefixes containsObject:pref]) [prefixes addObject:pref];
+            }
+        }
+    }
+
     NSMutableString *source = [NSMutableString stringWithString:base];
     for (NSString *entry in required_sources) {
-        NSArray<NSString *> *paths =
-            @[entry, [@"./" stringByAppendingString:entry]];
-
         NSString *loaded = nil;
         NSString *loaded_path = nil;
-        for (NSString *path in paths) {
+        for (NSString *pref in prefixes) {
+            NSString *path = [pref stringByAppendingString:entry];
             if (![fm fileExistsAtPath:path]) continue;
 
             NSError *error = nil;
