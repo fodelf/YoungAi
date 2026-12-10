@@ -213,6 +213,12 @@ typedef struct {
     uint64_t ple_mult[8];
     int64_t  ple_vocab_total;
     int      mtp_layers;
+    /* vision sidecar (qwen4.vision.* when --vision-gguf / auto-sidecar loaded) */
+    int      vis_layers, vis_dim, vis_heads, vis_inter, vis_patch, vis_temporal_patch;
+    int      vis_merge, vis_pos_num, vis_out_dim;
+    int64_t  vis_min_px, vis_max_px;
+    float    vis_theta;
+    int      image_token_id, vision_start_token_id, vision_end_token_id;
 } ds4_qwen4_cfg;
 
 extern ds4_qwen4_cfg g_ds4_qwen4;

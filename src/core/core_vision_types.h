@@ -7,13 +7,14 @@
 #define DS4_VIS_MAX_LAYERS 64   /* 官方 32; 真值读 GGUF deepseek4.vision.block_count */
 
 typedef struct {
-    ds4_tensor *norm1, *qkv_w, *qkv_b, *o_w, *o_b, *norm2, *up_w, *down_w;   /* up_w = 官方 w1(gate|up 并排 2·inter 行), down_w = w2 */
+    ds4_tensor *norm1, *norm1_b, *qkv_w, *qkv_b, *o_w, *o_b;
+    ds4_tensor *norm2, *norm2_b, *up_w, *up_b, *down_w, *down_b; /* up_w = w1(gate|up 2·inter), down_w = w2 */
 } ds4_vision_block_weights;
 
 typedef struct {
-    ds4_tensor *patch_w, *patch_b;                   /* patch_embed.proj: [3·p·p → dim] + bias */
+    ds4_tensor *patch_w, *patch_b, *pos_embed;       /* patch_embed.proj + optional bilinear pos_embed */
     ds4_vision_block_weights blk[DS4_VIS_MAX_LAYERS];
-    ds4_tensor *out_norm;                            /* vision.norm */
+    ds4_tensor *out_norm, *out_norm_b;               /* vision.norm (+ optional bias) */
     ds4_tensor *mm0_w, *mm0_b, *mm1_w, *mm1_b;       /* aligner.w1 [dim·r² → E] / aligner.w2 [E → E] */
     ds4_tensor *image_start, *image_end, *image_newline;   /* 三个学到的定界向量 [E], 盖在 span 的对应位置上 */
 } ds4_vision_weights;

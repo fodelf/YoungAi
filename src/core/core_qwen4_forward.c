@@ -106,11 +106,13 @@ bool qwen4_attn_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_qwen4
 
     const ds4_gpu_tensor *pd = st->graph ? st->pos : NULL;
     const uint32_t pcap = st->graph ? st->graph_pos_cap : (pos0 + n - 1u);
+    const ds4_q4_mrope mr = { q->mrope_pos_dev, q->mrope_len, q->rope_delta };
+    const ds4_q4_mrope *mp = (q->mrope_len || q->rope_delta) ? &mr : NULL;
     if (!ds4_gpu_qwen4_qkv_prep_tensor(q->qsa_q, q->qsa_g, q->qsa_kc[il], q->qsa_vc[il],
                                        q->qsa_qg, q->qsa_k, q->qsa_v, m->map, m->size,
                                        ql->q_norm->abs_offset, ql->k_norm->abs_offset,
                                        n, pos0, pd, DS4_N_HEAD, DS4_N_HEAD_KV, DS4_N_HEAD_DIM,
-                                       DS4_N_ROT, theta, eps))
+                                       DS4_N_ROT, theta, eps, mp))
         return false;
     if (frozen_topk) {
         if (!ds4_gpu_qwen4_qsa_attn_fixed_tensor(q->qsa_o, frozen_topk, q->qsa_q,
@@ -127,7 +129,7 @@ bool qwen4_attn_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_qwen4
                                                       q->gdn_qkv_c, q->qsa_ik, m->map, m->size,
                                                       ql->idx_q_norm->abs_offset, ql->idx_k_norm->abs_offset,
                                                       n, pos0, pd, (uint32_t)c->idx_heads, (uint32_t)c->idx_dim,
-                                                      (uint32_t)c->idx_compress_ratio, DS4_N_ROT, theta, eps))
+                                                      (uint32_t)c->idx_compress_ratio, DS4_N_ROT, theta, eps, mp))
             return false;
         if (!ds4_gpu_qwen4_qsa_attn_tensor(q->qsa_o, q->qsa_iscr, q->qsa_topk, q->qsa_q, q->qsa_iq,
                                            q->qsa_kc[il], q->qsa_vc[il], q->qsa_ikc[il], q->qsa_g,
@@ -233,6 +235,9 @@ bool qwen4_forward_body(ds4_engine *e, ds4_v41_state *st) {
         if (!ds4_gpu_qwen4_embed_bf16_tensor(st->x, st->tok, m->map, m->size, te->abs_offset, V, n, E))
             return false;
     }
+    if (st->vrows_on && st->vimg && st->vimg->embd &&
+        !ds4_gpu_v41_row_select_tensor(st->x, st->vimg->embd, st->vrows, n, E))
+        return false;
     if (!ds4_gpu_v41_expand_hc_tensor(st->hc, st->x, E, HC, n)) return false;
 
     for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
@@ -294,23 +299,59 @@ bool qwen4_forward(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_
     st->stop_early = 0;
     memcpy(st->hist + st->pos0, ids, (size_t)n * 4u);
     if (!ds4_gpu_tensor_write(st->tok, 0, ids, (uint64_t)n * 4u)) return false;
+    st->vrows_on = 0;
+    if (st->pos0 == 0u) {
+        if (st->vimg && st->vimg->mrope_pos) {
+            if (st->vimg->np > q->mrope_cap) {
+                if (q->mrope_pos_dev) ds4_gpu_tensor_free(q->mrope_pos_dev);
+                q->mrope_pos_dev = ds4_gpu_tensor_alloc((uint64_t)st->vimg->np * 3u * 4u);
+                if (!q->mrope_pos_dev) return false;
+                q->mrope_cap = st->vimg->np;
+            }
+            if (!ds4_gpu_tensor_write(q->mrope_pos_dev, 0, st->vimg->mrope_pos, (uint64_t)st->vimg->np * 3u * 4u))
+                return false;
+            q->mrope_len = st->vimg->np;
+            q->rope_delta = st->vimg->rope_delta;
+        } else {
+            q->mrope_len = 0u;
+            q->rope_delta = 0;
+        }
+    }
+    if (st->vimg && !st->graph && !q->spec_verify) {
+        if (!v41_vision_encode(e, (struct ds4_v41_images *)st->vimg)) return false;
+        int any = 0;
+        int32_t rows_loc[16];
+        int32_t *rows = (n <= 16u) ? rows_loc : xmalloc((size_t)n * 4u);
+        for (uint32_t i = 0; i < n; i++) {
+            const uint32_t p = st->pos0 + i;
+            rows[i] = p < st->vimg->np ? st->vimg->row_of[p] : -1;
+            any |= rows[i] >= 0;
+        }
+        const bool rok = !any || ds4_gpu_tensor_write(st->vrows, 0, rows, (uint64_t)n * 4u) != 0;
+        if (rows != rows_loc) free(rows);
+        if (!rok) return false;
+        st->vrows_on = any;
+    }
     if (st->dev_sample && !st->graph) {
         int32_t pb_loc[16];
         int32_t *pb = (n <= 16u) ? pb_loc : xmalloc((size_t)n * 4u);
         for (uint32_t i = 0; i < n; i++) pb[i] = (int32_t)(st->pos0 + i);
         const int pok = ds4_gpu_tensor_write(st->pos, 0, pb, (uint64_t)n * 4u);
         if (pb != pb_loc) free(pb);
-        if (!pok) return false;
+        if (!pok) { st->vrows_on = 0; return false; }
     }
 #ifdef __APPLE__
-    if (ds4_gpu_begin_commands() == 0) return false;
+    if (ds4_gpu_begin_commands() == 0) { st->vrows_on = 0; return false; }
     (void)ds4_gpu_v41_set_half_prefill(st->half_prefill);
     const bool body_ok = qwen4_forward_body(e, st);
     (void)ds4_gpu_v41_set_half_prefill(0);
     const int end_ok = ds4_gpu_end_commands();
+    st->vrows_on = 0;
     if (!body_ok || !end_ok) return false;
 #else
-    if (!qwen4_forward_body(e, st)) return false;
+    const bool body_ok = qwen4_forward_body(e, st);
+    st->vrows_on = 0;
+    if (!body_ok) return false;
 #endif
     st->n_past += n;
     if (n == 1u && !st->stop_early && !st->tsave) st->n_direct1++;

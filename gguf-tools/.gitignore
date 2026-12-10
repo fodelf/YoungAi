@@ -17,6 +17,9 @@ quantize/go2b_parity
 quantize/vq2q2k_probe
 quantize/vq_em.o
 quantize/st_bridge.o
+quantize/qwen4_to_gguf
+quantize/qwen4_quantize
+quantize/qwen4_ple_pack
 amp/ds4quant_run
 amp/zlayer
 amp/zloss_solve

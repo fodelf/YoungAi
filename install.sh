@@ -8,6 +8,8 @@ GGUF="Qwen4-35B-A3B-1bit.gguf"
 GGUF_BYTES=12133591328
 PLE="Qwen4-35B-A3B-ple-iq4nl128.engram4"
 PLE_BYTES=10560236576
+VIS="Qwen4-35B-A3B-1bit.vision.gguf"
+VIS_BYTES=893975008
 RS_DIR="Qwen4-35B-A3B-1bit-restore-engine"
 CAL_DIR="posttrain_cal/over-refusal-cal-1bit-v1/ckpt_e01"
 
@@ -16,7 +18,7 @@ cat <<'EOF'
 Usage: bash install.sh [command] [options]
 
 Commands:
-  install            Preflight, download (~21.3 GiB incl. binaries), verify, start API server (default)
+  install            Preflight, download (~22.1 GiB incl. vision sidecar & binaries), verify, start API server (default)
   download           Download platform binaries and model weights only
   start              Start ds4-server in the background and run a smoke check
   stop               Stop the running ds4-server
@@ -33,7 +35,7 @@ Options:
   --no-start         Download and verify without starting the server
   --no-cal           Disable ④ over-refusal calibration plug-in (--posttrain-cal off)
   --bare             Run bare quantized base without ②/④ plug-ins (--zchain off)
-  --verify           Also run full SHA-256 check on the 11.30 GiB GGUF and 9.84 GiB PLE table
+  --verify           Also run full SHA-256 check on GGUF, PLE table, and vision sidecar
   -h, --help         Show this help
 EOF
 }
@@ -173,6 +175,7 @@ check_disk() {
     local need=0 free
     [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ] || need=$((need + GGUF_BYTES))
     [ "$(fsize "$MODEL/$PLE")" = "$PLE_BYTES" ] || need=$((need + PLE_BYTES))
+    [ "$(fsize "$MODEL/$VIS")" = "$VIS_BYTES" ] || need=$((need + VIS_BYTES))
     [ -x "$BIN_DIR/ds4-server" ] || need=$((need + 250000000))
     mkdir -p "$DIR"
     free=$(( $(df -Pk "$DIR" | awk 'NR==2{print $4}') * 1024 ))
@@ -211,11 +214,12 @@ verify_files() {
     detect_platform
     [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ] || die "$MODEL/$GGUF missing or wrong size ($(fsize "$MODEL/$GGUF") != $GGUF_BYTES)"
     [ "$(fsize "$MODEL/$PLE")" = "$PLE_BYTES" ] || die "$MODEL/$PLE missing or wrong size ($(fsize "$MODEL/$PLE") != $PLE_BYTES)"
+    [ "$(fsize "$MODEL/$VIS")" = "$VIS_BYTES" ] || die "$MODEL/$VIS missing or wrong size ($(fsize "$MODEL/$VIS") != $VIS_BYTES)"
     [ -d "$MODEL/$RS_DIR" ] && ls "$MODEL/$RS_DIR"/gr_L*.bin >/dev/null 2>&1 || die "missing restoration sidecar $MODEL/$RS_DIR"
     [ -d "$MODEL/$CAL_DIR" ] || say "note: optional calibration overlay $MODEL/$CAL_DIR not found"
     [ -x "$BIN_DIR/ds4" ] && [ -x "$BIN_DIR/ds4-server" ] || die "missing executables under $BIN_DIR"
     if [ "$PLAT" = "darwin-arm64" ]; then
-        [ -s "$MODEL/metal/qwen4.metal" ] || die "missing Metal kernels under $MODEL/metal/"
+        [ -s "$MODEL/metal/qwen4.metal" ] && [ -s "$MODEL/metal/qwen4_vision.metal" ] || die "missing Metal kernels under $MODEL/metal/"
         check_sha_entry "bin/darwin-arm64/ds4" "$BIN_DIR/ds4"
         check_sha_entry "bin/darwin-arm64/ds4-server" "$BIN_DIR/ds4-server"
     else
@@ -223,11 +227,12 @@ verify_files() {
         check_sha_entry "bin/ds4-server" "$BIN_DIR/ds4-server"
     fi
     if [ "$VERIFY_ALL" = 1 ]; then
-        say "verifying full SHA-256 for GGUF and PLE (may take ~30s)..."
+        say "verifying full SHA-256 for GGUF, PLE, and vision sidecar (may take ~35s)..."
         check_sha_entry "$GGUF" "$MODEL/$GGUF"
         check_sha_entry "$PLE" "$MODEL/$PLE"
+        check_sha_entry "$VIS" "$MODEL/$VIS"
     fi
-    say "verified binaries, model, PLE table, and plug-in sidecars"
+    say "verified binaries, model, PLE table, vision sidecar, and plug-in sidecars"
 }
 
 start() {

@@ -8,11 +8,11 @@ __global__ static void q4_qkv_prep_kernel(float *q_out, float *g_out, __nv_bfloa
                                           const float *qg_in, const float *k_in, const float *v_in,
                                           const float *qn_w, const float *kn_w, uint32_t n_tok,
                                           uint32_t pos0, const int32_t *pos_dev, uint32_t n_head, uint32_t n_kv,
-                                          uint32_t hd, uint32_t n_rot, float theta, float eps) {
+                                          uint32_t hd, uint32_t n_rot, float theta, float eps,
+                                          const int32_t *mrope_pos, uint32_t mrope_len, int32_t rope_delta) {
     const uint32_t t = blockIdx.x;
     const uint32_t h = blockIdx.y;
     const uint32_t pos = pos_dev ? (uint32_t)pos_dev[t] : (pos0 + t);
-    const uint32_t half_rot = n_rot >> 1;
     __shared__ float ssum[256], sx[256];
 
     if (h < n_head) {
@@ -30,18 +30,7 @@ __global__ static void q4_qkv_prep_kernel(float *q_out, float *g_out, __nv_bfloa
         const float inv = rsqrtf(ssum[0] / (float)hd + eps);
         sx[threadIdx.x] = v41_bf16r((xq * inv) * qn_w[threadIdx.x]);
         __syncthreads();
-        float rv = sx[threadIdx.x];
-        if (threadIdx.x < half_rot) {
-            const float ang = (float)pos * q4_rope_theta_pow(theta, threadIdx.x, n_rot);
-            const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-            rv = v41_bf16r(v41_bf16r(sx[threadIdx.x] * c) - v41_bf16r(sx[threadIdx.x + half_rot] * s));
-        } else if (threadIdx.x < n_rot) {
-            const uint32_t pair = threadIdx.x - half_rot;
-            const float ang = (float)pos * q4_rope_theta_pow(theta, pair, n_rot);
-            const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-            rv = v41_bf16r(v41_bf16r(sx[threadIdx.x] * c) + v41_bf16r(sx[pair] * s));
-        }
-        qo[threadIdx.x] = rv;
+        qo[threadIdx.x] = q4_mrope_rot(sx, threadIdx.x, n_rot, pos, theta, mrope_pos, mrope_len, rope_delta);
         go[threadIdx.x] = v41_bf16r(gr[threadIdx.x]);
     } else {
         const uint32_t kvh = h - n_head;
@@ -57,17 +46,7 @@ __global__ static void q4_qkv_prep_kernel(float *q_out, float *g_out, __nv_bfloa
         const float inv = rsqrtf(ssum[0] / (float)hd + eps);
         sx[threadIdx.x] = v41_bf16r((xk * inv) * kn_w[threadIdx.x]);
         __syncthreads();
-        float rk = sx[threadIdx.x];
-        if (threadIdx.x < half_rot) {
-            const float ang = (float)pos * q4_rope_theta_pow(theta, threadIdx.x, n_rot);
-            const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-            rk = v41_bf16r(v41_bf16r(sx[threadIdx.x] * c) - v41_bf16r(sx[threadIdx.x + half_rot] * s));
-        } else if (threadIdx.x < n_rot) {
-            const uint32_t pair = threadIdx.x - half_rot;
-            const float ang = (float)pos * q4_rope_theta_pow(theta, pair, n_rot);
-            const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-            rk = v41_bf16r(v41_bf16r(sx[threadIdx.x] * c) + v41_bf16r(sx[pair] * s));
-        }
+        const float rk = q4_mrope_rot(sx, threadIdx.x, n_rot, pos, theta, mrope_pos, mrope_len, rope_delta);
         const uint64_t co = ((uint64_t)pos * n_kv + kvh) * hd + threadIdx.x;
         kc[co] = __float2bfloat16(rk);
         vc[co] = __float2bfloat16(vr[threadIdx.x]);
@@ -81,7 +60,7 @@ int ds4_gpu_qwen4_qkv_prep_tensor(ds4_gpu_tensor *q, ds4_gpu_tensor *g,
                                   uint64_t model_size, uint64_t qn_off, uint64_t kn_off,
                                   uint32_t n_tok, uint32_t pos0, const ds4_gpu_tensor *pos_dev,
                                   uint32_t n_head, uint32_t n_kv, uint32_t head_dim, uint32_t n_rot,
-                                  float rope_theta, float eps) {
+                                  float rope_theta, float eps, const ds4_q4_mrope *mrope) {
     if (!q || !g || !kc || !vc || !qg_in || !k_in || !v_in || n_tok == 0) return 0;
     const uint64_t nw_b = (uint64_t)head_dim * 4u;
     if (qn_off + nw_b > model_size || kn_off + nw_b > model_size) return 0;
@@ -90,19 +69,23 @@ int ds4_gpu_qwen4_qkv_prep_tensor(ds4_gpu_tensor *q, ds4_gpu_tensor *g,
     if (!qn || !kn) return 0;
     const dim3 grid(n_tok, n_head + n_kv);
     const int32_t *pd = pos_dev ? (const int32_t *)pos_dev->ptr : NULL;
+    const int32_t *mp = (mrope && mrope->pos_dev) ? (const int32_t *)mrope->pos_dev->ptr : NULL;
+    const uint32_t mlen = mrope ? mrope->len : 0u;
+    const int32_t mdel = mrope ? mrope->delta : 0;
     q4_qkv_prep_kernel<<<grid, head_dim, 0, g_cur_stream>>>(
         (float *)q->ptr, (float *)g->ptr, (__nv_bfloat16 *)kc->ptr, (__nv_bfloat16 *)vc->ptr,
         (const float *)qg_in->ptr, (const float *)k_in->ptr, (const float *)v_in->ptr,
-        qn, kn, n_tok, pos0, pd, n_head, n_kv, head_dim, n_rot, rope_theta, eps);
+        qn, kn, n_tok, pos0, pd, n_head, n_kv, head_dim, n_rot, rope_theta, eps, mp, mlen, mdel);
     return cuda_ok(cudaGetLastError(), "q4 qkv prep");
 }
 
 __global__ static void q4_idx_q_prep_kernel(float *iq, const float *iq_in, const float *iqn_w,
                                             uint32_t n_tok, uint32_t pos0, const int32_t *pos_dev,
                                             uint32_t idx_heads, uint32_t idx_dim, uint32_t n_rot,
-                                            float theta, float eps) {
+                                            float theta, float eps,
+                                            const int32_t *mrope_pos, uint32_t mrope_len, int32_t rope_delta) {
     const uint32_t t = blockIdx.x, h = blockIdx.y, d = threadIdx.x;
-    const uint32_t pos = pos_dev ? (uint32_t)pos_dev[t] : (pos0 + t), half_rot = n_rot >> 1;
+    const uint32_t pos = pos_dev ? (uint32_t)pos_dev[t] : (pos0 + t);
     const float *ir = iq_in + ((uint64_t)t * idx_heads + h) * idx_dim;
     float *io = iq + ((uint64_t)t * idx_heads + h) * idx_dim;
     __shared__ float ssum[128], sx[128];
@@ -116,26 +99,16 @@ __global__ static void q4_idx_q_prep_kernel(float *iq, const float *iq_in, const
     const float inv = rsqrtf(ssum[0] / (float)idx_dim + eps);
     sx[d] = v41_bf16r((xv * inv) * iqn_w[d]);
     __syncthreads();
-    float rx = sx[d];
-    if (d < half_rot) {
-        const float ang = (float)pos * q4_rope_theta_pow(theta, d, n_rot);
-        const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-        rx = v41_bf16r(v41_bf16r(sx[d] * c) - v41_bf16r(sx[d + half_rot] * s));
-    } else if (d < n_rot) {
-        const uint32_t pair = d - half_rot;
-        const float ang = (float)pos * q4_rope_theta_pow(theta, pair, n_rot);
-        const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-        rx = v41_bf16r(v41_bf16r(sx[d] * c) + v41_bf16r(sx[pair] * s));
-    }
-    io[d] = rx;
+    io[d] = q4_mrope_rot(sx, d, n_rot, pos, theta, mrope_pos, mrope_len, rope_delta);
 }
 
 __global__ static void q4_idx_k_group_kernel(__nv_bfloat16 *ikc, const float *ik_in, const float *ik_rem,
                                              const float *ikn_w, uint32_t pos0, uint32_t g_first,
                                              uint32_t idx_dim, uint32_t ratio, uint32_t n_rot,
-                                             float theta, float eps) {
+                                             float theta, float eps,
+                                             const int32_t *mrope_pos, uint32_t mrope_len, int32_t rope_delta) {
     const uint32_t g = g_first + blockIdx.x, d = threadIdx.x;
-    const uint32_t gpos = g * ratio, half_rot = n_rot >> 1;
+    const uint32_t gpos = g * ratio;
     __shared__ float ssum[128], sx[128];
     float acc = 0.0f;
     for (uint32_t u = 0; u < ratio; u++) {
@@ -154,18 +127,8 @@ __global__ static void q4_idx_k_group_kernel(__nv_bfloat16 *ikc, const float *ik
     const float inv = rsqrtf(ssum[0] / (float)idx_dim + eps);
     sx[d] = v41_bf16r((mean * inv) * ikn_w[d]);
     __syncthreads();
-    float rk = sx[d];
-    if (d < half_rot) {
-        const float ang = (float)gpos * q4_rope_theta_pow(theta, d, n_rot);
-        const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-        rk = v41_bf16r(v41_bf16r(sx[d] * c) - v41_bf16r(sx[d + half_rot] * s));
-    } else if (d < n_rot) {
-        const uint32_t pair = d - half_rot;
-        const float ang = (float)gpos * q4_rope_theta_pow(theta, pair, n_rot);
-        const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-        rk = v41_bf16r(v41_bf16r(sx[d] * c) + v41_bf16r(sx[pair] * s));
-    }
-    ikc[(uint64_t)g * idx_dim + d] = __float2bfloat16(rk);
+    ikc[(uint64_t)g * idx_dim + d] = __float2bfloat16(
+        q4_mrope_rot(sx, d, n_rot, gpos, theta, mrope_pos, mrope_len, rope_delta));
 }
 
 __global__ static void q4_idx_k_save_rem_kernel(float *ik_rem, const float *ik_in, uint32_t pos0,
@@ -184,7 +147,8 @@ int ds4_gpu_qwen4_indexer_prep_verify_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor 
                                              uint64_t iqn_off, uint64_t ikn_off, uint32_t n_tok,
                                              uint32_t pos0, const ds4_gpu_tensor *pos_dev,
                                              uint32_t idx_heads, uint32_t idx_dim, uint32_t ratio,
-                                             uint32_t n_rot, float rope_theta, float eps) {
+                                             uint32_t n_rot, float rope_theta, float eps,
+                                             const ds4_q4_mrope *mrope) {
     if (!iq || !ikc || !ik_rem || !iq_in || !ik_in || n_tok == 0u) return 0;
     const uint64_t nw_b = (uint64_t)idx_dim * 4u;
     if (iqn_off + nw_b > model_size || ikn_off + nw_b > model_size) return 0;
@@ -192,21 +156,25 @@ int ds4_gpu_qwen4_indexer_prep_verify_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor 
     const float *ikn = (const float *)cuda_model_range_ptr(model_map, ikn_off, nw_b, "q4 iknorm");
     if (!iqn || !ikn) return 0;
     const int32_t *pd = pos_dev ? (const int32_t *)pos_dev->ptr : NULL;
+    const int32_t *mp = (mrope && mrope->pos_dev) ? (const int32_t *)mrope->pos_dev->ptr : NULL;
+    const uint32_t mlen = mrope ? mrope->len : 0u;
+    const int32_t mdel = mrope ? mrope->delta : 0;
     q4_idx_q_prep_kernel<<<dim3(n_tok, idx_heads), idx_dim, 0, g_cur_stream>>>(
-        (float *)iq->ptr, (const float *)iq_in->ptr, iqn, n_tok, pos0, pd, idx_heads, idx_dim, n_rot, rope_theta, eps);
+        (float *)iq->ptr, (const float *)iq_in->ptr, iqn, n_tok, pos0, pd, idx_heads, idx_dim, n_rot,
+        rope_theta, eps, mp, mlen, mdel);
     if (!cuda_ok(cudaGetLastError(), "q4 idx q prep")) return 0;
 
     if (pd && n_tok == 1u && !ik_rem_save) {
         q4_idx_k_step_kernel<<<1u, idx_dim, 0, g_cur_stream>>>(
             (__nv_bfloat16 *)ikc->ptr, (float *)ik_rem->ptr, (const float *)ik_in->ptr,
-            ikn, pd, idx_dim, ratio, n_rot, rope_theta, eps);
+            ikn, pd, idx_dim, ratio, n_rot, rope_theta, eps, mp, mlen, mdel);
         return cuda_ok(cudaGetLastError(), "q4 idx k step");
     }
     if (n_tok <= 10u && (pd || ik_rem_save)) {
         q4_idx_k_step_n_kernel<<<1u, idx_dim, 0, g_cur_stream>>>(
             (__nv_bfloat16 *)ikc->ptr, (float *)ik_rem->ptr,
             ik_rem_save ? (float *)ik_rem_save->ptr : NULL, (const float *)ik_in->ptr,
-            ikn, n_tok, pos0, pd, idx_dim, ratio, n_rot, rope_theta, eps);
+            ikn, n_tok, pos0, pd, idx_dim, ratio, n_rot, rope_theta, eps, mp, mlen, mdel);
         return cuda_ok(cudaGetLastError(), "q4 idx k step n");
     }
     const uint32_t pos1 = pos0 + n_tok;
@@ -214,7 +182,7 @@ int ds4_gpu_qwen4_indexer_prep_verify_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor 
     if (g_last > g_first) {
         q4_idx_k_group_kernel<<<g_last - g_first, idx_dim, 0, g_cur_stream>>>(
             (__nv_bfloat16 *)ikc->ptr, (const float *)ik_in->ptr, (const float *)ik_rem->ptr,
-            ikn, pos0, g_first, idx_dim, ratio, n_rot, rope_theta, eps);
+            ikn, pos0, g_first, idx_dim, ratio, n_rot, rope_theta, eps, mp, mlen, mdel);
         if (!cuda_ok(cudaGetLastError(), "q4 idx k grp")) return 0;
     }
     const uint32_t tail_start = g_last * ratio;
@@ -232,10 +200,11 @@ int ds4_gpu_qwen4_indexer_prep_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor *ikc,
                                       uint64_t model_size, uint64_t iqn_off, uint64_t ikn_off,
                                       uint32_t n_tok, uint32_t pos0, const ds4_gpu_tensor *pos_dev,
                                       uint32_t idx_heads, uint32_t idx_dim, uint32_t ratio,
-                                      uint32_t n_rot, float rope_theta, float eps) {
+                                      uint32_t n_rot, float rope_theta, float eps,
+                                      const ds4_q4_mrope *mrope) {
     return ds4_gpu_qwen4_indexer_prep_verify_tensor(iq, ikc, ik_rem, NULL, iq_in, ik_in,
         model_map, model_size, iqn_off, ikn_off, n_tok, pos0, pos_dev, idx_heads, idx_dim,
-        ratio, n_rot, rope_theta, eps);
+        ratio, n_rot, rope_theta, eps, mrope);
 }
 
 __global__ static void q4_idx_select_kernel(int32_t *topk, float *scores, const float *iq,

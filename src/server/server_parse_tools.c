@@ -287,7 +287,7 @@ bool mm_image_source_to_text(img_sink *sk, const char *src_type,
         uint8_t *raw = NULL; size_t raw_len = 0;
         if (ds4_mm_b64_decode(src_data, strlen(src_data), &raw, &raw_len) != 0 || !raw_len) { free(raw); return false; }
         request_push_image(sk->r, raw, raw_len);
-        ds4_buf_puts(dst, "<｜deepseek_image｜>");
+        ds4_buf_puts(dst, ds4_engine_v41_image_placeholder(sk->e));
         return true;
     }
     ds4_mm *mm = sk->mm;

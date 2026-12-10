@@ -447,6 +447,8 @@ struct ds4_v41_images {
     uint32_t np, n_rows;                /* 展开后的提示长 / embd 行数(Σ n_tok) */
     int32_t *row_of;                    /* [np] 位置 → embd 行(-1 文本) */
     uint64_t *sig_of;                   /* [np] 位置 → 所属图片的 sig(0 文本) */
+    int32_t *mrope_pos;                 /* [np * 3] 3D (T,H,W) RoPE 坐标 (Qwen4 用, 其余 NULL) */
+    int32_t  rope_delta;                /* 续写位置偏移: kv_pos + rope_delta (Qwen4 用) */
     ds4_gpu_tensor *embd;               /* [n_rows][E] f32 */
     int encoded;
 };
@@ -455,7 +457,21 @@ bool v41_image_plan(uint32_t w, uint32_t h, uint32_t *n_vit_h, uint32_t *n_vit_w
 /* 解码(stb_image) → 官方 ImageOps.pad(双三次, 灰 127 补边; PIL 的定点卷积逐式) → 归一化舍 bf16 → 切 patch。返回 malloc 的 [n_vit][3·p·p], 失败 NULL + err */
 float *v41_image_patches(const uint8_t *bytes, size_t len, uint32_t *n_vit_h, uint32_t *n_vit_w, uint32_t *n_llm_h, uint32_t *n_llm_w, char *err, size_t errn);
 /* 只做预处理里"缩放+补边"这一步(金标夹具与 --vision-golden 对拍用): 返回 malloc 的 RGB8 [best_h][best_w][3] */
+uint8_t *v41_decode_rgb(const uint8_t *bytes, size_t len, int *w, int *h);
+void     v41_decode_free(uint8_t *rgb);
+uint8_t *v41_pil_resize_rgb(const uint8_t *in, uint32_t w, uint32_t h, uint32_t tw, uint32_t th);
 uint8_t *v41_image_resize_pad(const uint8_t *rgb, uint32_t w, uint32_t h, uint32_t best_w, uint32_t best_h);
+void vis_drop_pages(const ds4_model *vm);
+bool qwen4_image_plan(uint32_t w0, uint32_t h0, uint32_t *n_vit_h, uint32_t *n_vit_w,
+                      uint32_t *n_llm_h, uint32_t *n_llm_w, uint32_t *best_w, uint32_t *best_h);
+float *qwen4_image_patches(const uint8_t *bytes, size_t len, uint32_t *n_vit_h, uint32_t *n_vit_w,
+                           uint32_t *n_llm_h, uint32_t *n_llm_w, char *err, size_t errn);
+#ifndef DS4_NO_GPU
+bool qwen4_vision_encode(ds4_engine *e, struct ds4_v41_images *imgs);
+float *qwen4_vision_run(ds4_engine *e, const float *patches, uint32_t n_vit_h, uint32_t n_vit_w,
+                        uint32_t *n_llm_h, uint32_t *n_llm_w);
+uint64_t qwen4_images_bytes(const struct ds4_v41_images *S);
+#endif
 /* 跑 ViT + aligner, 填 imgs->embd(每个 span 每一位一行); 已编码直接返回 true。第一次还顺手把各层 bias_vl 上传成设备张量 */
 bool v41_vision_encode(ds4_engine *e, struct ds4_v41_images *imgs);
 /* 各层路由的图片位偏置(官方 gate.bias_vl)设备副本 [n_expert] f32(core_v41_vision.c 懒建, 40 × 384 × 4 B): 张量住侧车文件, 与主映射不是

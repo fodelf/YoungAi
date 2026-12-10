@@ -13,6 +13,9 @@ struct q4_qsa_args {
     uint  idx_heads, idx_dim, ratio, ng_budget, ng_max, n_seg;
     uint  g_first, tail_start, pos1, has_pos_dev, has_save, accept;
     float rope_theta, eps;
+    uint  has_mrope, mrope_len;
+    int   rope_delta;
+    uint  mrope_pad;
 };
 
 struct q4_am_part { float m, l; int idx; };

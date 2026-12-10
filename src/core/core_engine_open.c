@@ -68,14 +68,21 @@ int ds4_engine_open(ds4_engine **out, const ds4_engine_options *opt) {
      * 接线只是 mmap + 读元数据 + 记张量偏移, 物理页一页不留(来图时 core_v41_vision.c 按块读进临时设备张量, 跑完丢页), 文本请求一个字节不碰它。 */
     char vis_auto[4096] = "";
     const char *vis = opt->vision_gguf_path && opt->vision_gguf_path[0] ? opt->vision_gguf_path
-                    : DS4_MODEL_VARIANT == DS4_VARIANT_V41 && v41_vision_sidecar_path(opt->model_path, vis_auto, sizeof vis_auto) ? vis_auto : NULL;
+                    : (DS4_MODEL_VARIANT == DS4_VARIANT_V41 || DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) &&
+                      v41_vision_sidecar_path(opt->model_path, vis_auto, sizeof vis_auto) ? vis_auto : NULL;
     if (vis && strcmp(vis, "off")) {
-        if (DS4_MODEL_VARIANT != DS4_VARIANT_V41) { fprintf(stderr, "ds4: --vision-gguf 只配 V4.1 模型\n"); exit(1); }
+        if (DS4_MODEL_VARIANT != DS4_VARIANT_V41 && DS4_MODEL_VARIANT != DS4_VARIANT_QWEN4) {
+            fprintf(stderr, "ds4: --vision-gguf 只配 V4.1/Qwen4 模型\n"); exit(1);
+        }
         g_vision_model = xmalloc(sizeof(*g_vision_model));
-        model_open(g_vision_model, vis, graph_backend, false);
-        v41_load_vision_metadata(g_vision_model);
-        if (!g_ds4_v41.vis_layers) { fprintf(stderr, "ds4: --vision-gguf %s 没有 deepseek4.vision.* 元数据(不是视觉侧车)\n", vis); exit(1); }
-        if (vis == vis_auto) fprintf(stderr, "ds4: 视觉侧车按名字找到: %s(不想接就 --vision-gguf off)\n", vis);
+        model_open(g_vision_model, vis, false, false);
+        if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) {
+            qwen4_validate_vision(g_vision_model);
+        } else {
+            v41_load_vision_metadata(g_vision_model);
+            if (!g_ds4_v41.vis_layers) { fprintf(stderr, "ds4: --vision-gguf %s 没有 deepseek4.vision.* 元数据(不是视觉侧车)\n", vis); exit(1); }
+        }
+        if (vis == vis_auto) fprintf(stderr, "ds4: 视觉侧车自动挂载(按需动态加载, 用完释放): %s\n", vis);
     }
     weights_bind(&e->weights, &e->model);
     dspark_bind_with_draft(&e->dspark, &e->model, graph_backend);

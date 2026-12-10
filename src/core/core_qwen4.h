@@ -130,6 +130,9 @@ typedef struct ds4_qwen4_state {
     uint32_t        mtp_gc_lo, mtp_gc_cap, mtp_gc_warm;
     uint64_t        mtp_gc_gen;
     uint32_t        mtp_gcaps, mtp_gsteps;
+    ds4_gpu_tensor *mrope_pos_dev;           /* [mrope_cap * 3] i32 (T,H,W) for multimodal prefill */
+    uint32_t        mrope_cap, mrope_len;
+    int32_t         rope_delta;
 } ds4_qwen4_state;
 
 void qwen4_select_shape(const ds4_qwen4_cfg *c, uint32_t n_layer, uint32_t n_embd,

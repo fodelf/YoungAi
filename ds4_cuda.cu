@@ -120,6 +120,7 @@
 #include "src/cuda/cuda_v41_vision.inc.cu"  /* 视觉塔(2026-10-13): bias / 2D RoPE / 稠密注意力 / SwiGLU 对 / GELU / unfold / 行替换(借 v41_1 的暂存与 bf16 舍入) */
 #include "src/cuda/cuda_asr.inc.cu"         /* 语音识别(2026-10-14): Moonshine 族的 f32 小核(借 v41_1 的暂存), 契约 ds4_gpu_asr.h */
 #include "src/cuda/cuda_qwen4_hc.inc.cu"
+#include "src/cuda/cuda_qwen4_vision.inc.cu"
 #include "src/cuda/cuda_qwen4_ple.inc.cu"
 #include "src/cuda/cuda_qwen4_gdn_chunk.inc.cu"
 #include "src/cuda/cuda_qwen4_gdn.inc.cu"

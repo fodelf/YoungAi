@@ -1,17 +1,46 @@
 // qwen4_attn.metal — Qwen4-35B-A3B QSA Attention & Indexer Metal compute kernels.
 // Compiled immediately after qwen4.metal (shares struct q4_qsa_args and v41 helpers).
 
+inline int q4_mrope_pos(uint kv_pos, uint pair, device const int *mrope_pos,
+                        uint has_mrope, uint mrope_len, int rope_delta) {
+    if (has_mrope && kv_pos < mrope_len) {
+        const uint axis = (pair < 32u) ? (pair % 3u) : 0u;
+        return mrope_pos[(ulong)kv_pos * 3u + axis];
+    }
+    return int(kv_pos) + rope_delta;
+}
+
+inline float q4_mrope_rot(threadgroup const float *sx, uint d, uint n_rot, uint kv_pos, float theta,
+                          device const int *mrope_pos, uint has_mrope, uint mrope_len, int rope_delta) {
+    const uint half_rot = n_rot >> 1;
+    float r = sx[d];
+    if (d < half_rot) {
+        const int p = q4_mrope_pos(kv_pos, d, mrope_pos, has_mrope, mrope_len, rope_delta);
+        const float ang = float(p) * pow(theta, -2.0f * float(d) / float(n_rot));
+        const float c = v41_bf16r(cos(ang)), s = v41_bf16r(sin(ang));
+        r = v41_bf16r(v41_bf16r(sx[d] * c) - v41_bf16r(sx[d + half_rot] * s));
+    } else if (d < n_rot) {
+        const uint pair = d - half_rot;
+        const int p = q4_mrope_pos(kv_pos, pair, mrope_pos, has_mrope, mrope_len, rope_delta);
+        const float ang = float(p) * pow(theta, -2.0f * float(pair) / float(n_rot));
+        const float c = v41_bf16r(cos(ang)), s = v41_bf16r(sin(ang));
+        r = v41_bf16r(v41_bf16r(sx[d] * c) + v41_bf16r(sx[pair] * s));
+    }
+    return r;
+}
+
 // 6. QSA QKV prep (grid (n_tok, n_head + n_kv), TG hd <= 256).
 kernel void kernel_q4_qkv_prep(constant q4_qsa_args &a [[buffer(0)]], device float *q_out [[buffer(1)]],
                                device float *g_out [[buffer(2)]], device ushort *kc [[buffer(3)]],
                                device ushort *vc [[buffer(4)]], device const float *qg_in [[buffer(5)]],
                                device const float *k_in [[buffer(6)]], device const float *v_in [[buffer(7)]],
                                device const int *pos_dev [[buffer(8)]], device const uchar *qn_b [[buffer(9)]],
-                               device const uchar *kn_b [[buffer(10)]], uint2 tg [[threadgroup_position_in_grid]],
+                               device const uchar *kn_b [[buffer(10)]], device const int *mrope_pos [[buffer(11)]],
+                               uint2 tg [[threadgroup_position_in_grid]],
                                uint tid [[thread_index_in_threadgroup]], uint sgitg [[simdgroup_index_in_threadgroup]],
                                uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float ws[8], sx[256];
-    const uint t = tg.x, h = tg.y, hd = a.head_dim, half_rot = a.n_rot >> 1;
+    const uint t = tg.x, h = tg.y, hd = a.head_dim;
     const uint pos = a.has_pos_dev ? (uint)pos_dev[t] : (a.pos0 + t);
     const uint is_q = h < a.n_head, kvh = is_q ? 0u : (h - a.n_head);
     device const float *in_r = is_q ? (qg_in + ((ulong)t * a.n_head + h) * (2u * hd)) : (k_in + ((ulong)t * a.n_kv + kvh) * hd);
@@ -28,17 +57,7 @@ kernel void kernel_q4_qkv_prep(constant q4_qsa_args &a [[buffer(0)]], device flo
     threadgroup_barrier(mem_flags::mem_threadgroup);
     sx[tid] = v41_bf16r((x * ws[0]) * nw[tid]);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    float r = sx[tid];
-    if (tid < half_rot) {
-        const float ang = float(pos) * pow(a.rope_theta, -2.0f * float(tid) / float(a.n_rot));
-        const float c = v41_bf16r(cos(ang)), s = v41_bf16r(sin(ang));
-        r = v41_bf16r(v41_bf16r(sx[tid] * c) - v41_bf16r(sx[tid + half_rot] * s));
-    } else if (tid < a.n_rot) {
-        const uint pair = tid - half_rot;
-        const float ang = float(pos) * pow(a.rope_theta, -2.0f * float(pair) / float(a.n_rot));
-        const float c = v41_bf16r(cos(ang)), s = v41_bf16r(sin(ang));
-        r = v41_bf16r(v41_bf16r(sx[tid] * c) + v41_bf16r(sx[pair] * s));
-    }
+    const float r = q4_mrope_rot(sx, tid, a.n_rot, pos, a.rope_theta, mrope_pos, a.has_mrope, a.mrope_len, a.rope_delta);
     if (is_q) {
         const ulong qo = ((ulong)t * a.n_head + h) * hd + tid;
         q_out[qo] = r;
@@ -53,11 +72,12 @@ kernel void kernel_q4_qkv_prep(constant q4_qsa_args &a [[buffer(0)]], device flo
 // 7. Indexer prep (Q, K batch/step/save/restore) & top-k selection.
 kernel void kernel_q4_idx_q_prep(constant q4_qsa_args &a [[buffer(0)]], device float *iq [[buffer(1)]],
                                  device const float *iq_in [[buffer(2)]], device const int *pos_dev [[buffer(3)]],
-                                 device const uchar *iqn_b [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
+                                 device const uchar *iqn_b [[buffer(4)]], device const int *mrope_pos [[buffer(5)]],
+                                 uint2 tg [[threadgroup_position_in_grid]],
                                  uint d [[thread_index_in_threadgroup]], uint sgitg [[simdgroup_index_in_threadgroup]],
                                  uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float ws[4], sx[128];
-    const uint t = tg.x, h = tg.y, dim = a.idx_dim, half_rot = a.n_rot >> 1;
+    const uint t = tg.x, h = tg.y, dim = a.idx_dim;
     const uint pos = a.has_pos_dev ? (uint)pos_dev[t] : (a.pos0 + t);
     const ulong off = ((ulong)t * a.idx_heads + h) * dim + d;
     const float xv = iq_in[off];
@@ -71,24 +91,14 @@ kernel void kernel_q4_idx_q_prep(constant q4_qsa_args &a [[buffer(0)]], device f
     threadgroup_barrier(mem_flags::mem_threadgroup);
     sx[d] = v41_bf16r((xv * ws[0]) * ((device const float *)(iqn_b + a.qn_off))[d]);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    float rx = sx[d];
-    if (d < half_rot) {
-        const float ang = float(pos) * pow(a.rope_theta, -2.0f * float(d) / float(a.n_rot));
-        const float c = v41_bf16r(cos(ang)), s = v41_bf16r(sin(ang));
-        rx = v41_bf16r(v41_bf16r(sx[d] * c) - v41_bf16r(sx[d + half_rot] * s));
-    } else if (d < a.n_rot) {
-        const uint pair = d - half_rot;
-        const float ang = float(pos) * pow(a.rope_theta, -2.0f * float(pair) / float(a.n_rot));
-        const float c = v41_bf16r(cos(ang)), s = v41_bf16r(sin(ang));
-        rx = v41_bf16r(v41_bf16r(sx[d] * c) + v41_bf16r(sx[pair] * s));
-    }
-    iq[off] = rx;
+    iq[off] = q4_mrope_rot(sx, d, a.n_rot, pos, a.rope_theta, mrope_pos, a.has_mrope, a.mrope_len, a.rope_delta);
 }
 
 inline ushort q4_idx_norm_rope(float acc, uint g, uint d, uint dim, uint ratio, uint n_rot, float theta,
                                float eps, device const float *ikn, threadgroup float *ws, threadgroup float *sx,
-                               uint sgitg, uint lane) {
-    const uint gpos = g * ratio, half_rot = n_rot >> 1;
+                               uint sgitg, uint lane, device const int *mrope_pos, uint has_mrope, uint mrope_len,
+                               int rope_delta) {
+    const uint gpos = g * ratio;
     const float mean = v41_bf16r(acc / float(ratio));
     const float rs = simd_sum(mean * mean);
     if (lane == 0u) ws[sgitg] = rs;
@@ -100,23 +110,14 @@ inline ushort q4_idx_norm_rope(float acc, uint g, uint d, uint dim, uint ratio, 
     threadgroup_barrier(mem_flags::mem_threadgroup);
     sx[d] = v41_bf16r((mean * ws[0]) * ikn[d]);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    float rk = sx[d];
-    if (d < half_rot) {
-        const float ang = float(gpos) * pow(theta, -2.0f * float(d) / float(n_rot));
-        const float c = v41_bf16r(cos(ang)), s = v41_bf16r(sin(ang));
-        rk = v41_bf16r(v41_bf16r(sx[d] * c) - v41_bf16r(sx[d + half_rot] * s));
-    } else if (d < n_rot) {
-        const uint pair = d - half_rot;
-        const float ang = float(gpos) * pow(theta, -2.0f * float(pair) / float(n_rot));
-        const float c = v41_bf16r(cos(ang)), s = v41_bf16r(sin(ang));
-        rk = v41_bf16r(v41_bf16r(sx[d] * c) + v41_bf16r(sx[pair] * s));
-    }
+    const float rk = q4_mrope_rot(sx, d, n_rot, gpos, theta, mrope_pos, has_mrope, mrope_len, rope_delta);
     return v41_f32_to_bf16(rk);
 }
 
 kernel void kernel_q4_idx_k_group(constant q4_qsa_args &a [[buffer(0)]], device ushort *ikc [[buffer(1)]],
                                   device const float *ik_in [[buffer(2)]], device const float *ik_rem [[buffer(3)]],
-                                  device const uchar *ikn_b [[buffer(4)]], uint tg [[threadgroup_position_in_grid]],
+                                  device const uchar *ikn_b [[buffer(4)]], device const int *mrope_pos [[buffer(5)]],
+                                  uint tg [[threadgroup_position_in_grid]],
                                   uint d [[thread_index_in_threadgroup]], uint sgitg [[simdgroup_index_in_threadgroup]],
                                   uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float ws[4], sx[128];
@@ -127,7 +128,8 @@ kernel void kernel_q4_idx_k_group(constant q4_qsa_args &a [[buffer(0)]], device 
         acc += (p >= a.pos0) ? v41_bf16r(ik_in[(ulong)(p - a.pos0) * dim + d]) : ik_rem[(ulong)u * dim + d];
     }
     device const float *ikn = (device const float *)(ikn_b + a.kn_off);
-    ikc[(ulong)g * dim + d] = q4_idx_norm_rope(acc, g, d, dim, a.ratio, a.n_rot, a.rope_theta, a.eps, ikn, ws, sx, sgitg, lane);
+    ikc[(ulong)g * dim + d] = q4_idx_norm_rope(acc, g, d, dim, a.ratio, a.n_rot, a.rope_theta, a.eps, ikn, ws, sx,
+                                               sgitg, lane, mrope_pos, a.has_mrope, a.mrope_len, a.rope_delta);
 }
 
 kernel void kernel_q4_idx_k_save_rem(constant q4_qsa_args &a [[buffer(0)]], device float *ik_rem [[buffer(1)]],
@@ -140,7 +142,8 @@ kernel void kernel_q4_idx_k_save_rem(constant q4_qsa_args &a [[buffer(0)]], devi
 kernel void kernel_q4_idx_k_step_n(constant q4_qsa_args &a [[buffer(0)]], device ushort *ikc [[buffer(1)]],
                                    device float *ik_rem [[buffer(2)]], device float *ik_rem_save [[buffer(3)]],
                                    device const float *ik_in [[buffer(4)]], device const int *pos_dev [[buffer(5)]],
-                                   device const uchar *ikn_b [[buffer(6)]], uint d [[thread_index_in_threadgroup]],
+                                   device const uchar *ikn_b [[buffer(6)]], device const int *mrope_pos [[buffer(7)]],
+                                   uint d [[thread_index_in_threadgroup]],
                                    uint sgitg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float ws[4], sx[128];
     const uint dim = a.idx_dim, ratio = a.ratio;
@@ -159,7 +162,8 @@ kernel void kernel_q4_idx_k_step_n(constant q4_qsa_args &a [[buffer(0)]], device
             float acc = 0.0f;
             for (uint u = 0u; u < ratio; u++) acc += ik_rem[(ulong)u * dim + d];
             ikc[(ulong)(pos / ratio) * dim + d] =
-                q4_idx_norm_rope(acc, pos / ratio, d, dim, ratio, a.n_rot, a.rope_theta, a.eps, ikn, ws, sx, sgitg, lane);
+                q4_idx_norm_rope(acc, pos / ratio, d, dim, ratio, a.n_rot, a.rope_theta, a.eps, ikn, ws, sx,
+                                 sgitg, lane, mrope_pos, a.has_mrope, a.mrope_len, a.rope_delta);
             threadgroup_barrier(mem_flags::mem_threadgroup);
         }
     }

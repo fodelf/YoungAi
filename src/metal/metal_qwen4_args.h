@@ -15,6 +15,9 @@ typedef struct {
     uint32_t idx_heads, idx_dim, ratio, ng_budget, ng_max, n_seg;
     uint32_t g_first, tail_start, pos1, has_pos_dev, has_save, accept;
     float    rope_theta, eps;
+    uint32_t has_mrope, mrope_len;
+    int32_t  rope_delta;
+    uint32_t mrope_pad;
 } q4_qsa_args;
 
 typedef struct {

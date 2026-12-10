@@ -233,6 +233,7 @@ void weights_bind_qwen4(ds4_weights *w, const ds4_model *m) {
         q4_bind_layer_block(m, &mt->l, &mt->ql, "mtp.0", 1);
         mt->ready = 1;
     }
+    weights_bind_vision(w, m);
 }
 
 static void q4_span_one(ds4_model_map_span_vec *v, const ds4_tensor *t) {

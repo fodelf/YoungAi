@@ -25,7 +25,9 @@
 | **`①` PLE 字典表（`Qwen4-35B-A3B-ple-iq4nl128.engram4`）** | `10,560,236,576` | **`9.84`** | `10.56` | `DSE4 v3` `IQ4_NL blk=128`（`20.48B` 参数，`66 B/行`） |
 | **`②` 反修还原引擎（`Qwen4-35B-A3B-1bit-restore-engine`）** | `110,175,108` | `0.10` | `0.11` | `105.1 MiB`（`5.3 MB` A 段 `rb/gr` + B 段 `rank=160`） |
 | **`④` 过度拒答校准（`over-refusal-cal-1bit-v1`）** | `20,972,020` | `0.02` | `0.02` | `20.0 MiB`（40 层 `rank=32` 叠加适配器 + `base.fnv`） |
-| **1-bit 最终完整部署（`① + ② + ④`）** | **`22,824,975,032`** | **`21.26`** | **`22.82`** | 较纯文本原件压缩 **`4.87×`**（较 HF 全量分片 **`4.98×`**） |
+| **1-bit 纯文本最终部署（`① + ② + ④`）** | **`22,824,975,032`** | **`21.26`** | **`22.82`** | 较纯文本原件压缩 **`4.87×`** |
+| **动态视觉侧车（`Qwen4-35B-A3B-1bit.vision.gguf`）** | `893,975,008` | **`0.83`** | `0.89` | `333` 张量（27 块 BF16 ViT + F32 norm/bias，仅 `mmap` 映射、空闲零常驻） |
+| **完整多模态部署（`① + ② + ④ + 视觉侧车`）** | **`23,718,950,040`** | **`22.09`** | **`23.72`** | 较 HF 全量分片（`105.84 GiB`）压缩 **`4.79×`** |
 
 - **内存驻留切分**：`11.30 GiB` `.gguf` 主体（`9.03 GiB` 路由 VQ 专家 + `1.98 GiB` 稠密主干/词表/出口头 + `0.28 GiB` MTP）可完整放进 `16 GiB` Mac 的 `11.84 GiB` Metal 工作集，而 `9.84 GiB` PLE 字典表通过 `F_NOCACHE` 走 SSD 按需直读。
 
@@ -74,6 +76,15 @@
 
 *\*编译后首轮冷启动命中页面缺页缓存（`3.5 tok/s`）；热页状态 `48 tok` `--no-dspark` 预填实测 `22.2 tok/s`（解码 `27.16 tok/s`）。*
 - **M4 内存带宽天花板与零换页运行**：单步解码需读写约 `2.33 GB/tok`，受 Apple M4 `120 GB/s` LPDDR5X 总线限制，单步 `n=1` 物理理论 100% 上限为 `51.4 tok/s`；通过动态 `UNIFIED-FULL` + `F_NOCACHE` SSD PLE 直读，`11.30 GiB` 模型可在 `16.00 GiB` 内存中全程 `0 swaps` 稳定运行。
+
+### 动态视觉侧车实测（`Qwen4-ViT` · 空闲零常驻）
+
+将 `Qwen4-35B-A3B-1bit.vision.gguf`（`853 MiB`）与主 GGUF 放在同一目录即可被 `ds4` / `ds4-server` 自动挂载，无需传任何额外启动参数：启动与纯文本请求仅建立 `mmap` 映射、不驻留任何显存/内存页；收到图片时按 27 层块分批读入并配合 3D 交错 M-RoPE（`[11, 11, 10]`，同步贯穿预填与 MTP 验证），算完立即释放临时设备缓冲并调用 `vis_drop_pages()` 丢弃页缓存：
+
+| 平台 | 视觉金标对齐（vs HF `Qwen4MoeVisionModel` BF16） | 单图端到端（ViT / 预填 / 解码, MTP ON） | 双图共享单趟加载端到端 | 纯文本零退化与零常驻校验 |
+|---|---|---|---|---|
+| **NVIDIA L4（CUDA `sm_89`）** | `均值 cos 0.999442` · `最小 0.959240`（`最大绝对差 0.07031`） | `1.67 s` ViT · `631.9 t/s` 预填 · **`75.83 t/s`** 解码（`1.09/2`） | `2.03 s` ViT · `721.4 t/s` 预填 · **`71.55 t/s`** 解码（`0.91/2`） | 对 `--vision-gguf off` **0 字节差** · `11.29 GiB` VRAM-FULL 零增加 |
+| **Apple M4（`16 GiB` · Metal）** | `均值 cos 0.999435` · `最小 0.955495`（`最大绝对差 0.05859`） | `28.81 s` ViT · `26.1 t/s` 预填 · **`29.82 t/s`** 解码（`0.97/2`） | `40.80 s` ViT · `36.3 t/s` 预填 · **`23.78 t/s`** 解码（`0.93/2`） | 对 `--vision-gguf off` **0 字节差** · `2.03 GiB` 常驻视图零增加 |
 
 ## 四、分阶段量化与反修指标
 
@@ -133,7 +144,7 @@ hf download wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF --local-dir gguf/qwe
 
 ### 自动挂载与覆盖参数
 
-执行 `./ds4` 或 `./ds4-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` 时默认自动匹配当前平台后端（CUDA / Metal）、三维动态规划（`UNIFIED-FULL`：`16 GiB` Mac 自动走 `F_NOCACHE` SSD PLE 直读，`64/128 GiB` 主机自动映射常驻 RAM）、原生量化 MTP（`K=2, p≥0.65`）、同目录 `.engram4`、`②` 还原侧车及过检的 `④` 校准外挂。调试或对照组常用覆盖开关：
+执行 `./ds4` 或 `./ds4-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` 时默认自动匹配当前平台后端（CUDA / Metal）、三维动态规划（`UNIFIED-FULL`：`16 GiB` Mac 自动走 `F_NOCACHE` SSD PLE 直读，`64/128 GiB` 主机自动映射常驻 RAM）、原生量化 MTP（`K=2, p≥0.65`）、同目录 `.engram4`、同目录 `<model_stem>.vision.gguf` 动态视觉侧车（零启动参数、空闲零常驻）、`②` 还原侧车及过检的 `④` 校准外挂。调试或对照组常用覆盖开关：
 
 - `--zchain off`：关闭 `②` 反修还原侧车（同步跳过 `④`）。
 - `--posttrain-cal off`：仅关闭 `④` 过度拒答校准外挂，保留 `②`。
@@ -170,6 +181,9 @@ python3 gguf-tools/scripts/qwen4_tok_consts.py hf/Qwen4-35B-A3B gguf/qwen4/tok_c
 ./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf \
   --zchain gguf/qwen4/Qwen4-35B-A3B-1bit-restore-engine \
   --no-dspark --ptrain gguf-tools/data/posttrain/qwen4_over_refusal_cal_1bit.cfg
+
+# 6. 导出零常驻 BF16 动态视觉侧车（放在主 GGUF 同目录即可免参自动发现）
+./gguf-tools/quantize/qwen4_to_gguf vision hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit.vision.gguf
 ```
 
 推理引擎许可证：[`LICENSE`](../LICENSE)（MIT）。基础模型权重源自 Qwen4-35B-A3B（`Apache-2.0`）。

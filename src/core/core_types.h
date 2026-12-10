@@ -454,7 +454,8 @@ struct ds4_vocab {
     int system_id;        /* <｜System｜>: V4.1 的 tokenizer 才有(id 128799), 没有 = -1, 聊天渲染就不写它(V4 的模板本来没有) */
     int think_start_id, think_end_id, dsml_id, im_start_id, im_end_id, eot_id;
     bool is_qwen4;
-    int image_id;         /* <｜deepseek_image｜>(V4.1 129264): 图片占位, 渲染文本里出现就按特殊 token 切; 词表没有 = -1 */
+    int image_id;         /* <｜deepseek_image｜>(V4.1) 或 <|image_pad|>(Qwen4): 图片占位; 词表没有 = -1 */
+    int vision_start_id, vision_end_id; /* <|vision_start|> / <|vision_end|> (Qwen4 视觉边界; 否则 -1) */
     str_i32_table token_to_id;
     str_i32_table merge_rank;
 };

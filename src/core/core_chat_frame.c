@@ -53,7 +53,13 @@ static void q4_encode_chat_prompt(
     if (system && system[0]) q4_push_turn(vocab, out, "system", system);
     token_vec_push(out, vocab->im_start_id);
     bpe_tokenize_text(vocab, "user\n", out);
-    if (vocab->image_id >= 0) for (int i = 0; i < n_images; i++) token_vec_push(out, vocab->image_id);
+    if (vocab->image_id >= 0) {
+        for (int i = 0; i < n_images; i++) {
+            if (vocab->vision_start_id >= 0) token_vec_push(out, vocab->vision_start_id);
+            token_vec_push(out, vocab->image_id);
+            if (vocab->vision_end_id >= 0) token_vec_push(out, vocab->vision_end_id);
+        }
+    }
     if (prompt[0]) bpe_tokenize_text(vocab, prompt, out);
     token_vec_push(out, vocab->im_end_id);
     bpe_tokenize_text(vocab, "\n", out);

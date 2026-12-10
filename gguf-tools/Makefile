@@ -520,7 +520,7 @@ $(QZ)/qwen4_ple_pack: $(QZ)/qwen4_ple_pack.c ../src/common/ds4_engram4.h ../src/
 	$(CC) $(BARE) -std=c99 -Wall -D_POSIX_C_SOURCE=200809L -I.. -o $@ $(QZ)/qwen4_ple_pack.c -lm -lpthread
 
 qwen4_to_gguf: $(QZ)/qwen4_to_gguf
-$(QZ)/qwen4_to_gguf: $(QZ)/qwen4_to_gguf.c $(QZ)/qwen4_to_gguf_meta.inc.c $(QZ)/qwen4_cfg.h $(QZ)/v41_to_gguf_vq3.inc.c $(QZ)/qwen4_to_gguf_vq4.inc.c $(QZ)/v41_vq3_bits.c ../src/common/ds4_st41.h ../src/common/ds4_gguf_write.h ../src/common/ds4_quantfmt.c ../src/common/ds4_fp8.h ../src/common/ds4_float.h
+$(QZ)/qwen4_to_gguf: $(QZ)/qwen4_to_gguf.c $(QZ)/qwen4_to_gguf_meta.inc.c $(QZ)/qwen4_to_gguf_vision.inc.c $(QZ)/qwen4_cfg.h $(QZ)/v41_to_gguf_vq3.inc.c $(QZ)/qwen4_to_gguf_vq4.inc.c $(QZ)/v41_vq3_bits.c ../src/common/ds4_st41.h ../src/common/ds4_gguf_write.h ../src/common/ds4_quantfmt.c ../src/common/ds4_fp8.h ../src/common/ds4_float.h
 	$(CC) $(BARE) -std=c99 -Wall -D_POSIX_C_SOURCE=200809L -I.. -o $@ $(QZ)/qwen4_to_gguf.c ../src/common/ds4_quantfmt.c -lm
 
 ifeq ($(UNAME_S)-$(CUDA),Linux-1)

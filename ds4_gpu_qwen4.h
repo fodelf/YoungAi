@@ -63,6 +63,12 @@ int ds4_gpu_qwen4_gdn_replay_tensor(ds4_gpu_tensor *S_out, const ds4_gpu_tensor 
                                       uint64_t model_size, uint64_t a_off, uint64_t dt_off,
                                       uint32_t accept, float eps);
 
+typedef struct {
+    const ds4_gpu_tensor *pos_dev; /* [len * 3] int32 (T,H,W) per prompt KV pos; NULL when text-only */
+    uint32_t len;                  /* prompt length np covered by pos_dev; 0 when inactive */
+    int32_t  delta;                /* signed offset for kv_pos >= len: rpos = (int32_t)kv_pos + delta */
+} ds4_q4_mrope;
+
 int ds4_gpu_qwen4_qkv_prep_tensor(ds4_gpu_tensor *q, ds4_gpu_tensor *g,
                                   ds4_gpu_tensor *kc, ds4_gpu_tensor *vc,
                                   const ds4_gpu_tensor *qg_in, const ds4_gpu_tensor *k_in,
@@ -70,7 +76,7 @@ int ds4_gpu_qwen4_qkv_prep_tensor(ds4_gpu_tensor *q, ds4_gpu_tensor *g,
                                   uint64_t model_size, uint64_t qn_off, uint64_t kn_off,
                                   uint32_t n_tok, uint32_t pos0, const ds4_gpu_tensor *pos_dev,
                                   uint32_t n_head, uint32_t n_kv, uint32_t head_dim, uint32_t n_rot,
-                                  float rope_theta, float eps);
+                                  float rope_theta, float eps, const ds4_q4_mrope *mrope);
 
 int ds4_gpu_qwen4_indexer_prep_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor *ikc,
                                       ds4_gpu_tensor *ik_rem, const ds4_gpu_tensor *iq_in,
@@ -78,7 +84,8 @@ int ds4_gpu_qwen4_indexer_prep_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor *ikc,
                                       uint64_t model_size, uint64_t iqn_off, uint64_t ikn_off,
                                       uint32_t n_tok, uint32_t pos0, const ds4_gpu_tensor *pos_dev,
                                       uint32_t idx_heads, uint32_t idx_dim, uint32_t ratio,
-                                      uint32_t n_rot, float rope_theta, float eps);
+                                      uint32_t n_rot, float rope_theta, float eps,
+                                      const ds4_q4_mrope *mrope);
 
 int ds4_gpu_qwen4_qsa_attn_tensor(ds4_gpu_tensor *out, ds4_gpu_tensor *scores,
                                   ds4_gpu_tensor *topk, const ds4_gpu_tensor *q,
@@ -150,7 +157,18 @@ int ds4_gpu_qwen4_indexer_prep_verify_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor 
                                              uint64_t iqn_off, uint64_t ikn_off, uint32_t n_tok,
                                              uint32_t pos0, const ds4_gpu_tensor *pos_dev,
                                              uint32_t idx_heads, uint32_t idx_dim, uint32_t ratio,
-                                             uint32_t n_rot, float rope_theta, float eps);
+                                             uint32_t n_rot, float rope_theta, float eps,
+                                             const ds4_q4_mrope *mrope);
+int ds4_gpu_qwen4_layer_norm_dev_tensor(ds4_gpu_tensor *out, const ds4_gpu_tensor *x,
+                                        const ds4_gpu_tensor *w, const ds4_gpu_tensor *b,
+                                        uint32_t dim, uint32_t n_tok, float eps);
+int ds4_gpu_qwen4_gelu_tanh_tensor(ds4_gpu_tensor *x, uint64_t n);
+int ds4_gpu_qwen4_vis_pos_embed_add_tensor(ds4_gpu_tensor *x, const ds4_gpu_tensor *pos_tbl,
+                                           uint32_t n_h, uint32_t n_w, uint32_t dim,
+                                           uint32_t base_grid, uint32_t merge);
+int ds4_gpu_qwen4_vis_rope_tensor(ds4_gpu_tensor *qkv, uint32_t n_tok, uint32_t n_w,
+                                  uint32_t n_head, uint32_t head_dim, uint32_t merge,
+                                  float theta);
 int ds4_gpu_qwen4_idx_rem_restore_tensor(ds4_gpu_tensor *ik_rem, const ds4_gpu_tensor *ik_rem_save,
                                          uint32_t pos0, uint32_t accept, uint32_t ratio, uint32_t idx_dim);
 int ds4_gpu_qwen4_argmax_prob_tensor(ds4_gpu_tensor *out_am, const ds4_gpu_tensor *logits,

@@ -253,6 +253,7 @@ void compressor_pool_decode_state( float * out, float * state_kv, float * state_
 void config_validate_model(const ds4_model *m);
 void v41_load_metadata(const ds4_model *m);          /* core_validate_v41.c: V4.1 接线表装填 */
 void qwen4_validate_and_load(const ds4_model *m);    /* core_validate_qwen4.c */
+void qwen4_validate_vision(const ds4_model *vm);     /* core_validate_qwen4.c */
 const char *ds4_engine_v41_engram_dir(void);         /* core_validate_v41.c */
 void ds4_select_shape_from_metadata(uint32_t n_layer, uint32_t n_embd, uint32_t n_vocab, uint32_t n_head, uint32_t n_head_kv,
         uint32_t n_head_dim, uint32_t n_value_dim, uint32_t n_rot, uint32_t n_lora_q, uint32_t n_lora_o, uint32_t n_out_group,

@@ -177,9 +177,11 @@ void vocab_load(ds4_vocab *vocab, const ds4_model *model) {
         vocab->system_id      = -1;
         g_ds4_chat_system_token = false;
         vocab->think_start_id = vocab_lookup(vocab, "<think>");
-        vocab->think_end_id   = vocab_lookup(vocab, "</think>");
-        vocab->dsml_id        = -1;
-        vocab->image_id       = vocab_lookup_opt(vocab, "<|image_pad|>");
+        vocab->think_end_id    = vocab_lookup(vocab, "</think>");
+        vocab->dsml_id         = -1;
+        vocab->image_id        = vocab_lookup_opt(vocab, "<|image_pad|>");
+        vocab->vision_start_id = vocab_lookup_opt(vocab, "<|vision_start|>");
+        vocab->vision_end_id   = vocab_lookup_opt(vocab, "<|vision_end|>");
     } else {
         vocab->bos_id       = vocab_lookup(vocab, "<｜begin▁of▁sentence｜>");
         vocab->eos_id       = vocab_lookup(vocab, "<｜end▁of▁sentence｜>");
@@ -193,7 +195,9 @@ void vocab_load(ds4_vocab *vocab, const ds4_model *model) {
         vocab->think_start_id = vocab_lookup(vocab, "<think>");
         vocab->think_end_id = vocab_lookup(vocab, "</think>");
         vocab->dsml_id = vocab_lookup(vocab, "｜DSML｜");
-        vocab->image_id = vocab_lookup_opt(vocab, "<｜deepseek_image｜>");   /* 图片占位(2026-10-13); V4 词表没有 = -1 */
+        vocab->image_id        = vocab_lookup_opt(vocab, "<｜deepseek_image｜>");   /* 图片占位(2026-10-13); V4 词表没有 = -1 */
+        vocab->vision_start_id = -1;
+        vocab->vision_end_id   = -1;
     }
 }
 
@@ -232,6 +236,8 @@ static bool special_token_at(const ds4_vocab *vocab, const char *p, int *token, 
         {"<think>",                vocab->think_start_id},
         {"</think>",               vocab->think_end_id},
         {"<|image_pad|>",           vocab->image_id},
+        {"<|vision_start|>",        vocab->vision_start_id},
+        {"<|vision_end|>",          vocab->vision_end_id},
     };
     const struct special *specials = vocab->is_qwen4 ? q4_specials : ds_specials;
     const size_t n_spec = vocab->is_qwen4

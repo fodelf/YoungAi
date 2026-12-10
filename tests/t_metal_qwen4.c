@@ -221,8 +221,8 @@ static void test_q4_router_qsa(void) {
     ds4_gpu_tensor *tikr = test_v41_tensor(NULL, RAT * IDM * 4u), *tiqi = test_v41_tensor(iqi, N * IHD * IDM * 4u), *tiki = test_v41_tensor(iki, N * IDM * 4u);
     ds4_gpu_tensor *tscr = test_v41_tensor(NULL, N * 16u * 4u), *ttop = test_v41_tensor(NULL, N * BUD * 4u), *to = test_v41_tensor(NULL, N * NH * HD * 4u);
     TEST_ASSERT(ds4_gpu_tensor_fill_f32(tikr, 0.f, RAT * IDM) != 0);
-    TEST_ASSERT(ds4_gpu_qwen4_qkv_prep_tensor(tq, tg, tkc, tvc, tqg, tki, tvi, test_v41_model_map(), test_v41_model_size(), oqn, okn, N, 0u, NULL, NH, NKV, HD, ROT, 10000.f, 1e-6f) != 0);
-    TEST_ASSERT(ds4_gpu_qwen4_indexer_prep_tensor(tiq, tikc, tikr, tiqi, tiki, test_v41_model_map(), test_v41_model_size(), oiqn, oikn, N, 0u, NULL, IHD, IDM, RAT, ROT, 10000.f, 1e-6f) != 0);
+    TEST_ASSERT(ds4_gpu_qwen4_qkv_prep_tensor(tq, tg, tkc, tvc, tqg, tki, tvi, test_v41_model_map(), test_v41_model_size(), oqn, okn, N, 0u, NULL, NH, NKV, HD, ROT, 10000.f, 1e-6f, NULL) != 0);
+    TEST_ASSERT(ds4_gpu_qwen4_indexer_prep_tensor(tiq, tikc, tikr, tiqi, tiki, test_v41_model_map(), test_v41_model_size(), oiqn, oikn, N, 0u, NULL, IHD, IDM, RAT, ROT, 10000.f, 1e-6f, NULL) != 0);
     TEST_ASSERT(ds4_gpu_qwen4_qsa_attn_tensor(to, tscr, ttop, tq, tiq, tkc, tvc, tikc, tg, N, 0u, NULL, N - 1u, NH, NKV, HD, IHD, IDM, RAT, BUD) != 0);
     TEST_ASSERT(test_v41_read(to, out, N * NH * HD * 4u));
     /* Verify decode path n=1 matches token 11 of prefill when re-evaluated at pos0=11 with same topk */
@@ -444,7 +444,7 @@ static void test_q4_fused_wrappers(void) {
     ds4_gpu_tensor *tkc = test_v41_tensor(NULL, 16u * 2u * 256u * 2u), *tvc = test_v41_tensor(NULL, 16u * 2u * 256u * 2u);
     ds4_gpu_tensor *tscr = test_v41_tensor(NULL, 3u * 16u * 4u), *ttop = test_v41_tensor(NULL, 3u * 2u * 4u), *to3 = test_v41_tensor(NULL, 3u * 4096u * 4u);
     TEST_ASSERT(ds4_gpu_tensor_fill_f32(tikr, 0.f, 4u * 128u) != 0 && ds4_gpu_tensor_fill_f32(tkc, 0.f, 16u * 256u) != 0 && ds4_gpu_tensor_fill_f32(tvc, 0.f, 16u * 256u) != 0);
-    TEST_ASSERT(ds4_gpu_qwen4_indexer_prep_verify_tensor(tiq, tikc, tikr, tiks, tiqi, tiki, test_v41_model_map(), test_v41_model_size(), oikn, oikn, 3u, 9u, tp3, 4u, 128u, 4u, 64u, 10000.f, 1e-6f) != 0);
+    TEST_ASSERT(ds4_gpu_qwen4_indexer_prep_verify_tensor(tiq, tikc, tikr, tiks, tiqi, tiki, test_v41_model_map(), test_v41_model_size(), oikn, oikn, 3u, 9u, tp3, 4u, 128u, 4u, 64u, 10000.f, 1e-6f, NULL) != 0);
     TEST_ASSERT(ds4_gpu_qwen4_qsa_attn_tensor(to3, tscr, ttop, tq3, tiq, tkc, tvc, tikc, tg3, 3u, 9u, tp3, 11u, 16u, 2u, 256u, 4u, 128u, 4u, 2u) != 0);
     TEST_ASSERT(ds4_gpu_qwen4_idx_rem_restore_tensor(tikr, tiks, 9u, 1u, 4u, 128u) != 0);
     float rchk[4 * 128]; TEST_ASSERT(test_v41_read(tikr, rchk, sizeof rchk));

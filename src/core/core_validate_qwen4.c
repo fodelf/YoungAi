@@ -103,4 +103,46 @@ void qwen4_validate_and_load(const ds4_model *m) {
         g_ds4_compress_ratios[il] = ((il + 1u) % (uint32_t)c->full_interval == 0u)
             ? (uint32_t)c->idx_compress_ratio : 1u;
     }
+    uint32_t vb = 0;
+    if (model_get_u32(m, "qwen4.vision.block_count", &vb) && vb > 0) qwen4_validate_vision(m);
+}
+
+void qwen4_validate_vision(const ds4_model *vm) {
+    ds4_qwen4_cfg *c = &g_ds4_qwen4;
+    if (!vm) return;
+    const uint32_t nb = q4_req_u32(vm, "qwen4.vision.block_count");
+    if (nb == 0 || nb > DS4_VIS_MAX_LAYERS) {
+        fprintf(stderr, "ds4: unsupported Qwen4 vision block_count %u\n", nb);
+        exit(1);
+    }
+    c->vis_layers         = (int)nb;
+    c->vis_dim            = (int)q4_req_u32(vm, "qwen4.vision.embedding_length");
+    c->vis_heads          = (int)q4_req_u32(vm, "qwen4.vision.attention.head_count");
+    c->vis_inter          = (int)q4_req_u32(vm, "qwen4.vision.feed_forward_length");
+    c->vis_patch          = (int)q4_req_u32(vm, "qwen4.vision.patch_size");
+    c->vis_temporal_patch = (int)q4_req_u32(vm, "qwen4.vision.temporal_patch_size");
+    c->vis_merge          = (int)q4_req_u32(vm, "qwen4.vision.spatial_merge_size");
+    c->vis_pos_num        = (int)q4_req_u32(vm, "qwen4.vision.num_position_embeddings");
+    c->vis_out_dim        = (int)q4_req_u32(vm, "qwen4.vision.out_hidden_size");
+    float vtheta = 10000.0f;
+    model_get_f32_compat(vm, "qwen4.vision.rope.freq_base", &vtheta);
+    c->vis_theta          = vtheta;
+    uint64_t min_px = 65536u, max_px = 16777216u;
+    model_get_u64_compat(vm, "qwen4.vision.min_pixels", &min_px);
+    model_get_u64_compat(vm, "qwen4.vision.max_pixels", &max_px);
+    c->vis_min_px         = (int64_t)min_px;
+    c->vis_max_px         = (int64_t)max_px;
+    c->image_token_id     = (int)q4_req_u32(vm, "qwen4.vision.image_token_id");
+    c->vision_start_token_id = (int)q4_req_u32(vm, "qwen4.vision.vision_start_token_id");
+    c->vision_end_token_id   = (int)q4_req_u32(vm, "qwen4.vision.vision_end_token_id");
+
+    const int hdim = c->vis_heads > 0 ? (c->vis_dim / c->vis_heads) : 0;
+    if (c->vis_dim <= 0 || c->vis_heads <= 0 || c->vis_dim % c->vis_heads != 0 || (hdim % 4) != 0 ||
+        c->vis_inter <= 0 || (c->vis_inter % 8) != 0 || (c->vis_dim % 8) != 0 ||
+        c->vis_patch <= 0 || c->vis_temporal_patch <= 0 || c->vis_merge <= 0 ||
+        c->vis_pos_num <= 0 || c->vis_out_dim != (int)DS4_N_EMBD) {
+        fprintf(stderr, "ds4: unsupported Qwen4 vision geometry (dim=%d heads=%d inter=%d merge=%d out=%d)\n",
+                c->vis_dim, c->vis_heads, c->vis_inter, c->vis_merge, c->vis_out_dim);
+        exit(1);
+    }
 }

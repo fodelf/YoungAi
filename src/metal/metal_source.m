@@ -197,6 +197,7 @@ NSString *ds4_gpu_full_source(void) {
         @"metal/v41_vq_mm.metal",
         @"metal/qwen4.metal",
         @"metal/qwen4_attn.metal",
+        @"metal/qwen4_vision.metal",
         @"metal/qwen4_vq4.metal",
         @"metal/qwen4_fuse.metal",
         @"metal/v41_bwd.metal",

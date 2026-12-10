@@ -46,12 +46,59 @@ bool v41_vision_sidecar_path(const char *model_path, char *out, size_t n) {
     }
 }
 
+static void bind_vision_qwen4(ds4_weights *w, const ds4_model *m) {
+    const ds4_qwen4_cfg *c = &g_ds4_qwen4;
+    ds4_vision_weights *V = &w->vis;
+    if (!c->vis_layers) return;
+    const uint64_t D = (uint64_t)c->vis_dim, P = (uint64_t)c->vis_patch, TP = (uint64_t)c->vis_temporal_patch;
+    const uint64_t I = (uint64_t)c->vis_inter, M = (uint64_t)c->vis_merge, M2 = M * M, E = DS4_N_EMBD;
+    V->patch_w = vneed(m, "v.patch_embd.weight"); V->patch_b = vneed(m, "v.patch_embd.bias");
+    V->pos_embed = vneed(m, "v.pos_embd.weight");
+    V->out_norm = vneed(m, "v.output_norm.weight"); V->out_norm_b = vneed(m, "v.output_norm.bias");
+    V->mm0_w = vneed(m, "mm.0.weight"); V->mm0_b = vneed(m, "mm.0.bias");
+    V->mm1_w = vneed(m, "mm.1.weight"); V->mm1_b = vneed(m, "mm.1.bias");
+    vexpect(V->patch_w, DS4_TENSOR_BF16, 2, 3 * TP * P * P, D);
+    vexpect(V->patch_b, DS4_TENSOR_F32, 1, D, 0);
+    vexpect(V->pos_embed, DS4_TENSOR_BF16, 2, D, (uint64_t)c->vis_pos_num);
+    vexpect(V->out_norm, DS4_TENSOR_F32, 1, D, 0);
+    vexpect(V->out_norm_b, DS4_TENSOR_F32, 1, D, 0);
+    vexpect(V->mm0_w, DS4_TENSOR_BF16, 2, D * M2, D * M2);
+    vexpect(V->mm0_b, DS4_TENSOR_F32, 1, D * M2, 0);
+    vexpect(V->mm1_w, DS4_TENSOR_BF16, 2, D * M2, E);
+    vexpect(V->mm1_b, DS4_TENSOR_F32, 1, E, 0);
+    for (uint32_t il = 0; il < (uint32_t)c->vis_layers; il++) {
+        ds4_vision_block_weights *b = &V->blk[il];
+        b->norm1 = required_tensorf(m, "v.blk.%u.attn_norm.weight", il);
+        b->norm1_b = required_tensorf(m, "v.blk.%u.attn_norm.bias", il);
+        b->qkv_w = required_tensorf(m, "v.blk.%u.attn_qkv.weight", il);
+        b->qkv_b = required_tensorf(m, "v.blk.%u.attn_qkv.bias", il);
+        b->o_w = required_tensorf(m, "v.blk.%u.attn_output.weight", il);
+        b->o_b = required_tensorf(m, "v.blk.%u.attn_output.bias", il);
+        b->norm2 = required_tensorf(m, "v.blk.%u.ffn_norm.weight", il);
+        b->norm2_b = required_tensorf(m, "v.blk.%u.ffn_norm.bias", il);
+        b->up_w = required_tensorf(m, "v.blk.%u.ffn_up.weight", il);
+        b->up_b = required_tensorf(m, "v.blk.%u.ffn_up.bias", il);
+        b->down_w = required_tensorf(m, "v.blk.%u.ffn_down.weight", il);
+        b->down_b = required_tensorf(m, "v.blk.%u.ffn_down.bias", il);
+        vexpect(b->norm1, DS4_TENSOR_F32, 1, D, 0); vexpect(b->norm1_b, DS4_TENSOR_F32, 1, D, 0);
+        vexpect(b->qkv_w, DS4_TENSOR_BF16, 2, D, 3 * D); vexpect(b->qkv_b, DS4_TENSOR_F32, 1, 3 * D, 0);
+        vexpect(b->o_w, DS4_TENSOR_BF16, 2, D, D); vexpect(b->o_b, DS4_TENSOR_F32, 1, D, 0);
+        vexpect(b->norm2, DS4_TENSOR_F32, 1, D, 0); vexpect(b->norm2_b, DS4_TENSOR_F32, 1, D, 0);
+        vexpect(b->up_w, DS4_TENSOR_BF16, 2, D, I); vexpect(b->up_b, DS4_TENSOR_F32, 1, I, 0);
+        vexpect(b->down_w, DS4_TENSOR_BF16, 2, I, D); vexpect(b->down_b, DS4_TENSOR_F32, 1, D, 0);
+    }
+    fprintf(stderr, "ds4: [qwen4] 视觉塔已接线(%s): %d 块 × dim %d, patch %d, %d×%d merge, px %lld..%lld, 占位 id %d\n",
+            g_vision_model ? "动态侧车" : "主文件", c->vis_layers, c->vis_dim, c->vis_patch,
+            c->vis_merge, c->vis_merge, (long long)c->vis_min_px, (long long)c->vis_max_px, c->image_token_id);
+}
+
 void weights_bind_vision(ds4_weights *w, const ds4_model *main) {
-    const ds4_v41_cfg *v = &g_ds4_v41;
     ds4_vision_weights *V = &w->vis;
     memset(V, 0, sizeof *V);
-    if (!v->vis_layers) return;
     const ds4_model *m = g_vision_model ? g_vision_model : main;   /* 视觉张量住哪个文件 */
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) { bind_vision_qwen4(w, m); return; }
+    const ds4_v41_cfg *v = &g_ds4_v41;
+    if (!v->vis_layers) return;
     const uint64_t D = v->vis_dim, P = v->vis_patch, I = v->vis_inter, R = v->vis_ds, E = DS4_N_EMBD;
     for (uint32_t il = 0; il < DS4_N_LAYER; il++) {   /* 各层图片位路由偏置, 与视觉塔同住(侧车里一起带) */
         char nm[64]; snprintf(nm, sizeof nm, "blk.%u.exp_probs_b_vl.bias", il);

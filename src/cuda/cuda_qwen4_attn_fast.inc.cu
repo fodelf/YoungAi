@@ -39,7 +39,8 @@ __device__ __forceinline__ static uint32_t q4_p_swz(uint32_t row, uint32_t chunk
 /* Single-token indexer key rolling update + periodic group-4 commit for CUDA Graph (read pos from device). */
 __global__ static void q4_idx_k_step_kernel(__nv_bfloat16 *ikc, float *ik_rem, const float *ik_in,
                                             const float *ikn_w, const int32_t *pos_dev, uint32_t idx_dim,
-                                            uint32_t ratio, uint32_t n_rot, float theta, float eps) {
+                                            uint32_t ratio, uint32_t n_rot, float theta, float eps,
+                                            const int32_t *mrope_pos, uint32_t mrope_len, int32_t rope_delta) {
     const uint32_t d = threadIdx.x;
     const uint32_t pos = (uint32_t)pos_dev[0];
     const uint32_t rem_slot = pos % ratio;
@@ -47,7 +48,7 @@ __global__ static void q4_idx_k_step_kernel(__nv_bfloat16 *ikc, float *ik_rem, c
     __syncthreads();
     if (rem_slot != ratio - 1u) return;
 
-    const uint32_t g = pos / ratio, gpos = g * ratio, half_rot = n_rot >> 1;
+    const uint32_t g = pos / ratio, gpos = g * ratio;
     __shared__ float ssum[128], sx[128];
     float acc = 0.0f;
     for (uint32_t u = 0; u < ratio; u++) acc += ik_rem[(uint64_t)u * idx_dim + d];
@@ -61,18 +62,8 @@ __global__ static void q4_idx_k_step_kernel(__nv_bfloat16 *ikc, float *ik_rem, c
     const float inv = rsqrtf(ssum[0] / (float)idx_dim + eps);
     sx[d] = v41_bf16r((mean * inv) * ikn_w[d]);
     __syncthreads();
-    float rk = sx[d];
-    if (d < half_rot) {
-        const float ang = (float)gpos * powf(theta, -2.0f * (float)d / (float)n_rot);
-        const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-        rk = v41_bf16r(v41_bf16r(sx[d] * c) - v41_bf16r(sx[d + half_rot] * s));
-    } else if (d < n_rot) {
-        const uint32_t pair = d - half_rot;
-        const float ang = (float)gpos * powf(theta, -2.0f * (float)pair / (float)n_rot);
-        const float c = v41_bf16r(cosf(ang)), s = v41_bf16r(sinf(ang));
-        rk = v41_bf16r(v41_bf16r(sx[d] * c) + v41_bf16r(sx[pair] * s));
-    }
-    ikc[(uint64_t)g * idx_dim + d] = __float2bfloat16(rk);
+    ikc[(uint64_t)g * idx_dim + d] = __float2bfloat16(
+        q4_mrope_rot(sx, d, n_rot, gpos, theta, mrope_pos, mrope_len, rope_delta));
 }
 
 /* Fast multi-block indexer group scoring (idx_dim=128, idx_heads<=8, 1 warp per group g). */

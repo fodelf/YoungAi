@@ -25,7 +25,9 @@ This document holds the architecture breakdown, full footprint accounting, stage
 | **`①` PLE Table (`Qwen4-35B-A3B-ple-iq4nl128.engram4`)** | `10,560,236,576` | **`9.84`** | `10.56` | `DSE4 v3` `IQ4_NL blk=128` (`20.48B` params, `66 B/row`) |
 | **`②` Restoration (`Qwen4-35B-A3B-1bit-restore-engine`)** | `110,175,108` | `0.10` | `0.11` | `105.1 MiB` (`5.3 MB` Stage A `rb/gr` + Stage B `rank=160`) |
 | **`④` Over-Refusal Cal (`over-refusal-cal-1bit-v1`)** | `20,972,020` | `0.02` | `0.02` | `20.0 MiB` (`40 layers`, `rank=32` stackable adapter + `base.fnv`) |
-| **Total 1-bit Deployed (`① + ② + ④`)** | **`22,824,975,032`** | **`21.26`** | **`22.82`** | **`4.87×`** compression vs FP text weights (`4.98×` vs full HF) |
+| **Total 1-bit Text Deployed (`① + ② + ④`)** | **`22,824,975,032`** | **`21.26`** | **`22.82`** | **`4.87×`** compression vs FP text weights |
+| **Dynamic Vision Sidecar (`Qwen4-35B-A3B-1bit.vision.gguf`)** | `893,975,008` | **`0.83`** | `0.89` | `333` tensors (`27`-block BF16 ViT + F32 norms/biases; `mmap`-only zero idle residency) |
+| **Full Multimodal Stack (`① + ② + ④ + Vision`)** | **`23,718,950,040`** | **`22.09`** | **`23.72`** | **`4.79×`** vs full HF checkpoint (`105.84 GiB`) |
 
 - **Memory Residency Split**: The `11.30 GiB` `.gguf` payload (`9.03 GiB` routed VQ experts + `1.98 GiB` dense backbone/embed/head + `0.28 GiB` MTP) fits inside a 16 GiB Mac's `11.84 GiB` Metal working set, while the `9.84 GiB` PLE lookup table streams directly from SSD under `F_NOCACHE`.
 
@@ -74,6 +76,15 @@ Measured under dynamic `UNIFIED-FULL` + `F_NOCACHE` SSD PLE streaming (`--temp 0
 
 *\*Cold first-run page fault after build (`3.5 tok/s`); warmed `48`-tok `--no-dspark` prefill measures `22.2 tok/s` (`27.16 tok/s` decode).*
 - **M4 Memory Bandwidth Ceiling & Zero-Swap Residency**: Active decode reads/writes `~2.33 GB/tok`, giving a `51.4 tok/s` theoretical 100% bandwidth ceiling on Apple M4's `120 GB/s` LPDDR5X bus; dynamic `UNIFIED-FULL` + `F_NOCACHE` SSD PLE keeps the `11.30 GiB` model resident within `16.00 GiB` RAM with zero paging swaps.
+
+### Dynamic Vision Benchmarks (`Qwen4-ViT`, Zero-Residency Sidecar)
+
+With `Qwen4-35B-A3B-1bit.vision.gguf` (`853 MiB`) placed beside the base GGUF, no startup flag is required: `ds4` / `ds4-server` opens the sidecar via `mmap` with zero GPU residency on startup or text-only prompts, streams the 27 ViT blocks (plus 3D interleaved M-RoPE `mrope_section=[11, 11, 10]` across prefill & MTP) when images arrive, then frees temporary GPU buffers and calls `vis_drop_pages()` immediately:
+
+| Platform | Golden ViT Parity (vs HF `Qwen4MoeVisionModel` BF16) | 1-Image E2E (ViT / Prefill / Decode, MTP ON) | 2-Image Shared-Pass E2E | Text-Only Parity & Residency Check |
+|---|---|---|---|---|
+| **NVIDIA L4 (CUDA `sm_89`)** | `mean cos 0.999442` · `min 0.959240` (`max_abs 0.07031`) | `1.67 s` ViT · `631.9 t/s` prefill · **`75.83 t/s`** decode (`1.09/2`) | `2.03 s` ViT · `721.4 t/s` prefill · **`71.55 t/s`** decode (`0.91/2`) | **0-byte diff** vs `--vision-gguf off` · `11.29 GiB` VRAM-FULL unchanged |
+| **Apple M4 (`16 GiB`, Metal)** | `mean cos 0.999435` · `min 0.955495` (`max_abs 0.05859`) | `28.81 s` ViT · `26.1 t/s` prefill · **`29.82 t/s`** decode (`0.97/2`) | `40.80 s` ViT · `36.3 t/s` prefill · **`23.78 t/s`** decode (`0.93/2`) | **0-byte diff** vs `--vision-gguf off` · `2.03 GiB` wired unchanged |
 
 ## 4. Stage-by-Stage Quantization & Restoration Metrics
 
@@ -133,7 +144,7 @@ hf download wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF --local-dir gguf/qwe
 
 ### Automatic Runtime Discovery & Optional Overrides
 
-Launching `./ds4` or `./ds4-server` with `-m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` automatically selects the platform backend (CUDA / Metal), dynamic tier planner (`UNIFIED-FULL` with automatic `F_NOCACHE` SSD PLE streaming on 16 GiB Macs or full RAM mapping on 64/128 GiB hosts), native quantized MTP (`K=2, p≥0.65`), sibling `.engram4` PLE table, `②` restoration sidecar (`*-restore-engine`), and `base.fnv`-verified `④` calibration plug-in (`posttrain_cal/`). Override flags (for ablation/debugging only):
+Launching `./ds4` or `./ds4-server` with `-m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` automatically selects the platform backend (CUDA / Metal), dynamic tier planner (`UNIFIED-FULL` with automatic `F_NOCACHE` SSD PLE streaming on 16 GiB Macs or full RAM mapping on 64/128 GiB hosts), native quantized MTP (`K=2, p≥0.65`), sibling `.engram4` PLE table, sibling `<model_stem>.vision.gguf` dynamic vision sidecar (zero startup flags, zero idle GPU/RAM residency), `②` restoration sidecar (`*-restore-engine`), and `base.fnv`-verified `④` calibration plug-in (`posttrain_cal/`). Override flags (for ablation/debugging only):
 
 - `--zchain off`: Disable `②` restoration sidecar (also disables `④` auto-mount).
 - `--posttrain-cal off`: Disable `④` over-refusal calibration plug-in while keeping `②`.
@@ -170,6 +181,9 @@ python3 gguf-tools/scripts/qwen4_tok_consts.py hf/Qwen4-35B-A3B gguf/qwen4/tok_c
 ./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf \
   --zchain gguf/qwen4/Qwen4-35B-A3B-1bit-restore-engine \
   --no-dspark --ptrain gguf-tools/data/posttrain/qwen4_over_refusal_cal_1bit.cfg
+
+# 6. Export zero-residency BF16 vision sidecar (auto-discovered beside the base GGUF)
+./gguf-tools/quantize/qwen4_to_gguf vision hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit.vision.gguf
 ```
 
 Engine license: [`LICENSE`](../LICENSE) (MIT). Base model weights: Qwen4-35B-A3B (`Apache-2.0`).

@@ -204,7 +204,7 @@ int ds4_gpu_qwen4_qkv_prep_tensor(ds4_gpu_tensor *q, ds4_gpu_tensor *g,
                                   uint64_t model_size, uint64_t qn_off, uint64_t kn_off,
                                   uint32_t n_tok, uint32_t pos0, const ds4_gpu_tensor *pos_dev,
                                   uint32_t n_head, uint32_t n_kv, uint32_t head_dim, uint32_t n_rot,
-                                  float rope_theta, float eps) {
+                                  float rope_theta, float eps, const ds4_q4_mrope *mrope) {
     if (!q || !g || !kc || !vc || !qg_in || !k_in || !v_in || !n_tok || !head_dim || head_dim > 256u) return 0;
     uint64_t iqn = 0, ikn = 0;
     id<MTLBuffer> qb = v41_model_buf(model_map, model_size, qn_off, (uint64_t)head_dim * 4u, &iqn, "q4 qnorm");
@@ -213,20 +213,18 @@ int ds4_gpu_qwen4_qkv_prep_tensor(ds4_gpu_tensor *q, ds4_gpu_tensor *g,
     q4_qsa_args a = {0};
     a.qn_off = iqn; a.kn_off = ikn; a.n_tok = n_tok; a.pos0 = pos0; a.n_head = n_head;
     a.n_kv = n_kv; a.head_dim = head_dim; a.n_rot = n_rot; a.has_pos_dev = pos_dev ? 1u : 0u;
-    a.rope_theta = rope_theta; a.eps = eps;
+    a.rope_theta = rope_theta; a.eps = eps; a.mrope_len = mrope ? mrope->len : 0u;
+    a.has_mrope = (mrope && mrope->pos_dev && mrope->len) ? 1u : 0u; a.rope_delta = mrope ? mrope->delta : 0;
     v41_bind b[] = { V41_A(a), V41_T(q), V41_T(g), V41_T(kc), V41_T(vc), V41_T(qg_in), V41_T(k_in),
-                     V41_T(v_in), V41_T(pos_dev), V41_B(qb, 0), V41_B(kb, 0) };
-    return v41_launch("kernel_q4_qkv_prep", b, 11, MTLSizeMake(n_tok, n_head + n_kv, 1), MTLSizeMake(head_dim, 1, 1));
+                     V41_T(v_in), V41_T(pos_dev), V41_B(qb, 0), V41_B(kb, 0), V41_T(mrope ? mrope->pos_dev : NULL) };
+    return v41_launch("kernel_q4_qkv_prep", b, 12, MTLSizeMake(n_tok, n_head + n_kv, 1), MTLSizeMake(head_dim, 1, 1));
 }
 
-int ds4_gpu_qwen4_indexer_prep_verify_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor *ikc,
-                                             ds4_gpu_tensor *ik_rem, ds4_gpu_tensor *ik_rem_save,
-                                             const ds4_gpu_tensor *iq_in, const ds4_gpu_tensor *ik_in,
-                                             const void *model_map, uint64_t model_size,
-                                             uint64_t iqn_off, uint64_t ikn_off, uint32_t n_tok,
-                                             uint32_t pos0, const ds4_gpu_tensor *pos_dev,
-                                             uint32_t idx_heads, uint32_t idx_dim, uint32_t ratio,
-                                             uint32_t n_rot, float rope_theta, float eps) {
+int ds4_gpu_qwen4_indexer_prep_verify_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor *ikc, ds4_gpu_tensor *ik_rem,
+    ds4_gpu_tensor *ik_rem_save, const ds4_gpu_tensor *iq_in, const ds4_gpu_tensor *ik_in, const void *model_map,
+    uint64_t model_size, uint64_t iqn_off, uint64_t ikn_off, uint32_t n_tok, uint32_t pos0,
+    const ds4_gpu_tensor *pos_dev, uint32_t idx_heads, uint32_t idx_dim, uint32_t ratio, uint32_t n_rot,
+    float rope_theta, float eps, const ds4_q4_mrope *mrope) {
     if (!iq || !ikc || !ik_rem || !iq_in || !ik_in || !n_tok || !idx_dim || idx_dim > 128u) return 0;
     uint64_t iiq = 0, iik = 0;
     id<MTLBuffer> qb = v41_model_buf(model_map, model_size, iqn_off, (uint64_t)idx_dim * 4u, &iiq, "q4 iqnorm");
@@ -236,17 +234,20 @@ int ds4_gpu_qwen4_indexer_prep_verify_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor 
     a.qn_off = iiq; a.kn_off = iik; a.n_tok = n_tok; a.pos0 = pos0; a.idx_heads = idx_heads;
     a.idx_dim = idx_dim; a.ratio = ratio; a.n_rot = n_rot; a.has_pos_dev = pos_dev ? 1u : 0u;
     a.has_save = ik_rem_save ? 1u : 0u; a.rope_theta = rope_theta; a.eps = eps;
-    v41_bind bq[] = { V41_A(a), V41_T(iq), V41_T(iq_in), V41_T(pos_dev), V41_B(qb, 0) };
-    if (!v41_launch("kernel_q4_idx_q_prep", bq, 5, MTLSizeMake(n_tok, idx_heads, 1), MTLSizeMake(idx_dim, 1, 1))) return 0;
+    a.has_mrope = (mrope && mrope->pos_dev && mrope->len) ? 1u : 0u;
+    a.mrope_len = mrope ? mrope->len : 0u; a.rope_delta = mrope ? mrope->delta : 0;
+    const ds4_gpu_tensor *mp = mrope ? mrope->pos_dev : NULL;
+    v41_bind bq[] = { V41_A(a), V41_T(iq), V41_T(iq_in), V41_T(pos_dev), V41_B(qb, 0), V41_T(mp) };
+    if (!v41_launch("kernel_q4_idx_q_prep", bq, 6, MTLSizeMake(n_tok, idx_heads, 1), MTLSizeMake(idx_dim, 1, 1))) return 0;
     if (n_tok <= 10u && (pos_dev || ik_rem_save)) {
-        v41_bind bs[] = { V41_A(a), V41_T(ikc), V41_T(ik_rem), V41_T(ik_rem_save), V41_T(ik_in), V41_T(pos_dev), V41_B(kb, 0) };
-        return v41_launch("kernel_q4_idx_k_step_n", bs, 7, MTLSizeMake(1, 1, 1), MTLSizeMake(idx_dim, 1, 1));
+        v41_bind bs[] = { V41_A(a), V41_T(ikc), V41_T(ik_rem), V41_T(ik_rem_save), V41_T(ik_in), V41_T(pos_dev), V41_B(kb, 0), V41_T(mp) };
+        return v41_launch("kernel_q4_idx_k_step_n", bs, 8, MTLSizeMake(1, 1, 1), MTLSizeMake(idx_dim, 1, 1));
     }
     const uint32_t pos1 = pos0 + n_tok, g_first = pos0 / ratio, g_last = pos1 / ratio;
     a.g_first = g_first; a.tail_start = g_last * ratio; a.pos1 = pos1;
     if (g_last > g_first) {
-        v41_bind bg[] = { V41_A(a), V41_T(ikc), V41_T(ik_in), V41_T(ik_rem), V41_B(kb, 0) };
-        if (!v41_launch("kernel_q4_idx_k_group", bg, 5, MTLSizeMake(g_last - g_first, 1, 1), MTLSizeMake(idx_dim, 1, 1))) return 0;
+        v41_bind bg[] = { V41_A(a), V41_T(ikc), V41_T(ik_in), V41_T(ik_rem), V41_B(kb, 0), V41_T(mp) };
+        if (!v41_launch("kernel_q4_idx_k_group", bg, 6, MTLSizeMake(g_last - g_first, 1, 1), MTLSizeMake(idx_dim, 1, 1))) return 0;
     }
     if (a.tail_start < pos1) {
         v41_bind br[] = { V41_A(a), V41_T(ik_rem), V41_T(ik_in) };
@@ -255,15 +256,13 @@ int ds4_gpu_qwen4_indexer_prep_verify_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor 
     return 1;
 }
 
-int ds4_gpu_qwen4_indexer_prep_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor *ikc,
-                                      ds4_gpu_tensor *ik_rem, const ds4_gpu_tensor *iq_in,
-                                      const ds4_gpu_tensor *ik_in, const void *model_map,
-                                      uint64_t model_size, uint64_t iqn_off, uint64_t ikn_off,
-                                      uint32_t n_tok, uint32_t pos0, const ds4_gpu_tensor *pos_dev,
-                                      uint32_t idx_heads, uint32_t idx_dim, uint32_t ratio,
-                                      uint32_t n_rot, float rope_theta, float eps) {
-    return ds4_gpu_qwen4_indexer_prep_verify_tensor(iq, ikc, ik_rem, NULL, iq_in, ik_in,
-        model_map, model_size, iqn_off, ikn_off, n_tok, pos0, pos_dev, idx_heads, idx_dim, ratio, n_rot, rope_theta, eps);
+int ds4_gpu_qwen4_indexer_prep_tensor(ds4_gpu_tensor *iq, ds4_gpu_tensor *ikc, ds4_gpu_tensor *ik_rem,
+    const ds4_gpu_tensor *iq_in, const ds4_gpu_tensor *ik_in, const void *model_map, uint64_t model_size,
+    uint64_t iqn_off, uint64_t ikn_off, uint32_t n_tok, uint32_t pos0, const ds4_gpu_tensor *pos_dev,
+    uint32_t idx_heads, uint32_t idx_dim, uint32_t ratio, uint32_t n_rot, float rope_theta, float eps,
+    const ds4_q4_mrope *mrope) {
+    return ds4_gpu_qwen4_indexer_prep_verify_tensor(iq, ikc, ik_rem, NULL, iq_in, ik_in, model_map, model_size,
+        iqn_off, ikn_off, n_tok, pos0, pos_dev, idx_heads, idx_dim, ratio, n_rot, rope_theta, eps, mrope);
 }
 
 static int q4_qsa_attn_dispatch(ds4_gpu_tensor *out, const ds4_gpu_tensor *topk, const ds4_gpu_tensor *q,

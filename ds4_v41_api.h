@@ -65,8 +65,11 @@ struct ds4_v41_images;
 struct ds4_v41_req;   /* 完整声明在下面的并发段; 这里先引名, 免得原型参数里的 struct 变成只在原型作用域里的新类型 */
 int ds4_engine_v41_has_vision(ds4_engine *e);
 int ds4_engine_v41_image_token_id(ds4_engine *e);   /* -1 = 没视觉塔 */
+const char *ds4_engine_v41_image_placeholder(ds4_engine *e);
 struct ds4_v41_images *ds4_v41_images_prepare(ds4_engine *e, const int *prompt, int n_prompt, const ds4_v41_image_src *imgs, int n_imgs,
-                                              int **out_tokens, int *out_n, char *err, size_t errn);   /* out_tokens 是 malloc 的, 调用方 free */
+                                              int **out_tokens, int *out_n, char *err, size_t errn);
+struct ds4_v41_images *qwen4_images_prepare(ds4_engine *e, const int *prompt, int n_prompt, const ds4_v41_image_src *imgs, int n_imgs,
+                                            int **out_tokens, int *out_n, char *err, size_t errn);   /* out_tokens 是 malloc 的, 调用方 free */
 void ds4_v41_images_free(struct ds4_v41_images *imgs);
 uint64_t ds4_v41_images_bytes(const struct ds4_v41_images *imgs);   /* 预填期额外峰值(服务端准入账) */
 int ds4_v41_req_set_images(struct ds4_v41_req *r, struct ds4_v41_images *imgs);   /* 开请求之后、第一块预填之前调; 1 = 挂上 */

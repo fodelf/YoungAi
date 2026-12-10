@@ -290,9 +290,16 @@ static uint64_t run_job_bytes(const job_t *j) {
     return 0;
 }
 
+static uint64_t run_job_bytes(const job_t *j);
+#include "qwen4_to_gguf_vision.inc.c"
+
 int main(int argc, char **argv) {
+    if (argc >= 4 && strcmp(argv[1], "vision") == 0) {
+        return qwen4_convert_vision(argv[2], argv[3]);
+    }
     if (argc < 6) {
-        fprintf(stderr, "Usage: %s <quant_or_hf_dir> <hf_dir> <tok_consts.bin> <ple_path> <out.gguf> [--fp-ref]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <quant_or_hf_dir> <hf_dir> <tok_consts.bin> <ple_path> <out.gguf> [--fp-ref]\n"
+                        "       %s vision <hf_dir> <out.vision.gguf>\n", argv[0], argv[0]);
         return 2;
     }
     const char *qdir = argv[1], *hfdir = argv[2], *tkp = argv[3], *plep = argv[4], *out = argv[5];

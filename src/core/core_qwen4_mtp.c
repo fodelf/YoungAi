@@ -44,6 +44,9 @@ static bool qwen4_mtp_layer_body_impl(ds4_engine *e, ds4_v41_state *st, ds4_gpu_
         ? ds4_gpu_v41_embed_q4k_tensor(st->x, tok_dev, m->map, m->size, te->abs_offset, V, n, E)
         : ds4_gpu_qwen4_embed_bf16_tensor(st->x, tok_dev, m->map, m->size, te->abs_offset, V, n, E);
     if (!emb_ok) return false;
+    if (st->vrows_on && st->vimg && st->vimg->embd &&
+        !ds4_gpu_v41_row_select_tensor(st->x, st->vimg->embd, st->vrows, n, E))
+        return false;
     if (!ds4_gpu_qwen4_group_rmsnorm_tensor(q->mtp_hn_e, st->x, m->map, m->size,
                                             mt->pre_fc_norm_embd->abs_offset, 1u, E, n, DS4_RMS_EPS, 1))
         return false;
@@ -142,6 +145,23 @@ static bool qwen4_mtp_layer_body(ds4_engine *e, ds4_v41_state *st, ds4_gpu_tenso
 #endif
 }
 
+static bool q4_mtp_prep_vrows(ds4_v41_state *st, uint32_t p0, uint32_t count) {
+    st->vrows_on = 0;
+    if (!st->vimg || !st->vimg->row_of || !st->vimg->embd) return true;
+    int any = 0;
+    int32_t loc[16];
+    int32_t *rows = (count <= 16u) ? loc : xmalloc((size_t)count * 4u);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t p = p0 + i;
+        rows[i] = p < st->vimg->np ? st->vimg->row_of[p] : -1;
+        any |= rows[i] >= 0;
+    }
+    const bool ok = !any || ds4_gpu_tensor_write(st->vrows, 0, rows, (uint64_t)count * 4u) != 0;
+    if (rows != loc) free(rows);
+    if (ok) st->vrows_on = any;
+    return ok;
+}
+
 bool qwen4_mtp_prefill_chunk(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_t n) {
     ds4_qwen4_state *q = st->q4;
     if (!q || !q->mtp_active || n == 0u) return true;
@@ -149,11 +169,13 @@ bool qwen4_mtp_prefill_chunk(ds4_engine *e, ds4_v41_state *st, const int32_t *id
     if (!ds4_gpu_tensor_copy(q->mtp_hc_chain, 0, st->hc, (uint64_t)(n - 1u) * hce_bytes, hce_bytes))
         return false;
     if (q->mtp_has_prev) {
-        if (!ds4_gpu_tensor_write(q->mtp_tok, 0, &ids[0], 4u)) return false;
+        if (!q4_mtp_prep_vrows(st, st->pos0, 1u) ||
+            !ds4_gpu_tensor_write(q->mtp_tok, 0, &ids[0], 4u)) { st->vrows_on = 0; return false; }
         ds4_gpu_tensor *tv = ds4_gpu_tensor_view(q->mtp_tok, 0u, 4u);
         const bool ok = tv && qwen4_mtp_layer_body(e, st, q->mtp_prev_hc, q->mtp_hc_work, tv, NULL,
                                                    1u, q->mtp_n_past, q->mtp_n_past, 0, 0u, NULL, NULL, NULL, 0);
         ds4_gpu_tensor_free(tv);
+        st->vrows_on = 0;
         if (!ok) return false;
         q->mtp_n_past += 1u;
     }
@@ -162,7 +184,10 @@ bool qwen4_mtp_prefill_chunk(ds4_engine *e, ds4_v41_state *st, const int32_t *id
         const uint32_t b0 = 0u;
         for (uint32_t off = b0; off < m; ) {
             const uint32_t ck = (m - off < q->cap_tok) ? (m - off) : q->cap_tok;
-            if (!ds4_gpu_tensor_write(st->tok, 0, &ids[1u + off], (uint64_t)ck * 4u)) return false;
+            if (!q4_mtp_prep_vrows(st, st->pos0 + 1u + off, ck) ||
+                !ds4_gpu_tensor_write(st->tok, 0, &ids[1u + off], (uint64_t)ck * 4u)) {
+                st->vrows_on = 0; return false;
+            }
             ds4_gpu_tensor *hv = ds4_gpu_tensor_view(st->hc, (uint64_t)off * hce_bytes, (uint64_t)ck * hce_bytes);
             ds4_gpu_tensor *tv = ds4_gpu_tensor_view(st->tok, 0u, (uint64_t)ck * 4u);
             ds4_gpu_tensor *dv = (ck <= 10u) ? ds4_gpu_tensor_view(q->mtp_hc_work, 0u, (uint64_t)ck * hce_bytes) : NULL;
@@ -170,6 +195,7 @@ bool qwen4_mtp_prefill_chunk(ds4_engine *e, ds4_v41_state *st, const int32_t *id
             const bool ok = hv && tv && dst && qwen4_mtp_layer_body(e, st, hv, dst, tv, NULL,
                                 ck, q->mtp_n_past, q->mtp_n_past + ck - 1u, 0, 0u, NULL, NULL, NULL, 0);
             ds4_gpu_tensor_free(hv); ds4_gpu_tensor_free(tv); ds4_gpu_tensor_free(dv);
+            st->vrows_on = 0;
             if (!ok) return false;
             q->mtp_n_past += ck;
             off += ck;
