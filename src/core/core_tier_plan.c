@@ -306,6 +306,9 @@ bool ds4_tier_plan_solve(const ds4_tier_hw *hw, const ds4_tier_user_cfg *cfg,
                                        (double)(spec->n_expert ? spec->n_expert : 384u)) / 1e9;
                 out->est_moe_ms_per_tok += (act_gb / hw->bw_vram_gbps) * 1e3;
             }
+            const uint64_t ram_cap = cfg->ram_budget_bytes ? cfg->ram_budget_bytes : hw->ram_avail;
+            if (spec->engram_bytes > 0 && ram_cap > spec->engram_bytes + 4ull * TIER_GIB)
+                out->engram_in_ram = 1;
             return true;
         }
     }
@@ -358,7 +361,7 @@ void ds4_tier_plan_print(const ds4_tier_hw *hw, const ds4_tier_model_spec *spec,
             ram_str,
             (double)p->ram_dma_bytes / (double)TIER_MIB,
             p->engram_in_ram ? " + engram 驻留内存" : "",
-            p->preload_ram_all ? "全关闭 (零 SSD 读取)" : "O_DIRECT 并发直读未命中冷专家 + 流式 H2D",
+            (p->preload_ram_all || p->unified_full || p->vram_full) ? "全关闭 (零 SSD 读取)" : "O_DIRECT 并发直读未命中冷专家 + 流式 H2D",
             p->ssd_cold_experts, p->total_experts, (double)p->ssd_stream_bytes / (double)TIER_GIB,
             cov_pct,
             p->mtp_active ? "ON" : "OFF(省显存与冷专家放大)",

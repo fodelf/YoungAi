@@ -2,7 +2,7 @@
 
 **English** · [中文](QWEN4_TECHNICAL.zh-CN.md) · [Back to README](../README.md) · [GitHub (`qianwen`)](https://github.com/fodelf/YoungAi/tree/qianwen) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
 
-This document holds the architecture breakdown, full footprint accounting, stage-by-stage restoration/calibration benchmarks, complete DGX Spark and Apple M4 speed tables, runtime overrides, and the end-to-end quantization and sidecar training pipeline omitted from the concise [README](../README.md).
+This document holds the architecture breakdown, full footprint accounting, stage-by-stage restoration/calibration benchmarks, complete DGX Spark / NVIDIA L4 / Apple M4 speed tables, runtime overrides, and the end-to-end quantization and sidecar training pipeline omitted from the concise [README](../README.md).
 
 ## 1. Equal-Weight Quantization + Modular Plug-Ins
 
@@ -44,6 +44,21 @@ Measured under CUDA `UNIFIED-FULL` full-resident mode (`--cuda --mem-budget-mb 4
 | **Bare (`①` only)** | `2,048 tok` | `4.773 s` / `4.638 s` | `1,733.6` / **`2,554.4 tok/s`** | `67.57 tok/s` (`3.8 s`) | **`109.37 tok/s`** (`+61.9%`, `2.3 s`) | `1.63/2` · `23.9 ms` (`3.8d+20.1v+0.0r`) |
 
 - **Bit-Exact Greedy Parity & Sampling**: Default MTP (`K=2, p≥0.65`) and `--dspark-verify 4` produce **0-byte diff** against `--no-dspark` across `48`, `512`, and `2,048` prompts (`--temp 0 -n 128`). Under stochastic rejection sampling (`--temp 0.7 --top-p 0.9 --seed 42`, `48 tok`, `-n 64`), default MTP runs **`66.99 tok/s`** (`0.72/2` avg accept). Peak `2048`-tok decode exceeds the single-token `273 GB/s` GB10 bandwidth ceiling (`62.73 → 103.00 tok/s` Full, `67.57 → 109.37 tok/s` Bare; up to `2.32/5` tokens accepted at `--dspark-verify 5`).
+
+### NVIDIA L4 (`24 GB` VRAM · `52 GiB` Host RAM · CUDA `sm_89`)
+
+Measured under discrete `VRAM-FULL` residency (`11.29 GiB` / `11.01 GiB` 100% resident in L4 VRAM with `0.00 GiB` host-mapped, `13,834 MiB` peak sampled VRAM, `9.84 GiB` PLE lookup table resident in host RAM, `0 swaps`, `--temp 0 -n 256`):
+
+| Stack | Prompt | Load (`11.29 GiB` / `11.01 GiB`) | Prefill (MTP / `--no-dspark`) | Decode (`--no-dspark`) | Decode (Default MTP ON) | MTP Accept & Round Breakdown |
+|---|---:|---:|---:|---:|---:|---|
+| **Full (`①+②+④`, `K=192`)** | `48 tok` | `7.463 s` / `7.292 s` | `242.0` / `256.5 tok/s` | `62.78 tok/s` (`4.1 s`) | **`77.71 tok/s`** (`+23.8%`, `3.3 s`) | `0.92/2` · `24.8 ms` (`3.3d+21.4v+0.1r`) |
+| **Full (`①+②+④`, `K=192`)** | `512 tok` | `7.483 s` / `7.261 s` | `1,455.1` / `1,923.0 tok/s` | `61.02 tok/s` (`4.2 s`) | **`75.88 tok/s`** (`+24.4%`, `3.4 s`) | `0.84/2` · `24.2 ms` (`3.0d+21.1v+0.1r`) |
+| **Full (`①+②+④`, `K=192`)** | `2,048 tok` (`code`) | `7.382 s` / `7.247 s` | `1,943.8` / **`2,761.5 tok/s`** | `57.20 tok/s` (`4.5 s`) | **`92.84 tok/s`** (`+62.3%`, `2.8 s`) | `1.60/2` · `27.9 ms` (`4.1d+23.7v+0.1r`) |
+| **Full (`①+②+④`, `K=192`)** | `2,048 tok` (`zh`) | `7.503 s` / `7.248 s` | `1,929.7` / **`2,729.7 tok/s`** | `57.43 tok/s` (`4.5 s`) | **`90.76 tok/s`** (`+58.0%`, `2.8 s`) | `1.38/2` · `26.1 ms` (`3.4d+22.6v+0.1r`) |
+| **Bare (`①` only)** | `48 tok` | `7.455 s` / `7.265 s` | `241.3` / `255.7 tok/s` | `63.97 tok/s` (`4.0 s`) | **`75.81 tok/s`** (`+18.5%`, `3.4 s`) | `0.84/2` · `24.3 ms` (`3.2d+20.9v+0.1r`) |
+| **Bare (`①` only)** | `2,048 tok` (`code`) | `7.555 s` / `7.245 s` | `1,955.0` / **`2,796.7 tok/s`** | `58.21 tok/s` (`4.4 s`) | **`96.48 tok/s`** (`+65.7%`, `2.7 s`) | `1.66/2` · `27.4 ms` (`4.1d+23.2v+0.1r`) |
+
+- **L4 Residency, Parity & Default Chat**: All 7 greedy MTP vs `--no-dspark` pairs (including `--dspark-verify 4`: `81.35 tok/s`, `2.28/4` accept) produced **0-byte diff** exact output. Zero-flag default chat (`35 tok`, `temp 1.0`, `-n 128`) ran `178.3 tok/s` prefill and `67.47 tok/s` decode (`52 tok`).
 
 ### Apple M4 (`16.00 GiB` Unified Memory, `120 GB/s`, Native Metal)
 

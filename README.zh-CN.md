@@ -1,6 +1,6 @@
 # YoungAi — Qwen4-35B-A3B-1bit
 
-> **103.4 GiB → 21.26 GiB（`4.87×`）** · **82.73%** 原件 Top-1 一致率（编程 **`95.95%`**） · **93.75%** 良性作答 / **100%** 安全红线 · DGX Spark **`103 tok/s`** · 16 GiB Apple M4 **`34.35 tok/s`**（`0 swaps`）
+> **103.4 GiB → 21.26 GiB（`4.87×`）** · **82.73%** 原件 Top-1 一致率（编程 **`95.95%`**） · **93.75%** 良性作答 / **100%** 安全红线 · DGX Spark **`103.0 tok/s`** · NVIDIA L4 **`92.8 tok/s`**（预填 **`2,761.5 tok/s`**） · 16 GiB Apple M4 **`34.35 tok/s`**（`0 swaps`）
 
 [English](README.md) · **中文** · [技术细节](docs/QWEN4_TECHNICAL.zh-CN.md) · [GitHub (`qianwen`)](https://github.com/fodelf/YoungAi/tree/qianwen) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
 
@@ -11,8 +11,9 @@
 | **部署总体积** | **`21.26 GiB`**（较原件压缩 **`4.87×`**） | `11.30 GiB` 主模型（含 MTP）+ `9.84 GiB` SSD PLE + `125 MiB` 外挂 |
 | **原件一致性（vs BF16）** | **`82.73%`** 三基准均值（`Σmin 0.8210`） | 编程 **`95.95%`** · WikiText-2 **`82.42%`** · 中文 **`69.82%`** |
 | **未审核 / 过度拒答校准** | **`93.75%`** 良性有效作答（`30/32`） | **`24/24（100%）`** 硬安全红线零退化拒答 |
-| **DGX Spark（GB10 · CUDA）** | **`84.3 – 103.0 tok/s`** 解码 · 预填 **`2,490 tok/s`** | 默认开启原生量化 MTP · 与纯解码 **0 字节差逐位一致** |
-| **Apple M4（16 GiB · Metal）** | 高达 **`34.35 tok/s`** 解码（`23.0 – 34.4 tok/s`） | `16 GiB` 内存全程 **`0 swaps`**（`F_NOCACHE` 直读 SSD 字典） |
+| **DGX Spark（GB10 · CUDA）** | **`103.0 tok/s`** 解码 · **`2,490.3 tok/s`** 预填 | 默认开启原生量化 MTP · 与纯解码 **0 字节差逐位一致** |
+| **NVIDIA L4（24 GB · CUDA）** | **`92.84 tok/s`** 解码 · **`2,761.5 tok/s`** 预填 | `13.5 GiB` 峰值显存 + 字典常驻内存 · **0 字节差** MTP 一致 |
+| **Apple M4（16 GiB · Metal）** | **`34.35 tok/s`** 解码 · **`141.5 tok/s`** 预填 | `16 GiB` 内存全程 **`0 swaps`**（`F_NOCACHE` 直读 SSD 字典） |
 
 ## 核心思路：平权量化 + 能力外挂
 

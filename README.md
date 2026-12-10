@@ -20,7 +20,7 @@ pipeline_tag: text-generation
 
 # YoungAi — Qwen4-35B-A3B-1bit
 
-> **103.4 GiB → 21.26 GiB (`4.87×`)** · **82.73%** BF16 Top-1 Match (**95.95%** Code) · **93.75%** Benign Helpful / **100%** Safety Red-Lines · **103 tok/s** on DGX Spark · **34.35 tok/s** on 16 GiB Apple M4 (`0 swaps`)
+> **103.4 GiB → 21.26 GiB (`4.87×`)** · **82.73%** BF16 Top-1 Match (**95.95%** Code) · **93.75%** Benign Helpful / **100%** Safety Red-Lines · **103.0 tok/s** on DGX Spark · **92.8 tok/s** (**2,761.5 tok/s** prefill) on NVIDIA L4 · **34.35 tok/s** on 16 GiB Apple M4 (`0 swaps`)
 
 **English** · [中文](README.zh-CN.md) · [Technical Details](docs/QWEN4_TECHNICAL.md) · [GitHub (`qianwen`)](https://github.com/fodelf/YoungAi/tree/qianwen) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
 
@@ -31,8 +31,9 @@ pipeline_tag: text-generation
 | **Total Size** | **`21.26 GiB`** (`4.87×` vs `103.43 GiB` BF16 text) | `11.30 GiB` model (incl. MTP) + `9.84 GiB` SSD PLE + `125 MiB` plug-ins |
 | **Fidelity vs BF16** | **`82.73%`** mean Top-1 (`Σmin 0.8210`) | Code **`95.95%`** · WikiText-2 **`82.42%`** · Zh **`69.82%`** |
 | **Uncensored / Over-Refusal** | **`93.75%`** benign helpful (`30/32`) | **`24/24 (100%)`** hard safety red-lines preserved |
-| **DGX Spark (GB10, CUDA)** | **`84.3 – 103.0 tok/s`** decode · up to **`2,490 tok/s`** prefill | Default quantized MTP ON · **0-diff** bit-exact greedy parity |
-| **Apple M4 (16 GiB, Metal)** | **up to `34.35 tok/s`** decode (`23.0 – 34.4 tok/s`) | **`0 swaps`** in `16 GiB` RAM via direct `F_NOCACHE` SSD PLE streaming |
+| **DGX Spark (GB10, CUDA)** | **`103.0 tok/s`** decode · **`2,490.3 tok/s`** prefill | Default quantized MTP ON · **0-diff** bit-exact greedy parity |
+| **NVIDIA L4 (24 GB, CUDA)** | **`92.84 tok/s`** decode · **`2,761.5 tok/s`** prefill | `13.5 GiB` peak VRAM + RAM-resident PLE · **0-diff** MTP parity |
+| **Apple M4 (16 GiB, Metal)** | **`34.35 tok/s`** decode · **`141.5 tok/s`** prefill | **`0 swaps`** in `16 GiB` RAM via direct `F_NOCACHE` SSD PLE streaming |
 
 ## Architecture
 

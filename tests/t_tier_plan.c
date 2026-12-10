@@ -423,6 +423,15 @@ static void test_qwen4_unified_16g_64g_8g(void) {
     hw.ram_total = GiB(8.0);   hw.ram_avail = GiB(6.4);
     TEST_ASSERT(ds4_tier_plan_solve(&hw, &cfg, &spec, &p));
     TEST_ASSERT(p.unified_full == 0 && p.engram_in_ram == 0);
+
+    ds4_tier_hw l4 = { .unified_memory = 0, .vram_total = GiB(22.5), .vram_free = GiB(22.0),
+                       .ram_total = GiB(53.0), .ram_avail = GiB(49.5), .disk_free = GiB(230.0),
+                       .bw_vram_gbps = 300.0, .bw_pcie_gbps = 16.0, .bw_ssd_gbps = 2.0 };
+    TEST_ASSERT(ds4_tier_plan_solve(&l4, &cfg, &spec, &p));
+    TEST_ASSERT(p.vram_full == 1 && p.mtp_active == 1 && p.engram_in_ram == 1);
+    l4.ram_total = GiB(16.0); l4.ram_avail = GiB(10.0);
+    TEST_ASSERT(ds4_tier_plan_solve(&l4, &cfg, &spec, &p));
+    TEST_ASSERT(p.vram_full == 1 && p.engram_in_ram == 0);
 }
 
 void test_tier_plan_units(void) {
