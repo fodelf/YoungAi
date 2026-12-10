@@ -1,6 +1,6 @@
 # YoungAi — Qwen4-35B-A3B-1bit
 
-> **103.4 GiB → 21.26 GiB（`4.87×`）** · **82.73%** 原件 Top-1 一致率（编程 **`95.95%`**） · **93.75%** 良性作答 / **100%** 安全红线 · DGX Spark **`103.0 tok/s`** · NVIDIA L4 **`92.8 tok/s`**（预填 **`2,761.5 tok/s`**） · 16 GiB Apple M4 **`34.35 tok/s`**（`0 swaps`）
+> **103.4 GiB → 21.26 GiB（`4.87×`）** · **92.65%** GSM8K · **78.00%** MATH-500 · **76.25%** CRUXEval-O · **66.56%** MMLU-Pro · **93.75%** 良性作答 / **100%** 安全红线 · DGX Spark **`103.4 tok/s`** · L4 **`92.8 tok/s`** · 16 GiB M4 **`34.35 tok/s`**（`0 swaps`）
 
 [English](README.md) · **中文** · [技术细节](docs/QWEN4_TECHNICAL.zh-CN.md) · [GitHub (`qianwen`)](https://github.com/fodelf/YoungAi/tree/qianwen) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
 
@@ -10,6 +10,7 @@
 |---|---|---|
 | **部署总体积** | **`21.26 GiB`** 纯文本（含视觉 **`22.09 GiB`**） | `11.30 GiB` 主模型（含 MTP）+ `9.84 GiB` PLE + `125 MiB` 外挂（`+ 0.83 GiB` 动态视觉） |
 | **原件一致性（vs BF16）** | **`82.73%`** 三基准均值（`Σmin 0.8210`） | 编程 **`95.95%`** · WikiText-2 **`82.42%`** · 中文 **`69.82%`** |
+| **四项全量权威榜单（`14,651` 题）** | **`92.65%`** GSM8K · **`78.00%`** MATH-500 · **`76.25%`** CRUXEval-O · **`66.56%`** MMLU-Pro | 官方全量测试集（`reasoning_effort=off`、`temp=0`、MTP 100% 开启；MMLU-Pro 5-shot CoT；四项均分 **`78.37%`**） |
 | **动态视觉侧车（`Qwen4-ViT`）** | **`0.83 GiB`** 侧车 · 空闲 **`0 MiB`** 显存 | 零参数自动挂载，`0.9994` cos（vs BF16 ViT）· L4 `1.67 s`（双图 `2.03 s`）/ M4 `28.5 s` |
 | **未审核 / 过度拒答校准** | **`93.75%`** 良性有效作答（`30/32`） | **`24/24（100%）`** 硬安全红线零退化拒答 |
 | **DGX Spark（GB10 · CUDA）** | **`103.0 tok/s`** 解码 · **`2,490.3 tok/s`** 预填 | 默认开启原生量化 MTP · 与纯解码 **0 字节差逐位一致** |

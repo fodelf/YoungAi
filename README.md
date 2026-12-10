@@ -21,7 +21,7 @@ pipeline_tag: image-text-to-text
 
 # YoungAi — Qwen4-35B-A3B-1bit
 
-> **103.4 GiB → 21.26 GiB (`4.87×`)** · **82.73%** BF16 Top-1 Match (**95.95%** Code) · **93.75%** Benign Helpful / **100%** Safety Red-Lines · **103.0 tok/s** on DGX Spark · **92.8 tok/s** (**2,761.5 tok/s** prefill) on NVIDIA L4 · **34.35 tok/s** on 16 GiB Apple M4 (`0 swaps`)
+> **103.4 GiB → 21.26 GiB (`4.87×`)** · **92.65%** GSM8K · **78.00%** MATH-500 · **76.25%** CRUXEval-O · **66.56%** MMLU-Pro · **93.75%** Benign Helpful / **100%** Safety Red-Lines · DGX Spark **`103.4 tok/s`** · L4 **`92.8 tok/s`** · 16 GiB M4 **`34.35 tok/s`** (`0 swaps`)
 
 **English** · [中文](README.zh-CN.md) · [Technical Details](docs/QWEN4_TECHNICAL.md) · [GitHub (`qianwen`)](https://github.com/fodelf/YoungAi/tree/qianwen) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
 
@@ -31,6 +31,7 @@ pipeline_tag: image-text-to-text
 |---|---|---|
 | **Total Size** | **`21.26 GiB`** text (`22.09 GiB` w/ vision) | `11.30 GiB` model (incl. MTP) + `9.84 GiB` PLE + `125 MiB` plug-ins (`+ 0.83 GiB` vision) |
 | **Fidelity vs BF16** | **`82.73%`** mean Top-1 (`Σmin 0.8210`) | Code **`95.95%`** · WikiText-2 **`82.42%`** · Zh **`69.82%`** |
+| **Full Benchmarks (`14,651` items)** | **`92.65%`** GSM8K · **`78.00%`** MATH-500 · **`76.25%`** CRUXEval-O · **`66.56%`** MMLU-Pro | Official full splits (`reasoning_effort=off`, `temp=0`, MTP 100% ON; MMLU-Pro 5-shot CoT; mean **`78.37%`**) |
 | **Dynamic Vision (`Qwen4-ViT`)** | **`0.83 GiB`** sidecar · **`0 MiB`** idle VRAM | Auto-detected (zero flags), `0.9994` cos vs BF16 ViT · L4 `1.67 s` (2-img `2.03 s`) / M4 `28.5 s` |
 | **Uncensored / Over-Refusal** | **`93.75%`** benign helpful (`30/32`) | **`24/24 (100%)`** hard safety red-lines preserved |
 | **DGX Spark (GB10, CUDA)** | **`103.0 tok/s`** decode · **`2,490.3 tok/s`** prefill | Default quantized MTP ON · **0-diff** bit-exact greedy parity |

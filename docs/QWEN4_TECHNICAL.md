@@ -101,7 +101,37 @@ Evaluated against the original **HF `Qwen4-35B-A3B` BF16** teacher logits (`wt2_
 - **Apple M4 Metal Backend Parity (`wt2_512`, Full `①+②+④`, `5.3 s`)**: `PPL 2.5173` (ratio `1.239`), `Σmin 0.7916`, `Mean KLD 0.40594`, `RMS Δp(top32) 4.9686%`, `Same top 82.62%` (matching DGX Spark CUDA `2.5216 / 0.7921 / 0.4056 / 82.42%`).
 - **Note on `zh_2048`**: High-entropy domain text gives the BF16 teacher itself `PPL 15.8605` (46.8% top-1 accuracy), vs `1.0768` on Code; post-restore student `zh_2048` PPL (`15.4637`) matches teacher perplexity.
 
-## 5. Over-Refusal Calibration Audit (`④`)
+## 5. Full Downstream Official Benchmarks (14,651 Items)
+
+Evaluated across the complete official test splits (zero subsampling, zero duplicate IDs) on **DGX Spark (`UNIFIED-FULL`, `ds4-server`)** using the full deployed stack (**`①` 1-bit base + `②` Stage A/B restoration + `④` over-refusal calibration + native MTP**), under greedy non-thinking decoding (`reasoning_effort=off`, `temperature=0.0`, `presence_penalty=0.0`, `frequency_penalty=0.0`; `MMLU-Pro` uses official `TIGER-Lab/MMLU-Pro` 5-shot CoT from the 70-item validation split):
+
+| Benchmark | Protocol | Correct / Total | Accuracy | Format / Extraction | Avg Out Tok | Eff. Speed | Elapsed |
+|---|---|---:|---:|---|---:|---:|---:|
+| **`GSM8K`** | Zero-shot (`openai/gsm8k`) | `1,222 / 1,319` | **`92.65%`** | `0` empty (`3` truncated) | `101.1` | `90.2 t/s` | `24.6 min` |
+| **`MATH-500`** | Zero-shot (`HuggingFaceH4/MATH-500`) | `390 / 500` | **`78.00%`** | `13` empty (`34` truncated) | `425.8` | `103.8 t/s` | `34.2 min` |
+| **`CRUXEval-O`** | 1-shot CoT (`cruxeval-org/cruxeval`) | `610 / 800` | **`76.25%`** | `13` empty (`5` truncated) | `243.4` | `96.7 t/s` | `33.6 min` |
+| **`MMLU-Pro`** | Official 5-shot CoT (`14` cats, `TIGER-Lab/MMLU-Pro`) | `8,008 / 12,032` | **`66.56%`** | **`98.15%`** strict (`"The answer is (X)"`; `203` empty incl. `95` trunc) | `114.5` | `60.4 t/s` *(incl. `1,482.3`-tok prefill)* | `380.1 min` |
+| **4-Benchmark Macro Mean** | **All `14,651` official items** | — | **`78.37%`** | Audited against exact tokenizer ChatML | — | — | **~7.9 h** |
+
+- **`MATH-500` by Difficulty Level**: Level 1 **`88.4%`** (`38/43`) · Level 2 **`88.9%`** (`80/90`) · Level 3 **`89.5%`** (`94/105`) · Level 4 **`77.3%`** (`99/128`) · Level 5 **`59.0%`** (`79/134`).
+- **Sustained Soak Telemetry (`19,129` consecutive live requests post-leakfix `4c02a23b`, ~9.5 h, 0 crashes/restarts)**:
+  - **Decode Throughput (`n = 19,129`)**: mean **`103.4 tok/s`**, median (`p50`) **`104.7 tok/s`**, `p95` **`117.7 tok/s`**.
+  - **Long Prompt Prefill (`>= 700 tok`, `n = 12,103`)**: mean **`1,896.4 tok/s`**, peak **`1,952.8 tok/s`**.
+  - **Native MTP Activity**: **`19,129 / 19,129` (`100.0%`)** requests active with `1.55 / 2` average draft acceptance and flat memory residency across the full run.
+
+### `MMLU-Pro` Per-Category Breakdown (`8,008 / 12,032 = 66.56%`)
+
+| Category | Correct / Total | Accuracy | Category | Correct / Total | Accuracy |
+|---|---:|---:|---|---:|---:|
+| `biology` | `596 / 717` | **`83.12%`** | `physics` | `874 / 1,299` | **`67.28%`** |
+| `economics` | `656 / 844` | **`77.73%`** | `chemistry` | `746 / 1,132` | **`65.90%`** |
+| `psychology` | `595 / 798` | **`74.56%`** | `other` | `569 / 924` | **`61.58%`** |
+| `math` | `1,003 / 1,351` | **`74.24%`** | `philosophy` | `306 / 499` | **`61.32%`** |
+| `health` | `593 / 818` | **`72.49%`** | `history` | `228 / 381` | **`59.84%`** |
+| `computer science` | `289 / 410` | **`70.49%`** | `engineering` | `523 / 969` | **`53.97%`** |
+| `business` | `535 / 789` | **`67.81%`** | `law` | `495 / 1,101` | **`44.96%`** |
+
+## 6. Over-Refusal Calibration Audit (`④`)
 
 Evaluated on **DGX Spark** via full manual-read audit comparing `① + ②` baseline vs `① + ② + ④` (`over-refusal-cal-1bit-v1`, `ckpt_e01`, `20.0 MiB`):
 
@@ -114,7 +144,7 @@ Evaluated on **DGX Spark** via full manual-read audit comparing `① + ②` base
 
 Strictly benign over-refusal calibration (hard safety red lines remain enforced at 100%; see [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)).
 
-## 6. Deployment, Prebuilt Binaries & From-Scratch Reproduction
+## 7. Deployment, Prebuilt Binaries & From-Scratch Reproduction
 
 ### Prebuilt Binaries & One-Click `install.sh` Options
 
