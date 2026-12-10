@@ -246,8 +246,8 @@ void ds4_eval_ids_run(ds4_engine *e) {
     uint32_t nfile = 0;
     int *file_ids = eval_ids_load(idp, &nfile, vocab);
 
-    /* 默认在流首插 BOS(裸 BOS 起); --eval-no-bos 则原样喂。 */
-    const int no_bos = ds4_tool_eval_no_bos();
+    /* 默认在流首插 BOS(裸 BOS 起); --eval-no-bos 或无 BOS 词表(Qwen4)则原样喂。 */
+    const int no_bos = ds4_tool_eval_no_bos() || e->vocab.bos_id < 0;
     const uint32_t n = no_bos ? nfile : nfile + 1u;
     int *ids = xmalloc((size_t)n * sizeof(int));
     if (no_bos) {

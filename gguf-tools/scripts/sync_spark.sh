@@ -63,6 +63,7 @@ rsync -az --delete $DRYF \
     `# ★v41_quantize 也要护住★(2026-09-21 实撞): 它是 Linux+CUDA 专属, Mac 这边根本产不出来 ⇒ --delete 每同步一次就把` \
     `# 远端刚编好的删掉, 下一条手敲命令报"没有那个文件或目录"。走脚本的链不受影响(第①步会重编), 手跑探针会中招。` \
     --exclude 'gguf-tools/quantize/v41_to_gguf' --exclude 'gguf-tools/quantize/dump_gguf_meta' --exclude 'gguf-tools/quantize/v41_nc_alloc' --exclude 'gguf-tools/quantize/v41_quantize' \
+    --exclude 'gguf-tools/quantize/qwen4_quantize' --exclude 'gguf-tools/quantize/qwen4_ple_pack' --exclude 'gguf-tools/quantize/qwen4_to_gguf' \
     `# ★libv41vq.so 同样护住★(2026-09-21 实撞): 教师端(v41_teacher.py)用 ctypes 加载它解 VQ 产物, 也是 Linux+CUDA 专属。` \
     `# 上午只给 v41_quantize 加了 exclude, 漏了这个 .so(它有扩展名, 不在"无扩展名可执行文件"那一类里) ——` \
     `# 一次同步就把判决链的 wt2 那一趟弄挂了(已加载的进程不受影响, 所以只有后起的那一趟失败, 更难看出来)。` \

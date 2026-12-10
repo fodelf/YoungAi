@@ -107,7 +107,14 @@ __device__ __forceinline__ static void v41_q4k_finishn(float *acc, float *out, u
     #pragma unroll
     for (uint32_t t = 0; t < NT; t++) {
         for (int o = 16; o; o >>= 1) acc[t] += __shfl_xor_sync(0xffffffffu, acc[t], o);
-        if (lane == 0) red[warp * NT + t] = acc[t];
+        if (ksplit > 1u && lane == 0) red[warp * NT + t] = acc[t];
+    }
+    if (ksplit == 1u) {
+        if (r < out_dim && lane == 0) {
+            #pragma unroll
+            for (uint32_t t = 0; t < NT; t++) out[(uint64_t)t * out_stride + r] = round_out ? v41_bf16r(acc[t]) : acc[t];
+        }
+        return;
     }
     __syncthreads();
     if (r < out_dim && kpart == 0 && lane == 0) {
@@ -246,6 +253,8 @@ static int v41_q4k_gemv(const void *model_map, uint64_t model_size, uint64_t off
     while (ksplit < V41_GEMV_WARPS && out_dim * ksplit * n_groups < 8192u) ksplit <<= 1;
     const uint32_t nb = (uint32_t)(in_dim / V41_Q4K_BLK);
     while (ksplit > 1u && ksplit > nb) ksplit >>= 1;
+    const bool q4s = (n_groups == 1u && (in_dim == 2048u || in_dim == 512u || (in_dim == 4096u && out_dim == 2048u)));
+    if (q4s) ksplit = (in_dim == 2048u && out_dim <= 512u) ? 2u : 1u;
     /* 纯解码与验证批同一对核(stage / pipe, 选法见两核上方的注释), 只差激活行数 NT */
     const uint32_t rpb1 = V41_GEMV_WARPS / ksplit, ngrp = (uint32_t)((out_dim + rpb1 - 1u) / rpb1);
     const uint32_t grp = rpb1 * nb * V41_Q4K_BYTES;
@@ -254,8 +263,7 @@ static int v41_q4k_gemv(const void *model_map, uint64_t model_size, uint64_t off
         static int s_sm = 0;
         if (!s_sm && cudaDeviceGetAttribute(&s_sm, cudaDevAttrMultiProcessorCount, 0) != cudaSuccess) return cuda_ok(cudaGetLastError(), what);
         gx = (uint32_t)s_sm * 4u / n_groups;   /* 4 = __launch_bounds__ 钉的每 SM CTA 数 */
-        if (gx == 0u) gx = 1u;
-        if (gx > ngrp) gx = ngrp;
+        if (gx == 0u) gx = 1u; if (gx > ngrp) gx = ngrp; if (q4s && ngrp < 2u * gx) gx = 0u;
     }
     /* grp 最大是输出头/wo_b 那种 8 行 × 20 块或 4 行 × 32 块 = 23 KB, 在默认 48 KB 动态 shared 之内 */
     #define V41_Q4K_LAUNCH(NT) do {                                                                                   \
@@ -267,10 +275,8 @@ static int v41_q4k_gemv(const void *model_map, uint64_t model_size, uint64_t off
                     out, w, x, (uint32_t)in_dim, (uint32_t)out_dim, ksplit, wg, x_gstride, out_gstride, round_out, x_stride, out_stride); \
     } while (0)
     switch (n_tok) {
-        case 1: V41_Q4K_LAUNCH(1u); break;  case 2: V41_Q4K_LAUNCH(2u); break;
-        case 3: V41_Q4K_LAUNCH(3u); break;  case 4: V41_Q4K_LAUNCH(4u); break;
-        case 5: V41_Q4K_LAUNCH(5u); break;  case 6: V41_Q4K_LAUNCH(6u); break;
-        case 7: V41_Q4K_LAUNCH(7u); break;  default: V41_Q4K_LAUNCH(8u); break;
+        case 1: V41_Q4K_LAUNCH(1u); break; case 2: V41_Q4K_LAUNCH(2u); break; case 3: V41_Q4K_LAUNCH(3u); break; case 4: V41_Q4K_LAUNCH(4u); break;
+        case 5: V41_Q4K_LAUNCH(5u); break; case 6: V41_Q4K_LAUNCH(6u); break; case 7: V41_Q4K_LAUNCH(7u); break; default: V41_Q4K_LAUNCH(8u); break;
     }
     #undef V41_Q4K_LAUNCH
     return cuda_ok(cudaGetLastError(), what);
@@ -352,7 +358,7 @@ static int v41_q4k_gemm(const void *model_map, uint64_t model_size, uint64_t off
     const uint64_t xn = (uint64_t)n_tok * x_stride;
     __nv_bfloat16 *xb = (__nv_bfloat16 *)v41_grow(&g_v41_xbf, xn * sizeof(__nv_bfloat16), "v41 q4k x bf16");
     if (!xb) return 0;
-    v41_x_to_bf16_kernel<<<(unsigned)((xn + 255) / 256), 256, 0, g_cur_stream>>>(xb, x, xn);
+    v41_launch_x_to_bf16(xb, x, xn);
     if (!cuda_ok(cudaGetLastError(), "v41 q4k x→bf16")) return 0;
     const float alpha = 1.0f, beta = 0.0f;
     const dim3 dblk(32, 8);

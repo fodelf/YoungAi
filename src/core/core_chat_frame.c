@@ -23,6 +23,46 @@ static void chat_open_system_block(const ds4_vocab *vocab, token_vec *tokens) {
     if (vocab->system_id >= 0 && !chat_system_block_open(vocab, tokens)) token_vec_push(tokens, vocab->system_id);
 }
 
+static const char *q4_effort_str(ds4_think_mode mode) {
+    switch (mode) {
+    case DS4_THINK_NONE: return "Reasoning effort is set to off.";
+    case DS4_THINK_LOW:  return "Reasoning effort is set to low.";
+    case DS4_THINK_MAX:  return "Reasoning effort is set to xhigh.";
+    case DS4_THINK_HIGH:
+    default:             return "Reasoning effort is set to high.";
+    }
+}
+
+static void q4_push_turn(const ds4_vocab *vocab, token_vec *out, const char *role, const char *content) {
+    token_vec_push(out, vocab->im_start_id);
+    bpe_tokenize_text(vocab, role, out);
+    bpe_tokenize_text(vocab, "\n", out);
+    if (content && content[0]) bpe_tokenize_text(vocab, content, out);
+    token_vec_push(out, vocab->im_end_id);
+    bpe_tokenize_text(vocab, "\n", out);
+}
+
+static void q4_encode_chat_prompt(
+        const ds4_vocab *vocab,
+        const char *system,
+        const char *prompt,
+        int n_images,
+        ds4_think_mode think_mode,
+        ds4_tokens *out) {
+    q4_push_turn(vocab, out, "system", q4_effort_str(think_mode));
+    if (system && system[0]) q4_push_turn(vocab, out, "system", system);
+    token_vec_push(out, vocab->im_start_id);
+    bpe_tokenize_text(vocab, "user\n", out);
+    if (vocab->image_id >= 0) for (int i = 0; i < n_images; i++) token_vec_push(out, vocab->image_id);
+    if (prompt[0]) bpe_tokenize_text(vocab, prompt, out);
+    token_vec_push(out, vocab->im_end_id);
+    bpe_tokenize_text(vocab, "\n", out);
+    token_vec_push(out, vocab->im_start_id);
+    bpe_tokenize_text(vocab, "assistant\n", out);
+    token_vec_push(out, vocab->think_start_id);
+    if (!ds4_think_mode_enabled(think_mode)) token_vec_push(out, vocab->think_end_id);
+}
+
 /* 一次性聊天提示(CLI 单发, V4.1 官方 encoding.py 同序): BOS → [<｜System｜> effort 前缀 system 正文] → <｜User｜>prompt
  * → <｜Assistant｜> → <think> 或 </think>。system 块只在有东西可写(thinking 开 或 有 system 正文)时才开。 */
 void ds4_encode_chat_prompt(
@@ -33,6 +73,7 @@ void ds4_encode_chat_prompt(
         ds4_tokens *out) {
     const ds4_vocab *vocab = &e->vocab;
     if (!prompt) prompt = "";
+    if (vocab->is_qwen4) { q4_encode_chat_prompt(vocab, system, prompt, 0, think_mode, out); return; }
     token_vec_push(out, vocab->bos_id);
     const char *effort = ds4_think_effort_prefix(think_mode);
     const bool has_system = system && system[0];
@@ -50,6 +91,7 @@ void ds4_encode_chat_prompt(
 void ds4_encode_chat_prompt_images(ds4_engine *e, const char *system, const char *prompt, int n_images, ds4_think_mode think_mode, ds4_tokens *out) {
     const ds4_vocab *vocab = &e->vocab;
     if (!prompt) prompt = "";
+    if (vocab->is_qwen4) { q4_encode_chat_prompt(vocab, system, prompt, n_images, think_mode, out); return; }
     token_vec_push(out, vocab->bos_id);
     const char *effort = ds4_think_effort_prefix(think_mode);
     const bool has_system = system && system[0];
@@ -65,14 +107,15 @@ void ds4_encode_chat_prompt_images(ds4_engine *e, const char *system, const char
 
 /* 多轮对话(REPL/agent)按块追加: begin(BOS) → [open_system / max 前缀 / system 消息] → user … → assistant 前缀 */
 void ds4_chat_begin(ds4_engine *e, ds4_tokens *tokens) {
-    token_vec_push(tokens, e->vocab.bos_id);
+    if (e->vocab.bos_id >= 0) token_vec_push(tokens, e->vocab.bos_id);
 }
 
 void ds4_chat_open_system(ds4_engine *e, ds4_tokens *tokens) {
-    chat_open_system_block(&e->vocab, tokens);
+    if (!e->vocab.is_qwen4) chat_open_system_block(&e->vocab, tokens);
 }
 
 void ds4_chat_append_max_effort_prefix(ds4_engine *e, ds4_tokens *tokens) {
+    if (e->vocab.is_qwen4) { q4_push_turn(&e->vocab, tokens, "system", q4_effort_str(DS4_THINK_MAX)); return; }
     chat_open_system_block(&e->vocab, tokens);   /* 前缀住 system 块里(官方: <｜System｜>Reasoning Effort: …\n\n{system}) */
     bpe_tokenize_text(&e->vocab, DS4_REASONING_EFFORT_MAX_PREFIX, tokens);
 }
@@ -81,6 +124,31 @@ void ds4_chat_append_message(ds4_engine *e, ds4_tokens *tokens, const char *role
     ds4_vocab *vocab = &e->vocab;
     if (!role) role = "user";
     if (!content) content = "";
+    if (vocab->is_qwen4) {
+        if (!strcmp(role, "system") || !strcmp(role, "developer")) {
+            q4_push_turn(vocab, tokens, "system", content);
+        } else if (!strcmp(role, "assistant")) {
+            token_vec_push(tokens, vocab->im_start_id);
+            bpe_tokenize_text(vocab, "assistant\n", tokens);
+            if (strncmp(content, "<think>", 7) != 0) {
+                token_vec_push(tokens, vocab->think_start_id);
+                token_vec_push(tokens, vocab->think_end_id);
+            }
+            if (content[0]) bpe_tokenize_text(vocab, content, tokens);
+            token_vec_push(tokens, vocab->im_end_id);
+            bpe_tokenize_text(vocab, "\n", tokens);
+        } else if (!strcmp(role, "tool") || !strcmp(role, "function")) {
+            token_vec_push(tokens, vocab->im_start_id);
+            bpe_tokenize_text(vocab, "tool\n", tokens);
+            if (content[0]) bpe_tokenize_text(vocab, content, tokens);
+            bpe_tokenize_text(vocab, "\n", tokens);
+            token_vec_push(tokens, vocab->im_end_id);
+            bpe_tokenize_text(vocab, "\n", tokens);
+        } else {
+            q4_push_turn(vocab, tokens, "user", content);
+        }
+        return;
+    }
 
     if (!strcmp(role, "system") || !strcmp(role, "developer")) {
         chat_open_system_block(vocab, tokens);   /* 紧接 effort 前缀 = 同一块不再写; 会话中途 = 新开一块(官方中途 system 语义) */
@@ -101,6 +169,13 @@ void ds4_chat_append_message(ds4_engine *e, ds4_tokens *tokens, const char *role
 }
 
 void ds4_chat_append_assistant_prefix(ds4_engine *e, ds4_tokens *tokens, ds4_think_mode think_mode) {
+    if (e->vocab.is_qwen4) {
+        token_vec_push(tokens, e->vocab.im_start_id);
+        bpe_tokenize_text(&e->vocab, "assistant\n", tokens);
+        token_vec_push(tokens, e->vocab.think_start_id);
+        if (!ds4_think_mode_enabled(think_mode)) token_vec_push(tokens, e->vocab.think_end_id);
+        return;
+    }
     token_vec_push(tokens, e->vocab.assistant_id);
     token_vec_push(tokens, ds4_think_mode_enabled(think_mode) ?
                    e->vocab.think_start_id : e->vocab.think_end_id);

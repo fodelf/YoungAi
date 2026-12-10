@@ -7,6 +7,7 @@
  * 快照只要存会被续算改写的东西: 各层窗口环的历史段、压缩源层的余行、几个计数; 压缩 KV 按组号写, 前缀的组不会被覆盖。
  * 结果按题缓存到 <料文件>.teacher.bin(料与保持料各一份; 题不变 ⇒ 第二次训练直接读, 只做训练)。 */
 #include "core_ptrain.h"
+#include "core_qwen4.h"
 #include "../common/ds4_gr_fnv.h"
 #ifndef DS4_NO_GPU
 
@@ -16,16 +17,49 @@
 #define PT_TEACHER_VER 2u
 
 void pt_state_reset(ds4_v41_state *st) {
+    if (st->q4) { qwen4_state_reset(st); return; }
     st->n_past = 0; st->snap_on = 0; st->mainh_n = 0; st->mainh_end = -1; st->idx_owner = -1; st->cand_owner = -1;
     memset(st->cpend, 0, sizeof st->cpend); memset(st->ng_src, 0, sizeof st->ng_src); memset(st->win_from, 0, sizeof st->win_from);
 }
 
 typedef struct {
     ds4_gpu_tensor *win[DS4_MAX_LAYER], *ckv[DS4_MAX_LAYER], *csc[DS4_MAX_LAYER];
+    ds4_gpu_tensor *gdn_conv[DS4_MAX_LAYER], *gdn_S[DS4_MAX_LAYER], *ikrem[DS4_MAX_LAYER], *ple_hist;
     uint32_t n_past, cpend[DS4_MAX_LAYER], ng_src[DS4_MAX_LAYER], win_from[DS4_MAX_LAYER];
 } pt_snap;
 
+static bool pt_snap_q4_io(ds4_v41_state *st, pt_snap *sn, int save) {
+    ds4_qwen4_state *q = st->q4;
+    const ds4_qwen4_cfg *c = &g_ds4_qwen4;
+    bool ok = true;
+    const uint64_t phb = (uint64_t)(c->ple_conv_kernel - 1) * (uint64_t)c->ple_conv_dilation * (uint64_t)c->n_hc * DS4_N_EMBD * 4u;
+    if (q->ple_hist) {
+        if (!sn->ple_hist) sn->ple_hist = v41_alloc(phb, &ok);
+        if (ok) ok = save ? ds4_gpu_tensor_copy(sn->ple_hist, 0, q->ple_hist, 0, phb)
+                          : ds4_gpu_tensor_copy(q->ple_hist, 0, sn->ple_hist, 0, phb);
+    }
+    for (uint32_t il = 0; il < DS4_N_LAYER && ok; il++) {
+        if (q->gdn_conv[il]) {
+            const uint64_t cb = (uint64_t)(c->lin_conv - 1) * 8192u * 4u, sb = 32ull * 128u * 128u * 4u;
+            if (!sn->gdn_conv[il]) { sn->gdn_conv[il] = v41_alloc(cb, &ok); sn->gdn_S[il] = v41_alloc(sb, &ok); }
+            if (ok) ok = save
+                ? (ds4_gpu_tensor_copy(sn->gdn_conv[il], 0, q->gdn_conv[il], 0, cb) && ds4_gpu_tensor_copy(sn->gdn_S[il], 0, q->gdn_S[il], 0, sb))
+                : (ds4_gpu_tensor_copy(q->gdn_conv[il], 0, sn->gdn_conv[il], 0, cb) && ds4_gpu_tensor_copy(q->gdn_S[il], 0, sn->gdn_S[il], 0, sb));
+        }
+        if (ok && q->qsa_ikrem[il]) {
+            const uint64_t ib = (uint64_t)c->idx_compress_ratio * 128u * 4u;
+            if (!sn->ikrem[il]) sn->ikrem[il] = v41_alloc(ib, &ok);
+            if (ok) ok = save ? ds4_gpu_tensor_copy(sn->ikrem[il], 0, q->qsa_ikrem[il], 0, ib)
+                              : ds4_gpu_tensor_copy(q->qsa_ikrem[il], 0, sn->ikrem[il], 0, ib);
+        }
+    }
+    if (save) sn->n_past = st->n_past;
+    else st->n_past = sn->n_past;
+    return ok;
+}
+
 static bool pt_snap_io(ds4_v41_state *st, pt_snap *sn, int save) {
+    if (st->q4) return pt_snap_q4_io(st, sn, save);
     const uint64_t rowb = (uint64_t)DS4_N_HEAD_DIM * 4, ringb = (uint64_t)DS4_N_SWA * rowb;
     bool ok = true;
     for (uint32_t il = 0; il < DS4_N_LAYER && ok; il++) {
@@ -43,10 +77,14 @@ static bool pt_snap_io(ds4_v41_state *st, pt_snap *sn, int save) {
     return ok;
 }
 static void pt_snap_free(pt_snap *sn) {
+    if (sn->ple_hist) ds4_gpu_tensor_free(sn->ple_hist);
     for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) {
         if (sn->win[il]) ds4_gpu_tensor_free(sn->win[il]);
         if (sn->ckv[il]) ds4_gpu_tensor_free(sn->ckv[il]);
         if (sn->csc[il]) ds4_gpu_tensor_free(sn->csc[il]);
+        if (sn->gdn_conv[il]) ds4_gpu_tensor_free(sn->gdn_conv[il]);
+        if (sn->gdn_S[il]) ds4_gpu_tensor_free(sn->gdn_S[il]);
+        if (sn->ikrem[il]) ds4_gpu_tensor_free(sn->ikrem[il]);
     }
     memset(sn, 0, sizeof *sn);
 }

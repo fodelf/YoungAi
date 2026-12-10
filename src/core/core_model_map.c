@@ -1,5 +1,6 @@
 /* core_model_map.c — model summary/find_tensor/加速器 span/tensor_data (机械拆分自 ds4.c, 重构阶段4)。 */
 #include "core_internal.h"
+#include "core_qwen4.h"
 #include <sys/statvfs.h>
 static void print_size(uint64_t bytes) {
     const double gib = 1024.0 * 1024.0 * 1024.0;
@@ -103,6 +104,111 @@ ds4_tensor *model_find_tensor(const ds4_model *m, const char *name) {
 }
 
 #ifndef DS4_NO_GPU
+static bool parse_blk_vq_layer(ds4_str name, uint32_t *layer_out) {
+    if (name.len < 22 || memcmp(name.ptr, "blk.", 4) != 0) return false;
+    if (!memmem(name.ptr, name.len, ".ffn_exps_vq.blob", 17)) return false;
+    uint32_t v = 0, i = 4;
+    while (i < name.len && name.ptr[i] >= '0' && name.ptr[i] <= '9') v = v * 10u + (uint32_t)(name.ptr[i++] - '0');
+    if (i == 4 || name.ptr[i] != '.' || v >= DS4_TIER_MAX_LAYERS) return false;
+    *layer_out = v;
+    return true;
+}
+
+static uint64_t v41_calc_kv_scratch_bytes(uint64_t v_avail, uint64_t dense_bytes) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && DS4_N_LAYER > 0 && DS4_N_EMBD > 0) {
+        const uint64_t ck = g_ds4_v41_chunk > 0 ? (uint64_t)g_ds4_v41_chunk : (uint64_t)DS4_V41_CHUNK;
+        const uint64_t E = (uint64_t)DS4_N_EMBD, K = (uint64_t)DS4_N_EXPERT_USED, FF = (uint64_t)DS4_N_FF_EXP;
+        uint64_t need = ck * E * 64ull + ck * K * (E + FF * 4ull) + (256ull << 20);
+        if (v_avail > dense_bytes) {
+            const uint64_t cap = (v_avail - dense_bytes) / 5u + (256ull << 20);
+            if (need > cap) need = cap;
+        }
+        return need > (256ull << 20) ? need : (256ull << 20);
+    }
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_V41 && DS4_N_LAYER > 0 && DS4_N_EMBD > 0) {
+        const uint64_t ck = g_ds4_v41_chunk > 0 ? (uint64_t)g_ds4_v41_chunk : (uint64_t)DS4_V41_CHUNK;
+        const uint64_t K = DS4_N_EXPERT_USED ? (uint64_t)DS4_N_EXPERT_USED : 6ull;
+        const uint64_t E = (uint64_t)DS4_N_EMBD, FF = (uint64_t)DS4_N_FF_EXP;
+        const uint64_t st_b = ds4_v41_req_prefill_bytes((int)ck);
+        const uint64_t res_b = ds4_v41_req_resident_bytes();
+        const uint64_t st_adj = st_b > res_b / 2u ? (st_b - res_b / 2u) : st_b;
+        /* MoE 预填张量核暂存(g_vqp.ys + g_vqm.{xs16,h16,g32}, 不在 ds4_v41_req_prefill_bytes 账上) */
+        const uint64_t moe_pf = (ck * K + 2048ull) * E * 4ull + ck * K * (E * 2ull + FF * 6ull);
+        uint64_t need = st_adj + moe_pf;
+        /* 小显存保护: 单块预填暂存至多占扣骨架后余量的 20%, 为 L1 热专家池留出 80% 预算 */
+        if (v_avail > dense_bytes) {
+            const uint64_t rem = v_avail - dense_bytes;
+            const uint64_t floor_kv = st_b / 2u + (256ull << 20);
+            const uint64_t cap = rem / 5u > floor_kv ? rem / 5u : floor_kv;
+            if (need > cap) need = cap;
+        }
+        return need > (128ull << 20) ? need : (128ull << 20);
+    }
+    return dense_bytes * 2u > (128ull << 20) ? dense_bytes * 2u : (128ull << 20);
+}
+
+static bool accelerator_solve_tier_plan(const ds4_model *m, ds4_tier_model_spec *spec,
+                                        ds4_tier_plan *plan, bool *has_vq_out) {
+    memset(spec, 0, sizeof *spec);
+    memset(plan, 0, sizeof *plan);
+    spec->n_expert = DS4_N_EXPERT ? DS4_N_EXPERT : 384u;
+    spec->n_expert_used = DS4_N_EXPERT_USED ? DS4_N_EXPERT_USED : 6u;
+    spec->mtp_mode = g_ds4_v41_dspark;
+    uint32_t max_vq_l = 0;
+    bool has_vq_layers = false;
+    for (uint64_t i = 0; i < m->n_tensors; i++) {
+        const ds4_tensor *t = &m->tensors[i];
+        if (t->bytes == 0) continue;
+        if (t->abs_offset > m->size || t->bytes > m->size - t->abs_offset) return false;
+        uint32_t lv = 0;
+        if (parse_blk_vq_layer(t->name, &lv)) {
+            spec->layer_bytes[lv] = t->bytes;
+            spec->layer_off[lv] = t->abs_offset;
+            has_vq_layers = true;
+            if (lv + 1u > max_vq_l) max_vq_l = lv + 1u;
+        } else if (t->name.len > 4 && memcmp(t->name.ptr, "mtp.", 4) == 0) {
+            spec->mtp_bytes += t->bytes;
+        } else if (memmem(t->name.ptr, t->name.len, "_exps.", 6) == NULL) {
+            spec->dense_bytes += t->bytes;
+        }
+    }
+    if (has_vq_out) *has_vq_out = has_vq_layers;
+    if (!has_vq_layers) return true;
+
+    spec->n_layer = max_vq_l;
+    uint64_t vfree = 0, vtotal = 0;
+    ds4_gpu_query_vram(&vfree, &vtotal);
+#ifdef __APPLE__
+    if (ds4_gpu_unified_memory_host() && vtotal > 0) vfree = vtotal;
+#endif
+    spec->kv_scratch_bytes = v41_calc_kv_scratch_bytes(vfree > 0 ? vfree : vtotal, spec->dense_bytes);
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_V41 && !g_ds4_v41_no_engram) {
+        for (uint32_t k = 0; k < g_ds4_v41.n_engram; k++) {
+            struct stat est;
+            if (stat(g_ds4_v41.engram_table_path[k], &est) == 0 && est.st_size > 0)
+                spec->engram_bytes += (uint64_t)est.st_size;
+        }
+    } else if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && !g_ds4_v41_no_engram) {
+        char ple_p[4096];
+        struct stat est;
+        if (qwen4_ple_resolve_path(ple_p, sizeof ple_p) && stat(ple_p, &est) == 0 && S_ISREG(est.st_mode) && est.st_size > 0)
+            spec->engram_bytes += (uint64_t)est.st_size;
+    }
+    ds4_tier_hw hw;
+    ds4_tier_probe_hw(&hw, NULL, vfree, vtotal, ds4_gpu_unified_memory_host());
+    struct statvfs vfs;
+    if (m->fd >= 0 && fstatvfs(m->fd, &vfs) == 0)
+        hw.disk_free = (uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize;
+    if (!ds4_tier_plan_solve(&hw, ds4_tier_get_user_cfg(), spec, plan)) {
+        fprintf(stderr, "ds4: [分层规划] 显存预算不足以放下稠密骨架(%.2f GiB) + 运行暂存(%.2f GiB)\n",
+                (double)spec->dense_bytes / 1073741824.0, (double)spec->kv_scratch_bytes / 1073741824.0);
+        return false;
+    }
+    ds4_tier_set_active_plan(plan);
+    ds4_tier_plan_print(&hw, spec, plan);
+    return true;
+}
+
 #ifndef __APPLE__
 typedef struct {
     uint64_t off;
@@ -145,94 +251,12 @@ static uint64_t accelerator_cuda_preload_span_bytes(void) {
     return 1024ull * 1048576ull;
 }
 
-static bool parse_blk_vq_layer(ds4_str name, uint32_t *layer_out) {
-    if (name.len < 22 || memcmp(name.ptr, "blk.", 4) != 0) return false;
-    if (!memmem(name.ptr, name.len, ".ffn_exps_vq.blob", 17)) return false;
-    uint32_t v = 0, i = 4;
-    while (i < name.len && name.ptr[i] >= '0' && name.ptr[i] <= '9') v = v * 10u + (uint32_t)(name.ptr[i++] - '0');
-    if (i == 4 || name.ptr[i] != '.' || v >= DS4_TIER_MAX_LAYERS) return false;
-    *layer_out = v;
-    return true;
-}
-
-static uint64_t v41_calc_kv_scratch_bytes(uint64_t v_avail, uint64_t dense_bytes) {
-#ifndef DS4_NO_GPU
-    if (DS4_MODEL_VARIANT == DS4_VARIANT_V41 && DS4_N_LAYER > 0 && DS4_N_EMBD > 0) {
-        const uint64_t ck = g_ds4_v41_chunk > 0 ? (uint64_t)g_ds4_v41_chunk : (uint64_t)DS4_V41_CHUNK;
-        const uint64_t K = DS4_N_EXPERT_USED ? (uint64_t)DS4_N_EXPERT_USED : 6ull;
-        const uint64_t E = (uint64_t)DS4_N_EMBD, FF = (uint64_t)DS4_N_FF_EXP;
-        const uint64_t st_b = ds4_v41_req_prefill_bytes((int)ck);
-        const uint64_t res_b = ds4_v41_req_resident_bytes();
-        const uint64_t st_adj = st_b > res_b / 2u ? (st_b - res_b / 2u) : st_b;
-        /* MoE 预填张量核暂存(g_vqp.ys + g_vqm.{xs16,h16,g32}, 不在 ds4_v41_req_prefill_bytes 账上) */
-        const uint64_t moe_pf = (ck * K + 2048ull) * E * 4ull + ck * K * (E * 2ull + FF * 6ull);
-        uint64_t need = st_adj + moe_pf;
-        /* 小显存保护: 单块预填暂存至多占扣骨架后余量的 20%, 为 L1 热专家池留出 80% 预算 */
-        if (v_avail > dense_bytes) {
-            const uint64_t rem = v_avail - dense_bytes;
-            const uint64_t floor_kv = st_b / 2u + (256ull << 20);
-            const uint64_t cap = rem / 5u > floor_kv ? rem / 5u : floor_kv;
-            if (need > cap) need = cap;
-        }
-        return need > (128ull << 20) ? need : (128ull << 20);
-    }
-#else
-    (void)v_avail;
-#endif
-    return dense_bytes * 2u > (128ull << 20) ? dense_bytes * 2u : (128ull << 20);
-}
-
 static bool accelerator_cache_model_tensor_spans(const ds4_model *m, uint64_t *cached_out, uint64_t *want_out) {
     ds4_tier_model_spec spec;
-    memset(&spec, 0, sizeof spec);
-    spec.n_expert = DS4_N_EXPERT ? DS4_N_EXPERT : 384u;
-    spec.n_expert_used = DS4_N_EXPERT_USED ? DS4_N_EXPERT_USED : 6u;
-    spec.mtp_mode = g_ds4_v41_dspark;
-    uint32_t max_vq_l = 0;
-    bool has_vq_layers = false;
-    for (uint64_t i = 0; i < m->n_tensors; i++) {
-        const ds4_tensor *t = &m->tensors[i];
-        if (t->bytes == 0) continue;
-        if (t->abs_offset > m->size || t->bytes > m->size - t->abs_offset) return false;
-        uint32_t lv = 0;
-        if (parse_blk_vq_layer(t->name, &lv)) {
-            spec.layer_bytes[lv] = t->bytes;
-            spec.layer_off[lv] = t->abs_offset;
-            has_vq_layers = true;
-            if (lv + 1u > max_vq_l) max_vq_l = lv + 1u;
-        } else if (t->name.len > 4 && memcmp(t->name.ptr, "mtp.", 4) == 0) {
-            spec.mtp_bytes += t->bytes;
-        } else if (memmem(t->name.ptr, t->name.len, "_exps.", 6) == NULL) {
-            spec.dense_bytes += t->bytes;
-        }
-    }
-
     ds4_tier_plan plan;
-    memset(&plan, 0, sizeof plan);
+    bool has_vq_layers = false;
+    if (!accelerator_solve_tier_plan(m, &spec, &plan, &has_vq_layers)) return false;
     if (has_vq_layers) {
-        spec.n_layer = max_vq_l;
-        uint64_t vfree = 0, vtotal = 0;
-        ds4_gpu_query_vram(&vfree, &vtotal);
-        spec.kv_scratch_bytes = v41_calc_kv_scratch_bytes(vfree > 0 ? vfree : vtotal, spec.dense_bytes);
-        if (DS4_MODEL_VARIANT == DS4_VARIANT_V41 && !g_ds4_v41_no_engram) {
-            for (uint32_t k = 0; k < g_ds4_v41.n_engram; k++) {
-                struct stat est;
-                if (stat(g_ds4_v41.engram_table_path[k], &est) == 0 && est.st_size > 0)
-                    spec.engram_bytes += (uint64_t)est.st_size;
-            }
-        }
-        ds4_tier_hw hw;
-        ds4_tier_probe_hw(&hw, NULL, vfree, vtotal, ds4_gpu_unified_memory_host());
-        struct statvfs vfs;
-        if (m->fd >= 0 && fstatvfs(m->fd, &vfs) == 0)
-            hw.disk_free = (uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize;
-        if (!ds4_tier_plan_solve(&hw, ds4_tier_get_user_cfg(), &spec, &plan)) {
-            fprintf(stderr, "ds4: [分层规划] 显存预算不足以放下稠密骨架(%.2f GiB) + 运行暂存(%.2f GiB)\n",
-                    (double)spec.dense_bytes / 1073741824.0, (double)spec.kv_scratch_bytes / 1073741824.0);
-            return false;
-        }
-        ds4_tier_set_active_plan(&plan);
-        ds4_tier_plan_print(&hw, &spec, &plan);
         ds4_gpu_tier_set_vram_cap(plan.use_virtual_arena
             ? (plan.vram_dense_bytes + plan.vram_layers_bytes + 256ull * 1048576ull) : 0ull);
     }
@@ -376,9 +400,11 @@ bool accelerator_cache_model_tensors(ds4_backend backend, const ds4_model *m) {
 }
 #else
 bool accelerator_cache_model_tensors(ds4_backend backend, const ds4_model *m) {
-    (void)backend;
-    (void)m;
-    return true;
+    if (backend != DS4_BACKEND_METAL || !m) return true;
+    ds4_tier_model_spec spec;
+    ds4_tier_plan plan;
+    bool has_vq = false;
+    return accelerator_solve_tier_plan(m, &spec, &plan, &has_vq);
 }
 #endif
 #endif

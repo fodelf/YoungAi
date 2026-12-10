@@ -332,6 +332,92 @@ int ds4_gpu_v41_amp_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, con
     return cublas_ok(st, "v41 amp y+=TA");
 }
 
+__global__ static void v41_amp_dec_t_bf16_kernel(float *T, const float *x, const __nv_bfloat16 *B16,
+                                                 uint32_t n_tok, uint32_t D, uint32_t K) {
+    const uint32_t k = blockIdx.x, t = blockIdx.y, tid = threadIdx.x, warp = tid >> 5, lane = tid & 31u;
+    const __nv_bfloat16 *br = (k < K) ? (B16 + (uint64_t)k * D) : NULL;
+    const uint4 b0 = (br && tid * 8u < D) ? __ldcs((const uint4 *)(br + tid * 8u)) : make_uint4(0u, 0u, 0u, 0u);
+    v41_pdl_wait();
+    if (k >= K || t >= n_tok) return;
+    const float *xr = x + (uint64_t)t * D;
+    float acc = 0.0f;
+    auto dot8 = [&](const uint4 &bv, uint32_t d) {
+        const float4 x0 = *(const float4 *)(xr + d), x1 = *(const float4 *)(xr + d + 4u);
+        __nv_bfloat162 p0, p1, p2, p3;
+        memcpy(&p0, &bv.x, 4); memcpy(&p1, &bv.y, 4); memcpy(&p2, &bv.z, 4); memcpy(&p3, &bv.w, 4);
+        const float2 f0 = __bfloat1622float2(p0), f1 = __bfloat1622float2(p1);
+        const float2 f2 = __bfloat1622float2(p2), f3 = __bfloat1622float2(p3);
+        acc += x0.x * f0.x + x0.y * f0.y + x0.z * f1.x + x0.w * f1.y
+             + x1.x * f2.x + x1.y * f2.y + x1.z * f3.x + x1.w * f3.y;
+    };
+    if (tid * 8u < D) dot8(b0, tid * 8u);
+    for (uint32_t d = (tid + 256u) * 8u; d < D; d += 2048u) dot8(__ldcs((const uint4 *)(br + d)), d);
+    for (int o = 16; o > 0; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
+    __shared__ float ws[8];
+    if (lane == 0) ws[warp] = acc;
+    __syncthreads();
+    if (warp == 0) {
+        float tot = (lane < 8u) ? ws[lane] : 0.0f;
+        for (int o = 4; o > 0; o >>= 1) tot += __shfl_xor_sync(0xffffffffu, tot, o);
+        if (lane == 0) T[(uint64_t)t * K + k] = tot;
+    }
+}
+
+__global__ static void v41_amp_dec_y_bf16_kernel(float *y, const __nv_bfloat16 *A16, const float *T,
+                                                 uint32_t n_tok, uint32_t D, uint32_t K) {
+    const uint32_t warp = threadIdx.x >> 5, lane = threadIdx.x & 31u;
+    const uint32_t d = blockIdx.x * 8u + warp, t = blockIdx.y;
+    const __nv_bfloat16 *ar = (d < D) ? (A16 + (uint64_t)d * K) : NULL;
+    uint2 a0 = make_uint2(0u, 0u), a1 = make_uint2(0u, 0u);
+    if ((K & 3u) == 0u && ar) {
+        if (lane * 4u < K) a0 = __ldcs((const uint2 *)(ar + lane * 4u));
+        if ((lane + 32u) * 4u < K) a1 = __ldcs((const uint2 *)(ar + (lane + 32u) * 4u));
+    }
+    v41_pdl_wait();
+    __shared__ __align__(16) float sT[2048];
+    const float *Tr = T + (uint64_t)t * K;
+    const float *Tp = (K <= 2048u) ? sT : Tr;
+    if (K <= 2048u && t < n_tok) {
+        for (uint32_t k = threadIdx.x; k < K; k += blockDim.x) sT[k] = Tr[k];
+        __syncthreads();
+    }
+    if (t >= n_tok || d >= D) return;
+    float acc = 0.0f;
+    auto dot4 = [&](const uint2 &av, uint32_t k) {
+        __nv_bfloat162 p0, p1; memcpy(&p0, &av.x, 4); memcpy(&p1, &av.y, 4);
+        const float2 f0 = __bfloat1622float2(p0), f1 = __bfloat1622float2(p1);
+        const float4 tv = *(const float4 *)(Tp + k);
+        acc += tv.x * f0.x + tv.y * f0.y + tv.z * f1.x + tv.w * f1.y;
+    };
+    if ((K & 3u) == 0u) {
+        if (lane * 4u < K) dot4(a0, lane * 4u);
+        if ((lane + 32u) * 4u < K) dot4(a1, (lane + 32u) * 4u);
+        for (uint32_t k = (lane + 64u) * 4u; k < K; k += 128u) dot4(__ldcs((const uint2 *)(ar + k)), k);
+    } else {
+        for (uint32_t k = lane; k < K; k += 32u) acc += Tp[k] * __bfloat162float(ar[k]);
+    }
+    for (int o = 16; o > 0; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
+    if (lane == 0) {
+        const uint64_t idx = (uint64_t)t * D + d;
+        y[idx] = v41_bf16r(y[idx] + acc);
+    }
+}
+
+int ds4_gpu_v41_amp_apply_bf16_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, const ds4_gpu_tensor *A16,
+                                      const ds4_gpu_tensor *B16, ds4_gpu_tensor *T, uint32_t n_tok,
+                                      uint32_t D, uint32_t K) {
+    if (!y || !x || !A16 || !B16 || !T || n_tok == 0 || K == 0 || (D & 7u)) return 0;
+    if (T->bytes < (uint64_t)n_tok * K * 4u || y->bytes < (uint64_t)n_tok * D * 4u || x->bytes < (uint64_t)n_tok * D * 4u ||
+        A16->bytes < (uint64_t)K * D * 2u || B16->bytes < (uint64_t)K * D * 2u) return 0;
+    cudaStream_t cs = g_cur_stream ? g_cur_stream : cudaStreamPerThread;
+    v41_amp_dec_t_bf16_kernel<<<dim3(K, n_tok), 256u, 0, cs>>>(
+        (float *)T->ptr, (const float *)x->ptr, (const __nv_bfloat16 *)B16->ptr, n_tok, D, K);
+    if (!cuda_ok(cudaGetLastError(), "v41 amp bf16 T")) return 0;
+    v41_amp_dec_y_bf16_kernel<<<dim3((D + 7u) / 8u, n_tok), 256u, 0, cs>>>(
+        (float *)y->ptr, (const __nv_bfloat16 *)A16->ptr, (const float *)T->ptr, n_tok, D, K);
+    return cuda_ok(cudaGetLastError(), "v41 amp bf16 y");
+}
+
 /* ---- 小件: 就地 x = bf16(x·s)(indexer weights 缩放, 原先主机往返) / argmax(原先读回 517 KB 主机扫) ---- */
 __global__ static void v41_scale_round_kernel(float *x, uint64_t n, float s) {
     v41_pdl_wait();   /* PDL: 第一句就等上游(见 cuda_internal.cuh); 不经 PDL 发射时立即返回 */

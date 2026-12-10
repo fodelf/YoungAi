@@ -7,6 +7,7 @@
  * 预填仍用整状态(块 2048 行, 与单请求路一字不差); 预填完 v41_state_shrink 把稠密段的行释放、注意力侧缩到 1 行, 请求态
  * 只剩 KV + 几十 MB —— 三个 1M 请求态同时活着才装得下(单请求 3.1 GB 固定开销里, 2.2 GB 是这两份 2048 行的缓冲)。 */
 #include "core_internal.h"
+#include "core_qwen4.h"
 #ifndef DS4_NO_GPU
 
 ds4_gpu_tensor *v41_alloc(uint64_t bytes, bool *ok) {
@@ -74,7 +75,7 @@ static void v41_free_attn(ds4_v41_state *st) {
 static void v41_null_views(ds4_v41_state *st) { st->tok = st->pos = st->xn = st->attn_out = st->erows = st->qrn = st->q = st->kvn = st->o = NULL; }
 
 /* 三文件部署的插件(②反修 ③后训练)及可选 ④校准件按状态挂: 显式要了的挂不上就停车, 不许静默裸跑 */
-static bool v41_state_plugins(ds4_v41_state *st) {
+bool v41_state_plugins(ds4_v41_state *st) {
     /* 没挂任何目录 = 裸底座。路由偏置的设备表是进程级的, 同一进程里上一个状态可能挂过 —— 先全卸(没挂过是 no-op)。 */
     if (!g_ds4_v41_amp_dir && !g_ds4_v41_pt_dir && !g_ds4_v41_cal_dir) { v41_plugins_clear_all(); return true; }
     /* ③/④ 是解在 ①+② 那个态上的, 单挂 = 把修正打在另一个基线上: 放行但打一行明白话(每个进程一次, 服务端有多个状态) */
@@ -119,6 +120,7 @@ int ds4_engine_v41_switch_plugins(const char *amp_dir, const char *pt_dir, const
 
 static uint64_t g_v41_state_uid = 0;   /* 状态序号发号器(见 core_v41.h uid) */
 bool v41_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t logits_rows) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return qwen4_state_alloc(st, cap, ctx, logits_rows);
     memset(st, 0, sizeof *st);
     st->uid = ++g_v41_state_uid;
     st->cap_tok = cap; st->ctx = ctx; st->idx_owner = -1; st->cand_owner = -1; st->no_engram = g_ds4_v41_no_engram;
@@ -311,6 +313,7 @@ bool v41_index_scratch_prepare(ds4_v41_state *st, uint32_t ng_need, uint32_t row
 }
 
 void v41_state_free(ds4_v41_state *st) {
+    if (st->q4) { qwen4_state_free(st); return; }
     v41_graph_free(st);
     v41_amp_free(st);
     v41_engram_close(st);

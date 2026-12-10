@@ -155,14 +155,43 @@ __global__ static void v41_x_to_bf16_kernel(__nv_bfloat16 *out, const float *x, 
     const uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) out[i] = __float2bfloat16(x[i]);
 }
+__global__ static void v41_x_to_bf16_vec4_kernel(__nv_bfloat16 *out, const float *x, uint64_t n4) {
+    const uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n4) return;
+    const float4 v = ((const float4 *)x)[i];
+    const uint32_t a = ds4_bf16_as_ushort(__float2bfloat16(v.x)) | ((uint32_t)ds4_bf16_as_ushort(__float2bfloat16(v.y)) << 16);
+    const uint32_t b = ds4_bf16_as_ushort(__float2bfloat16(v.z)) | ((uint32_t)ds4_bf16_as_ushort(__float2bfloat16(v.w)) << 16);
+    ((uint2 *)out)[i] = make_uint2(a, b);
+}
+static inline void v41_launch_x_to_bf16(__nv_bfloat16 *out, const float *x, uint64_t n) {
+    if ((n & 3u) == 0u && (((uintptr_t)x & 15u) == 0u) && (((uintptr_t)out & 7u) == 0u)) {
+        const uint64_t n4 = n >> 2;
+        v41_x_to_bf16_vec4_kernel<<<(unsigned)((n4 + 255u) / 256u), 256u, 0, g_cur_stream>>>(out, x, n4);
+    } else {
+        v41_x_to_bf16_kernel<<<(unsigned)((n + 255u) / 256u), 256u, 0, g_cur_stream>>>(out, x, n);
+    }
+}
 __global__ static void v41_round_bf16_kernel(float *x, uint64_t n) {
     v41_pdl_wait();   /* PDL: 第一句就等上游(见 cuda_internal.cuh); 不经 PDL 发射时立即返回 */
     const uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) x[i] = v41_bf16r(x[i]);
 }
+__global__ static void v41_round_bf16_vec4_kernel(float *x, uint64_t n4) {
+    v41_pdl_wait();
+    const uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n4) return;
+    float4 v = ((const float4 *)x)[i];
+    v.x = v41_bf16r(v.x); v.y = v41_bf16r(v.y); v.z = v41_bf16r(v.z); v.w = v41_bf16r(v.w);
+    ((float4 *)x)[i] = v;
+}
 int ds4_gpu_v41_round_bf16_tensor(ds4_gpu_tensor *x, uint64_t n) {
     if (!x || x->bytes < n * 4) return 0;
-    v41_round_bf16_kernel<<<(unsigned)((n + 255) / 256), 256, 0, g_cur_stream>>>((float *)x->ptr, n);
+    if ((n & 3u) == 0u && (((uintptr_t)x->ptr & 15u) == 0u)) {
+        const uint64_t n4 = n >> 2;
+        v41_round_bf16_vec4_kernel<<<(unsigned)((n4 + 255u) / 256u), 256u, 0, g_cur_stream>>>((float *)x->ptr, n4);
+    } else {
+        v41_round_bf16_kernel<<<(unsigned)((n + 255) / 256), 256, 0, g_cur_stream>>>((float *)x->ptr, n);
+    }
     return cuda_ok(cudaGetLastError(), "v41 round bf16");
 }
 
@@ -202,7 +231,7 @@ int ds4_gpu_v41_matmul_fp4x32_tensor(ds4_gpu_tensor *out, const void *model_map,
     const uint64_t xn = (uint64_t)n_tok * in_dim;
     __nv_bfloat16 *xb = (__nv_bfloat16 *)v41_grow(&g_v41_xbf, xn * sizeof(__nv_bfloat16), "v41 fp4x32 x bf16");
     if (!xb) return 0;
-    v41_x_to_bf16_kernel<<<(unsigned)((xn + 255) / 256), 256, 0, g_cur_stream>>>(xb, (const float *)x->ptr, xn);
+    v41_launch_x_to_bf16(xb, (const float *)x->ptr, xn);
     if (!cuda_ok(cudaGetLastError(), "v41 fp4x32 x→bf16")) return 0;
     /* ★权重暂存按输出维分块, 上限封死★(2026-09-20 实撞): bf16 一个元素 2 B, 是 NVFP4(nibble+缩放 ≈ 0.53 B)
      * 的 3.8 倍。出口头是 129280×5120 —— 整份摊平要 1.32 GB, 而 NVFP4 只要 0.35 GB。118 GB 模型装完
@@ -252,7 +281,7 @@ int ds4_gpu_v41_grouped_matmul_fp4x32_tensor(ds4_gpu_tensor *low, const void *mo
     const uint64_t xn = (uint64_t)n_tok * in_all;
     __nv_bfloat16 *xb = (__nv_bfloat16 *)v41_grow(&g_v41_xbf, xn * sizeof(__nv_bfloat16), "v41 heads bf16");
     if (!xb) return 0;
-    v41_x_to_bf16_kernel<<<(unsigned)((xn + 255) / 256), 256, 0, g_cur_stream>>>(xb, (const float *)heads->ptr, xn);
+    v41_launch_x_to_bf16(xb, (const float *)heads->ptr, xn);
     if (!cuda_ok(cudaGetLastError(), "v41 heads→bf16")) return 0;
     /* 每组一发 GEMM: 输入按行步长 in_all 取第 g 段, 输出按行步长 out_all 写第 g 段 */
     const float alpha = 1.0f, beta = 0.0f;
@@ -307,7 +336,7 @@ static int v41_bf16_matmul_ptr(const __nv_bfloat16 *W, uint64_t in_dim, uint64_t
     const uint64_t xn = (uint64_t)n_tok * in_dim;
     __nv_bfloat16 *xb = (__nv_bfloat16 *)v41_grow(&g_v41_xbf, xn * sizeof(__nv_bfloat16), "v41 bf16 x");
     if (!xb) return 0;
-    v41_x_to_bf16_kernel<<<(unsigned)((xn + 255) / 256), 256, 0, g_cur_stream>>>(xb, (const float *)x->ptr, xn);
+    v41_launch_x_to_bf16(xb, (const float *)x->ptr, xn);
     if (!cuda_ok(cudaGetLastError(), "v41 x→bf16")) return 0;
     const float alpha = 1.0f, beta = 0.0f;
     (void)cublasSetStream(g_cublas, v41_cublas_stream());
@@ -358,7 +387,7 @@ int ds4_gpu_v41_matmul_fp8blk_tensor(ds4_gpu_tensor *out, const void *model_map,
     const uint64_t xn = (uint64_t)n_tok * in_dim;
     __nv_bfloat16 *xb = (__nv_bfloat16 *)v41_grow(&g_v41_xbf, xn * sizeof(__nv_bfloat16), "v41 wkv x bf16");
     if (!xb) return 0;
-    v41_x_to_bf16_kernel<<<(unsigned)((xn + 255) / 256), 256, 0, g_cur_stream>>>(xb, (const float *)x->ptr, xn);
+    v41_launch_x_to_bf16(xb, (const float *)x->ptr, xn);
     if (!cuda_ok(cudaGetLastError(), "v41 wkv x→bf16")) return 0;
     const float alpha = 1.0f, beta = 0.0f;
     (void)cublasSetStream(g_cublas, v41_cublas_stream());

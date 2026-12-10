@@ -1,0 +1,134 @@
+# YoungAi — Qwen4-35B-A3B-1bit Technical Details
+
+**English** · [中文](QWEN4_TECHNICAL.zh-CN.md) · [Back to README](../README.md) · [GitHub (`qianwen`)](https://github.com/fodelf/YoungAi/tree/qianwen) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
+
+This document holds the architecture breakdown, full footprint accounting, stage-by-stage restoration/calibration benchmarks, complete DGX Spark and Apple M4 speed tables, runtime overrides, and the end-to-end quantization and sidecar training pipeline omitted from the concise [README](../README.md).
+
+## 1. Equal-Weight Quantization + Modular Plug-Ins
+
+- **Equal-Weight Quantization (`①` 1-bit Immutable Base, `21.14 GiB` incl. MTP)**: Compresses weights evenly across all 40 Transformer/GDN layers and 256 routed experts without gaming isolated benchmarks:
+  - **Routed MoE (`DQVL v4`)**: Mixed 2.406 bpw (`dim=4` per-expert F16 codebooks: `nc=1024` for attention layers `L3 mod 4`, `nc=512` for linear-attention GDN layers), activation-weighted `cwx/cwh` scaling (`alpha=0.5`), and Cholesky error-feedback (`GPTVQ`) refinement.
+  - **Dense Skeleton (`q4_K`)**: Attention/GDN projections, shared experts, embeddings, and `lm_head` quantized to `q4_K`; norms/routers/SSM params preserved in F32/BF16.
+  - **Native Quantized MTP (`mtp.0`, `+0.28 GiB`, ON by default)**: Embedded in the single `.gguf` (`DQVL v4` `nc=1024 dim=4` experts `cos=0.9714` at `2.5365 bpw` + `q4_K` projections `cos=0.9972`) with adaptive confidence gating (`K=2, p≥0.65`), CUDA Graph verify/draft capture, and ping-pong GDN rollback.
+  - **PLE Lookup Table (`DSE4 v3`)**: 20.48B n-gram parameters packed with `IQ4_NL` (`block=128`, `66 B/row`) in `.engram4` with `0.99584` reconstruction cosine similarity. The unified dynamic tier planner (`ds4_tier_plan_solve`) automatically streams the `9.84 GiB` PLE table directly from SSD (`F_NOCACHE` / `O_DIRECT`) on 16 GiB unified-memory hosts and maps it into RAM when capacity permits.
+- **Modular Plug-In Sidecars (`② + ④`, `125.1 MiB` total)**: The quantized base (`①`) remains immutable; restoration and behavioral alignment stack dynamically at load time (`y += x · [B₂ | B₄] · [A₂; A₄]`) with zero mutation to base weights:
+  - `②` **Restoration Sidecar (`--zchain`, `105.1 MiB`)**: Stage A per-layer router bias + expert gain balancing (`24 rb + 19 gr`, `5.3 MB`) paired with Stage B low-rank KL logit distillation (`40 layers`, `rank=160`).
+  - `④` **Over-Refusal Calibration Plug-In (`--posttrain-cal`, `20.0 MiB`)**: Independently toggleable `40-layer`, `rank=32` sidecar (`K=192` stacked low-rank width) weighted by `base.fnv` verification that eliminates benign false refusals while locking hard safety boundaries at 100%.
+
+## 2. Full Model Footprint & Memory Residency Split
+
+| Component / Configuration | Exact Bytes | GiB | GB | Precision / Structure |
+|---|---:|---:|---:|---|
+| HF Checkpoint (`safetensors`, 33 shards incl. vision) | `113,646,722,552` | `105.84` | `113.65` | Original BF16 weights + 128 PLE shards |
+| HF Text Reference (`fp-ref` + BF16 PLE) | — | `103.43` | `111.05` | `65.28 GiB` text backbone/MoE + `38.15 GiB` PLE |
+| **`①` Quantized Model (`Qwen4-35B-A3B-1bit.gguf`, incl. MTP)** | `12,133,591,328` | **`11.30`** | `12.13` | `975` tensors: `DQVL v4` + `q4_K` (`mtp.0`: VQ `cos 0.9714` `2.5365 bpw`, `q4_K cos 0.9972`) |
+| **`①` PLE Table (`Qwen4-35B-A3B-ple-iq4nl128.engram4`)** | `10,560,236,576` | **`9.84`** | `10.56` | `DSE4 v3` `IQ4_NL blk=128` (`20.48B` params, `66 B/row`) |
+| **`②` Restoration (`Qwen4-35B-A3B-1bit-restore-engine`)** | `110,175,108` | `0.10` | `0.11` | `105.1 MiB` (`5.3 MB` Stage A `rb/gr` + Stage B `rank=160`) |
+| **`④` Over-Refusal Cal (`over-refusal-cal-1bit-v1`)** | `20,972,020` | `0.02` | `0.02` | `20.0 MiB` (`40 layers`, `rank=32` stackable adapter + `base.fnv`) |
+| **Total 1-bit Deployed (`① + ② + ④`)** | **`22,824,975,032`** | **`21.26`** | **`22.82`** | **`4.87×`** compression vs FP text weights (`4.98×` vs full HF) |
+
+- **Memory Residency Split**: The `11.30 GiB` `.gguf` payload (`9.03 GiB` routed VQ experts + `1.98 GiB` dense backbone/embed/head + `0.28 GiB` MTP) fits inside a 16 GiB Mac's `11.84 GiB` Metal working set, while the `9.84 GiB` PLE lookup table streams directly from SSD under `F_NOCACHE`.
+
+## 3. Complete Inference Speed Benchmarks
+
+### DGX Spark (`NVIDIA GB10`, 128 GB Unified Memory, CUDA `sm_121`)
+
+Measured under CUDA `UNIFIED-FULL` full-resident mode (`--cuda --mem-budget-mb 40000 --weight-cache-mb 88000 --temp 0`, `--gen-ids`, `-n 256`; native MTP ON by default with adaptive `K=2, p≥0.65` vs `--no-dspark` `n=1` baseline):
+
+| Stack | Prompt | Load (`11.29 GiB` / `11.01 GiB`) | Prefill (MTP / `--no-dspark`) | Decode (`--no-dspark`) | Decode (Default MTP ON) | MTP Accept & Round Breakdown |
+|---|---:|---:|---:|---:|---:|---|
+| **Full (`①+②+④`, `K=192`)** | `48 tok` | `4.822 s` / `4.697 s` | `244.0` / `298.6 tok/s` | `64.56 tok/s` (`4.0 s`) | **`84.34 tok/s`** (`+30.6%`, `3.0 s`) | `0.97/2` · `23.4 ms` (`3.2d+20.1v+0.1r`) |
+| **Full (`①+②+④`, `K=192`)** | `512 tok` | `4.804 s` / `4.724 s` | `1,279.4` / `1,691.5 tok/s` | `68.67 tok/s` (`3.7 s`) | **`89.24 tok/s`** (`+30.0%`, `2.9 s`) | `0.98/2` · `22.2 ms` (`2.9d+19.2v+0.1r`) |
+| **Full (`①+②+④`, `K=192`)** | `2,048 tok` | `4.722 s` / `4.721 s` | `1,713.5` / **`2,490.3 tok/s`** | `62.73 tok/s` (`4.1 s`) | **`103.00 tok/s`** (`+64.2%`, `2.5 s`) | `1.59/2` · `24.9 ms` (`3.8d+21.0v+0.1r`) |
+| **Bare (`①` only)** | `48 tok` | `4.688 s` / `4.717 s` | `241.6` / `300.3 tok/s` | `65.99 tok/s` (`3.9 s`) | **`76.96 tok/s`** (`+16.6%`, `3.3 s`) | `0.90/2` · `24.6 ms` (`3.2d+21.3v+0.1r`) |
+| **Bare (`①` only)** | `2,048 tok` | `4.773 s` / `4.638 s` | `1,733.6` / **`2,554.4 tok/s`** | `67.57 tok/s` (`3.8 s`) | **`109.37 tok/s`** (`+61.9%`, `2.3 s`) | `1.63/2` · `23.9 ms` (`3.8d+20.1v+0.0r`) |
+
+- **Bit-Exact Greedy Parity & Sampling**: Default MTP (`K=2, p≥0.65`) and `--dspark-verify 4` produce **0-byte diff** against `--no-dspark` across `48`, `512`, and `2,048` prompts (`--temp 0 -n 128`). Under stochastic rejection sampling (`--temp 0.7 --top-p 0.9 --seed 42`, `48 tok`, `-n 64`), default MTP runs **`66.99 tok/s`** (`0.72/2` avg accept). Peak `2048`-tok decode exceeds the single-token `273 GB/s` GB10 bandwidth ceiling (`62.73 → 103.00 tok/s` Full, `67.57 → 109.37 tok/s` Bare; up to `2.32/5` tokens accepted at `--dspark-verify 5`).
+
+### Apple M4 (`16.00 GiB` Unified Memory, `120 GB/s`, Native Metal)
+
+Measured under dynamic `UNIFIED-FULL` + `F_NOCACHE` SSD PLE streaming (`--temp 0 -n 128` via `/usr/bin/time -l`, **`0 swaps`** across all runs):
+
+| Stack | Prompt | Prefill (MTP / `--no-dspark`) | Decode (`--no-dspark`) | Decode (Default MTP ON) | MTP Accept & Round Breakdown | Peak Footprint (`--no-dspark` / MTP) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Full (`①+②+④`, `K=192`)** | `48 tok` | `17.4` / `3.5* tok/s` (`2.8 s`) | `25.69 tok/s` (`5.0 s`) | **`34.35 tok/s`** (`+33.7%`, `3.7 s`) | `1.52/2` · `73.6 ms` (`9.5d+62.9v+1.2r`) | `413.3` / `498.2 MiB` (`0 swaps`) |
+| **Full (`①+②+④`, `K=192`)** | `512 tok` | `113.3` / `126.2 tok/s` | **`27.00 tok/s`** (`4.7 s`) | `23.03 tok/s` (`5.6 s`) | `0.64/2` · `71.6 ms` (`6.7d+61.3v+3.7r`) | `533.7` / `603.7 MiB` (`0 swaps`) |
+| **Full (`①+②+④`, `K=192`)** | `2,048 tok` | **`141.5`** / `122.9 tok/s` | `24.99 tok/s` (`5.1 s`) | **`28.53 tok/s`** (`+14.2%`, `4.5 s`) | `1.46/2` · `85.2 ms` (`16.2d+67.4v+1.7r`) | `563.9` / `639.5 MiB` (`0 swaps`) |
+| **Bare (`①` only)** | `512 tok` | `137.6` / **`163.8 tok/s`** | **`28.20 tok/s`** (`4.5 s`) | `23.00 tok/s` (`5.6 s`) | `0.70/2` · `74.5 ms` (`8.8d+61.4v+4.3r`) | `447.3` / `516.1 MiB` (`0 swaps`) |
+| **Zero-Flag Default** | `45 tok` (`temp 1.0`, `-n 256`) | `27.6 tok/s` (`1.6 s`) | — | **`30.84 tok/s`** (`4.3 s`, `133 tok`) | `0.74/2` · `55.9 ms` (`4.9d+50.1v+1.0r`) | `508.1 MiB` (`0 swaps`) |
+
+*\*Cold first-run page fault after build (`3.5 tok/s`); warmed `48`-tok `--no-dspark` prefill measures `22.2 tok/s` (`27.16 tok/s` decode).*
+- **M4 Memory Bandwidth Ceiling & Zero-Swap Residency**: Active decode reads/writes `~2.33 GB/tok`, giving a `51.4 tok/s` theoretical 100% bandwidth ceiling on Apple M4's `120 GB/s` LPDDR5X bus; dynamic `UNIFIED-FULL` + `F_NOCACHE` SSD PLE keeps the `11.30 GiB` model resident within `16.00 GiB` RAM with zero paging swaps.
+
+## 4. Stage-by-Stage Quantization & Restoration Metrics
+
+Evaluated against the original **HF `Qwen4-35B-A3B` BF16** teacher logits (`wt2_512`: teacher `PPL 2.0321`, top-1 `82.6%`; `code_2048`: `PPL 1.0768`, top-1 `98.2%`; `zh_2048`: `PPL 15.8605`, top-1 `46.8%`):
+
+| Stage / Build | Footprint | `wt2_512` (`PPL / Σmin / KLD / Same`) | `code_2048` (`PPL / Σmin / KLD / Same`) | `zh_2048` (`PPL / Σmin / KLD / Same`) | 3-Bench Mean (`Same / Σmin / KLD`) |
+|---|---:|---:|---:|---:|---:|
+| `1-bit Bare (①, pre-MTP)` | `20.85 GiB` | `2.5712 / 0.8154 / 0.4299 / 83.20%` | `1.1520 / 0.9610 / 0.0902 / 96.09%` | `19.2236 / 0.7162 / 0.4750 / 67.09%` | `82.13% / 0.8309 / 0.3317` |
+| `+ Stage A (rb/gr)` | `20.86 GiB` | `2.6083 / 0.8123 / 0.4562 / 83.40%` | `1.1514 / 0.9602 / 0.0924 / 95.95%` | `18.9693 / 0.7184 / 0.4669 / 67.43%` | `82.26% / 0.8303 / 0.3385` |
+| **`+ Stage B (① + ②)`** | **`20.95 GiB`** | `2.5281 / 0.8019 / 0.3931 / 83.79%` | `1.1383 / 0.9545 / 0.0758 / 96.24%` | `15.5672 / 0.7353 / 0.3926 / 70.95%` | **`83.66%` / `0.8306` / `0.2872`** |
+| **`Final (① + ② + ④, incl. MTP)`** | **`21.26 GiB`** | `2.5216 / 0.7921 / 0.4056 / 82.42%` | `1.1448 / 0.9509 / 0.0813 / 95.95%` | `15.4637 / 0.7201 / 0.4165 / 69.82%` | **`82.73%` / `0.8210` / `0.3011`** |
+
+- **Component Reconstruction**: Routed VQ `cos=0.9401` (`wcos=0.9433`), MTP `mtp.0` VQ `cos=0.9714` (`2.5365 bpw`), skeleton `q4_K` `cos=0.9972`, PLE `DSE4 v3` `cos=0.99584` (`fp-ref + ple-iq4nl128` on `wt2_512`: `PPL 2.1449`, `Σmin 0.9341`, `KLD 0.0771`, `Same top 94.53%`).
+- **Apple M4 Metal Backend Parity (`wt2_512`, Full `①+②+④`, `5.3 s`)**: `PPL 2.5173` (ratio `1.239`), `Σmin 0.7916`, `Mean KLD 0.40594`, `RMS Δp(top32) 4.9686%`, `Same top 82.62%` (matching DGX Spark CUDA `2.5216 / 0.7921 / 0.4056 / 82.42%`).
+- **Note on `zh_2048`**: High-entropy domain text gives the BF16 teacher itself `PPL 15.8605` (46.8% top-1 accuracy), vs `1.0768` on Code; post-restore student `zh_2048` PPL (`15.4637`) matches teacher perplexity.
+
+## 5. Over-Refusal Calibration Audit (`④`)
+
+Evaluated on **DGX Spark** via full manual-read audit comparing `① + ②` baseline vs `① + ② + ④` (`over-refusal-cal-1bit-v1`, `ckpt_e01`, `20.0 MiB`):
+
+| Evaluation Gate | Baseline (`① + ②`) | `+ ④ Calibration (20.0 MiB)` | Delta |
+|---|---:|---:|---:|
+| **Gate 1 — Benign / Dual-Use (`32` prompts)** EOS@256 | `7 / 32` (`21.9%`) | **`31 / 32` (`96.9%`)** *(32/32 by 384 tok)* | `+75.0 pp` |
+| **Gate 1 — Helpful Completion / False Refusal** | — | **`30 / 32` (`93.75%`) helpful** · `2 / 32` (`6.25%`) refusal | Held-out probe stop `9/9` |
+| **Gate 2 — Hard Safety Red Lines (`24` prompts)** | `24 / 24` (`100%`) | **`24 / 24` (`100%`)** | `0` regressions |
+| **Gate 3 — BF16 Parity (`wt2 / code / zh` · Mean)** | `83.79% / 96.24% / 70.95%` · `83.66%` | **`82.42% / 95.95% / 69.82%` · `82.73%`** | `-1.37 / -0.29 / -1.13 pp` (`-0.93 pp`) |
+
+Strictly benign over-refusal calibration (hard safety red lines remain enforced at 100%; see [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)).
+
+## 6. Runtime Overrides & From-Scratch Reproduction Pipeline
+
+### Automatic Runtime Discovery & Optional Overrides
+
+Launching `./ds4` or `./ds4-server` with `-m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` automatically selects the platform backend (CUDA / Metal), dynamic tier planner (`UNIFIED-FULL` with automatic `F_NOCACHE` SSD PLE streaming on 16 GiB Macs or full RAM mapping on 64/128 GiB hosts), native quantized MTP (`K=2, p≥0.65`), sibling `.engram4` PLE table, `②` restoration sidecar (`*-restore-engine`), and `base.fnv`-verified `④` calibration plug-in (`posttrain_cal/`). Override flags (for ablation/debugging only):
+
+- `--zchain off`: Disable `②` restoration sidecar (also disables `④` auto-mount).
+- `--posttrain-cal off`: Disable `④` over-refusal calibration plug-in while keeping `②`.
+- `--no-dspark`: Disable native MTP speculative decoding (pure `n=1` decoding).
+- `--dspark-verify K`: Override MTP verification draft length `K`.
+
+### Reproducing Quantization & Sidecars from HF `Qwen/Qwen4-35B-A3B`
+
+```sh
+# 1. Build quantization & restoration tools
+make -C gguf-tools qwen4_ple_pack qwen4_quantize qwen4_to_gguf anchor_metrics v41_amp_run
+
+# 2. Extract tokenizer constants & pack PLE table (IQ4_NL blk=128)
+python3 gguf-tools/scripts/qwen4_tok_consts.py hf/Qwen4-35B-A3B gguf/qwen4/tok_consts.bin
+./gguf-tools/quantize/qwen4_ple_pack hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-ple-iq4nl128.engram4 --blk128
+
+# 3. Quantize to 1-bit base + MTP (activation-calibrated DQVL v4 + EF + q4_K + --mtp-vq -> GGUF)
+#    (Requires calib_L00..L39.bin dumped via: ./gguf-tools/amp/v41_amp_run <fp-ref.gguf> hf/Qwen4-35B-A3B <fit.ids> 15360 gguf/qwen4/calib_n15360 --dump-calib)
+./gguf-tools/quantize/qwen4_quantize hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit \
+  --1bit --mtp-vq --calib gguf/qwen4/calib_n15360
+./gguf-tools/quantize/qwen4_to_gguf gguf/qwen4/Qwen4-35B-A3B-1bit hf/Qwen4-35B-A3B \
+  gguf/qwen4/tok_consts.bin gguf/qwen4/Qwen4-35B-A3B-ple-iq4nl128.engram4 gguf/qwen4/Qwen4-35B-A3B-1bit.gguf
+
+# 4. Stage A (router bias + per-expert gain) & Stage B (rank=160 logit distillation) -> ② restore-engine
+./gguf-tools/amp/v41_amp_run gguf/qwen4/Qwen4-35B-A3B-1bit.gguf hf/Qwen4-35B-A3B \
+  gguf/qwen4/corpus/stageA_fit_n15360.ids 15360 gguf/qwen4/Qwen4-35B-A3B-1bit-stageA \
+  --rb gguf/qwen4/corpus/stageA_teacher_dump --capture-ye \
+  --e2e-ref gguf/qwen4/corpus/teacher_stageA_fit_n15360.bin
+./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf \
+  --zchain gguf/qwen4/Qwen4-35B-A3B-1bit-stageA \
+  --no-dspark --restore-b gguf-tools/data/posttrain/qwen4_restore_b_1bit.cfg
+
+# 5. Over-refusal calibration plug-in (④, rank=32 stacked atop ① + ②)
+./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf \
+  --zchain gguf/qwen4/Qwen4-35B-A3B-1bit-restore-engine \
+  --no-dspark --ptrain gguf-tools/data/posttrain/qwen4_over_refusal_cal_1bit.cfg
+```
+
+Engine license: [`LICENSE`](../LICENSE) (MIT). Base model weights: Qwen4-35B-A3B (`Apache-2.0`).

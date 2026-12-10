@@ -159,6 +159,7 @@ typedef struct {
     ds4_gpu_tensor *posg[DS4_MAX_LAYER];    /* 源层压缩行的位置 g·ratio(i32 [n]), 压缩行 RoPE 的反向用 */
     ds4_gpu_tensor *cckv, *ccsc, *cpool, *cgpool, *cgkv, *cgsc;   /* 压缩器重算 / 反传暂存 [n][512] */
     ds4_gpu_tensor *ekvf, *hpre;            /* engram: 门输入解包 [n][(HC+1)·E] / 门之前的 hc [n][HC][E] */
+    struct ds4_qwen4_bwd *q4b;
     int ready;
 } pt_layer_buf;
 
@@ -278,6 +279,10 @@ void pt_layer_free(pt_run *r);
 void pt_bwd_park(pt_run *r);                         /* 步 2 采样/教师期间放掉反传专用缓冲(合批槽 + 逐层缓冲 + 前向存档) */
 bool pt_bwd_unpark(const pt_cfg *c, pt_run *r);      /* 步 2 训之前按原分配式分回来 */
 bool pt_layers_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t n);
+bool qwen4_bwd_alloc(const pt_cfg *c, pt_run *r);
+void qwen4_bwd_free(pt_run *r);
+bool qwen4_exit_bwd(ds4_engine *e, pt_run *r, const ds4_gpu_tensor *glog, uint32_t r0, uint32_t m_rows, uint32_t n);
+bool qwen4_layers_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t n);
 
 /* core_ptrain_pack.c: 合批。alloc/free 开关请求槽; step = 一包(ss[0..nb), 总行数 ≤ maxlen)前向 + 各题损失(+ 反传),
  * loss_each/ntok_each 按题出(与 pt_step_sample 同口径: KL 和 / 答案 token 数)。

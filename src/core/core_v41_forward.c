@@ -7,6 +7,7 @@
  * 末层后 hc_pre(pre_mix) → norm → head。bf16 舍入点跟官方 dtype 流走(见 ds4_gpu_v41.h 头注释)。
  * 出口(--score-ids/生成)在 core_v41_api.c。 */
 #include "core_internal.h"
+#include "core_qwen4.h"
 #include "core_v41_exit.h"
 #include "src/common/ds4_quantfmt.h"   /* DS4_GGT_*: 路由 gate 在盘上是 f32 还是 bf16, 按登记类型认 */
 #ifndef DS4_NO_GPU
@@ -400,13 +401,14 @@ bool v41_prefill_chunk(ds4_engine *e, ds4_v41_state *st, const int32_t *prompt, 
     uint32_t nc = np - *c0 < cap ? np - *c0 : cap;
     const uint32_t rest = np - *c0 - nc;
     if (rest > 0u && rest < DS4_N_SWA && nc > DS4_N_SWA) nc -= DS4_N_SWA - rest;
-    st->ced_skip = (!g_ds4_v41_decoder_full && *c0 + nc < np) ? 1 : 0;
+    st->ced_skip = (DS4_MODEL_VARIANT != DS4_VARIANT_QWEN4 && !g_ds4_v41_decoder_full && *c0 + nc < np) ? 1 : 0;
     if (!v41_forward(e, st, prompt + *c0, nc)) return false;
     *c0 += nc;
     return true;
 }
 
 bool v41_forward(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_t n) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return qwen4_forward(e, st, ids, n);
     if (n == 0 || n > st->cap_tok) { fprintf(stderr, "ds4: V4.1 前向块 %u 超 cap %u\n", n, st->cap_tok); return false; }
     if (st->n_past + n > st->ctx) { fprintf(stderr, "ds4: V4.1 上下文满(%u+%u > %u)\n", st->n_past, n, st->ctx); return false; }
     st->n = n; st->pos0 = st->n_past; st->idx_owner = -1; st->cand_owner = -1; st->idx_topk = 0; st->idx_ratio = 0; st->stop_early = 0;

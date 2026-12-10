@@ -1,0 +1,220 @@
+/* core_qwen4_state.c — Allocation, reset, and cleanup for Qwen4-35B-A3B state. */
+#include "core_internal.h"
+#include "core_qwen4.h"
+
+#ifndef DS4_NO_GPU
+bool v41_state_plugins(ds4_v41_state *st);
+
+bool qwen4_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t logits_rows) {
+    const ds4_qwen4_cfg *c = &g_ds4_qwen4;
+    memset(st, 0, sizeof(*st));
+    if (cap == 0 || ctx < cap || ctx > c->ctx) {
+        fprintf(stderr, "ds4: invalid Qwen4 state geometry (cap=%u ctx=%u max=%u)\n", cap, ctx, c->ctx);
+        return false;
+    }
+
+    st->cap_tok = cap;
+    st->ctx = ctx;
+    st->idx_owner = -1;
+    st->cand_owner = -1;
+    st->no_engram = g_ds4_v41_no_engram;
+    st->logits_rows = logits_rows ? logits_rows : cap;
+    for (uint32_t i = 0; i < DS4_V41_MAX_ENGRAM; i++) st->eshard[i].fd = -1;
+
+    ds4_qwen4_state *q = xcalloc(1, sizeof(*q));
+    q->cap_tok = cap;
+    q->ctx = ctx;
+    q->ple_fd = -1;
+    q->qsa_ng_max = ctx / (uint32_t)c->idx_compress_ratio + 2u;
+    st->q4 = q;
+
+    const uint64_t E = DS4_N_EMBD, V = DS4_N_VOCAB, K = DS4_N_EXPERT_USED;
+    const uint64_t HC = (uint64_t)c->n_hc, HCE = HC * E, MFF = DS4_N_FF_EXP, NE = DS4_N_EXPERT;
+    const uint64_t ng_bud = (uint64_t)(c->idx_budget / c->idx_compress_ratio);
+    bool ok = true;
+
+    st->hist = xmalloc((size_t)ctx * 4u);
+    st->tok  = v41_alloc((uint64_t)cap * 4u, &ok);
+    st->pos  = v41_alloc((uint64_t)cap * 4u, &ok);
+    st->hc   = v41_alloc((uint64_t)cap * HCE * 4u, &ok);
+    st->x    = v41_alloc((uint64_t)cap * E * 4u, &ok);
+    st->xn   = v41_alloc((uint64_t)cap * E * 4u, &ok);
+    st->y    = v41_alloc((uint64_t)cap * E * 4u, &ok);
+    st->glog = v41_alloc((uint64_t)cap * NE * 4u, &ok);
+    st->sel  = v41_alloc((uint64_t)cap * K * 4u, &ok);
+    st->rw   = v41_alloc((uint64_t)cap * K * 4u, &ok);
+    st->logits = v41_alloc((uint64_t)st->logits_rows * V * 4u, &ok);
+    st->xlast  = v41_alloc(E * 4u, &ok);
+
+    q->hn     = v41_alloc((uint64_t)cap * HCE * 4u, &ok);
+    q->hc_mid = v41_alloc((uint64_t)cap * (uint64_t)c->hc_lowrank * 4u, &ok);
+    q->hc_mix = v41_alloc((uint64_t)cap * HCE * 4u, &ok);
+    q->hc_inj = v41_alloc((uint64_t)cap * HC * 4u, &ok);
+    q->sub    = v41_alloc((uint64_t)cap * E * 4u, &ok);
+    q->moe_lo = st->glog;
+    q->sh_g   = v41_alloc((uint64_t)cap * (uint64_t)c->n_shared_ff * 4u, &ok);
+    q->sh_u   = v41_alloc((uint64_t)cap * (uint64_t)c->n_shared_ff * 4u, &ok);
+    q->sh_h   = v41_alloc((uint64_t)cap * (uint64_t)c->n_shared_ff * 4u, &ok);
+    q->sh_s   = v41_alloc((uint64_t)cap * 4u, &ok);
+    q->sh_o   = v41_alloc((uint64_t)cap * E * 4u, &ok);
+    st->so    = q->sh_o;
+    st->pre   = v41_alloc((uint64_t)cap * HC * 4u, &ok);
+    st->post  = v41_alloc((uint64_t)cap * HC * 4u, &ok);
+    if (ok && (!ds4_gpu_tensor_fill_f32(st->pre, 0.5f, (uint64_t)cap * HC) ||
+               !ds4_gpu_tensor_fill_f32(st->post, 0.5f, (uint64_t)cap * HC)))
+        ok = false;
+
+    q->gdn_qkv   = v41_alloc((uint64_t)cap * 8192u * 4u, &ok);
+    q->gdn_qkv_c = v41_alloc((uint64_t)cap * 8192u * 4u, &ok);
+    q->gdn_z     = v41_alloc((uint64_t)cap * 4096u * 4u, &ok);
+    q->gdn_a     = v41_alloc((uint64_t)cap * 32u * 4u, &ok);
+    q->gdn_b     = v41_alloc((uint64_t)cap * 32u * 4u, &ok);
+    q->gdn_o     = v41_alloc((uint64_t)cap * 4096u * 4u, &ok);
+
+    q->qsa_qg   = q->gdn_qkv;   /* non-overlapping with linear layers */
+    q->qsa_k    = v41_alloc((uint64_t)cap * 512u * 4u, &ok);
+    q->qsa_v    = v41_alloc((uint64_t)cap * 512u * 4u, &ok);
+    q->qsa_q    = v41_alloc((uint64_t)cap * 4096u * 4u, &ok);
+    q->qsa_g    = q->gdn_z;
+    q->qsa_iq   = v41_alloc((uint64_t)cap * 512u * 4u, &ok);
+    q->qsa_ik   = v41_alloc((uint64_t)cap * 128u * 4u, &ok);
+    q->qsa_iscr = v41_alloc((uint64_t)cap * (uint64_t)q->qsa_ng_max * 4u, &ok);
+    q->qsa_topk = v41_alloc((uint64_t)cap * ng_bud * 4u, &ok);
+    q->qsa_o    = q->gdn_o;
+
+    const uint64_t phlen = (uint64_t)(c->ple_conv_kernel - 1) * (uint64_t)c->ple_conv_dilation;
+    q->ple_emb  = v41_alloc((uint64_t)cap * (uint64_t)c->ple_dim * 4u, &ok);
+    q->ple_k    = v41_alloc((uint64_t)cap * HCE * 4u, &ok);
+    q->ple_kn   = v41_alloc((uint64_t)cap * HCE * 4u, &ok);
+    q->ple_v    = v41_alloc((uint64_t)cap * E * 4u, &ok);
+    q->ple_qn   = v41_alloc((uint64_t)cap * HCE * 4u, &ok);
+    q->ple_gv   = v41_alloc((uint64_t)cap * HCE * 4u, &ok);
+    q->ple_gvn  = v41_alloc((uint64_t)cap * HCE * 4u, &ok);
+    q->ple_hist = v41_alloc(phlen * HCE * 4u, &ok);
+    if (ok && !ds4_gpu_tensor_fill_f32(q->ple_hist, 0.0f, phlen * HCE)) ok = false;
+
+    const int n_ple_h = 2 * c->ple_heads_per_ngram;
+    q->ple_host_pin = ds4_gpu_host_alloc((uint64_t)cap * (uint64_t)c->ple_dim * 4u);
+    if (!q->ple_host_pin) ok = false;
+    q->ple_rows   = xmalloc((size_t)cap * (size_t)n_ple_h * sizeof(int64_t));
+    q->ple_bounce = xmalloc(256u);
+
+    uint32_t n_lin = 0;
+    for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
+        if (((int)il + 1) % c->full_interval != 0) n_lin++;
+    }
+    const uint64_t s_one_elems = 32ull * 128u * 128u;
+    const uint64_t s_one_bytes = s_one_elems * 4u;
+    if (n_lin > 0u) {
+        q->gdn_S_pool = v41_alloc((uint64_t)n_lin * s_one_bytes, &ok);
+        if (ok && !ds4_gpu_tensor_fill_f32(q->gdn_S_pool, 0.0f, (uint64_t)n_lin * s_one_elems)) ok = false;
+    }
+
+    uint32_t li = 0;
+    for (uint32_t il = 0; il < DS4_N_LAYER && ok; il++) {
+        if (((int)il + 1) % c->full_interval != 0) {
+            const uint64_t hlen = (uint64_t)(c->lin_conv - 1);
+            q->gdn_conv[il] = v41_alloc(hlen * 8192u * 4u, &ok);
+            q->gdn_S[il]    = ds4_gpu_tensor_view(q->gdn_S_pool, (uint64_t)li * s_one_bytes, s_one_bytes);
+            if (!q->gdn_S[il]) ok = false;
+            li++;
+            if (ok && !ds4_gpu_tensor_fill_f32(q->gdn_conv[il], 0.0f, hlen * 8192u))
+                ok = false;
+        } else {
+            q->qsa_kc[il]    = v41_alloc((uint64_t)ctx * 512u * 2u, &ok);
+            q->qsa_vc[il]    = v41_alloc((uint64_t)ctx * 512u * 2u, &ok);
+            q->qsa_ikc[il]   = v41_alloc((uint64_t)q->qsa_ng_max * 128u * 2u, &ok);
+            q->qsa_ikrem[il] = v41_alloc((uint64_t)c->idx_compress_ratio * 128u * 4u, &ok);
+            if (ok && !ds4_gpu_tensor_fill_f32(q->qsa_ikrem[il], 0.0f, (uint64_t)c->idx_compress_ratio * 128u))
+                ok = false;
+        }
+    }
+    (void)MFF;
+    if (ok && !v41_state_plugins(st)) ok = false;
+    if (!ok) {
+        fprintf(stderr, "ds4: Qwen4 state alloc failed (cap=%u ctx=%u)\n", cap, ctx);
+        qwen4_state_free(st);
+    }
+    return ok;
+}
+
+void qwen4_state_reset(ds4_v41_state *st) {
+    ds4_qwen4_state *q = st->q4;
+    if (!q) return;
+    const ds4_qwen4_cfg *c = &g_ds4_qwen4;
+    const uint64_t phlen = (uint64_t)(c->ple_conv_kernel - 1) * (uint64_t)c->ple_conv_dilation;
+    const uint64_t HCE = (uint64_t)c->n_hc * DS4_N_EMBD;
+    if (q->gdn_bank) {
+        for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
+            ds4_gpu_tensor *tmp = q->gdn_S[il];
+            q->gdn_S[il] = q->gdn_S_alt[il];
+            q->gdn_S_alt[il] = tmp;
+        }
+        q->gdn_bank = 0;
+    }
+    uint64_t n_lin = 0u;
+    for (uint32_t il = 0u; il < DS4_N_LAYER; il++) {
+        if (((int)il + 1) % c->full_interval != 0) n_lin++;
+    }
+    const uint64_t s_pool_elems = n_lin * 32ull * 128u * 128u;
+    if (q->ple_hist) (void)ds4_gpu_tensor_fill_f32(q->ple_hist, 0.0f, phlen * HCE);
+    if (q->gdn_S_pool && s_pool_elems) (void)ds4_gpu_tensor_fill_f32(q->gdn_S_pool, 0.0f, s_pool_elems);
+    if (q->gdn_S_alt_pool && s_pool_elems) (void)ds4_gpu_tensor_fill_f32(q->gdn_S_alt_pool, 0.0f, s_pool_elems);
+    for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
+        if (q->gdn_conv[il]) (void)ds4_gpu_tensor_fill_f32(q->gdn_conv[il], 0.0f, (uint64_t)(c->lin_conv - 1) * 8192u);
+        if (q->qsa_ikrem[il])(void)ds4_gpu_tensor_fill_f32(q->qsa_ikrem[il], 0.0f, (uint64_t)c->idx_compress_ratio * 128u);
+    }
+    q->mtp_n_past = 0;
+    q->mtp_has_prev = 0;
+    if (q->mtp_qsa_ikrem)
+        (void)ds4_gpu_tensor_fill_f32(q->mtp_qsa_ikrem, 0.0f, (uint64_t)c->idx_compress_ratio * 128u);
+    st->n_past = 0;
+}
+
+void qwen4_state_free(ds4_v41_state *st) {
+    v41_amp_free(st);
+    ds4_qwen4_state *q = st->q4;
+    if (q) {
+        qwen4_mtp_free(st);
+        qwen4_ple_close(q);
+        ds4_gpu_tensor_free(q->hn); ds4_gpu_tensor_free(q->hc_mid);
+        ds4_gpu_tensor_free(q->hc_mix); ds4_gpu_tensor_free(q->hc_inj);
+        ds4_gpu_tensor_free(q->sub);
+        ds4_gpu_tensor_free(q->sh_g); ds4_gpu_tensor_free(q->sh_u);
+        ds4_gpu_tensor_free(q->sh_h); ds4_gpu_tensor_free(q->sh_s);
+        ds4_gpu_tensor_free(q->sh_o);
+        ds4_gpu_tensor_free(q->gdn_qkv); ds4_gpu_tensor_free(q->gdn_qkv_c);
+        ds4_gpu_tensor_free(q->gdn_z); ds4_gpu_tensor_free(q->gdn_a);
+        ds4_gpu_tensor_free(q->gdn_b); ds4_gpu_tensor_free(q->gdn_o);
+        ds4_gpu_tensor_free(q->qsa_k); ds4_gpu_tensor_free(q->qsa_v);
+        ds4_gpu_tensor_free(q->qsa_q); ds4_gpu_tensor_free(q->qsa_iq);
+        ds4_gpu_tensor_free(q->qsa_ik); ds4_gpu_tensor_free(q->qsa_iscr);
+        ds4_gpu_tensor_free(q->qsa_topk);
+        ds4_gpu_tensor_free(q->ple_emb); ds4_gpu_tensor_free(q->ple_k);
+        ds4_gpu_tensor_free(q->ple_kn); ds4_gpu_tensor_free(q->ple_v);
+        ds4_gpu_tensor_free(q->ple_qn); ds4_gpu_tensor_free(q->ple_gv);
+        ds4_gpu_tensor_free(q->ple_gvn); ds4_gpu_tensor_free(q->ple_hist);
+        for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) {
+            ds4_gpu_tensor_free(q->gdn_conv[il]);
+            ds4_gpu_tensor_free(q->gdn_S[il]);
+            ds4_gpu_tensor_free(q->qsa_kc[il]);
+            ds4_gpu_tensor_free(q->qsa_vc[il]);
+            ds4_gpu_tensor_free(q->qsa_ikc[il]);
+            ds4_gpu_tensor_free(q->qsa_ikrem[il]);
+        }
+        ds4_gpu_tensor_free(q->gdn_S_pool);
+        ds4_gpu_host_free(q->ple_host_pin); free(q->ple_rows); free(q->ple_bounce);
+        free(q);
+        st->q4 = NULL;
+    }
+    ds4_gpu_tensor_free(st->tok); ds4_gpu_tensor_free(st->pos);
+    ds4_gpu_tensor_free(st->hc);  ds4_gpu_tensor_free(st->x);
+    ds4_gpu_tensor_free(st->xn);  ds4_gpu_tensor_free(st->y);
+    ds4_gpu_tensor_free(st->glog);ds4_gpu_tensor_free(st->sel);
+    ds4_gpu_tensor_free(st->rw);  ds4_gpu_tensor_free(st->logits);
+    ds4_gpu_tensor_free(st->xlast);
+    ds4_gpu_tensor_free(st->pre); ds4_gpu_tensor_free(st->post);
+    free(st->hist);
+    memset(st, 0, sizeof(*st));
+}
+#endif

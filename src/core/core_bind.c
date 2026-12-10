@@ -2,6 +2,7 @@
 #include "core_internal.h"
 void weights_bind(ds4_weights *w, const ds4_model *m) {
     memset(w, 0, sizeof(*w));
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) { weights_bind_qwen4(w, m); return; }
     if (DS4_MODEL_VARIANT == DS4_VARIANT_V41) { weights_bind_v41(w, m); return; }   /* V4.1 张量名/类型另一套 */
     /* Head tensors are optional so a sharded per-machine slice can hold only the
      * half it needs: the coordinator (first slice) carries token_embd, the last
@@ -302,6 +303,7 @@ bool weights_model_map_spans_split(
         model_map_span_vec_split_layer(backbone, experts, &w->layer[il]);
     }
     model_map_span_vec_include_output(backbone, w);
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) qwen4_model_map_include_backbone(backbone);
 
     model_map_span_vec_finalize(backbone);
     model_map_span_vec_sort_dedupe_exact(experts);

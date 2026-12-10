@@ -106,7 +106,9 @@ void bpe_tokenize_text(const ds4_vocab *vocab, const char *text, token_vec *out)
     const size_t len = strlen(text);
     ds4_pretok st = {0};
     for (size_t pos = 0; pos < len;) {
-        size_t end = ds4_pretok_next(&st, text, len, pos);
+        size_t end = vocab->is_qwen4
+            ? ds4_pretok_next_qwen4(text, len, pos)
+            : ds4_pretok_next(&st, text, len, pos);
         bpe_emit_piece(vocab, (ds4_str){ text + pos, (uint64_t)(end - pos) }, out);
         pos = end;
     }
@@ -161,16 +163,38 @@ void vocab_load(ds4_vocab *vocab, const ds4_model *model) {
         table_put(&vocab->merge_rank, merge, (int)i);
     }
 
-    vocab->bos_id       = vocab_lookup(vocab, "<｜begin▁of▁sentence｜>");
-    vocab->eos_id       = vocab_lookup(vocab, "<｜end▁of▁sentence｜>");
-    vocab->user_id      = vocab_lookup(vocab, "<｜User｜>");
-    vocab->assistant_id = vocab_lookup(vocab, "<｜Assistant｜>");
-    vocab->system_id    = vocab_lookup_opt(vocab, "<｜System｜>");
-    g_ds4_chat_system_token = vocab->system_id >= 0;   /* 文本渲染路(服务端)按它决定写不写 <｜System｜> */
-    vocab->think_start_id = vocab_lookup(vocab, "<think>");
-    vocab->think_end_id = vocab_lookup(vocab, "</think>");
-    vocab->dsml_id = vocab_lookup(vocab, "｜DSML｜");
-    vocab->image_id = vocab_lookup_opt(vocab, "<｜deepseek_image｜>");   /* 图片占位(2026-10-13); V4 词表没有 = -1 */
+    ds4_str pre_tok = {0};
+    vocab->is_qwen4 = model_get_string(model, "tokenizer.ggml.pre", &pre_tok) &&
+                      pre_tok.len == 5 && memcmp(pre_tok.ptr, "qwen4", 5) == 0;
+    if (vocab->is_qwen4) {
+        vocab->bos_id         = -1;
+        vocab->eot_id         = vocab_lookup_opt(vocab, "<|endoftext|>");
+        vocab->im_start_id    = vocab_lookup(vocab, "<|im_start|>");
+        vocab->im_end_id      = vocab_lookup(vocab, "<|im_end|>");
+        vocab->eos_id         = vocab->im_end_id;
+        vocab->user_id        = -1;
+        vocab->assistant_id   = -1;
+        vocab->system_id      = -1;
+        g_ds4_chat_system_token = false;
+        vocab->think_start_id = vocab_lookup(vocab, "<think>");
+        vocab->think_end_id   = vocab_lookup(vocab, "</think>");
+        vocab->dsml_id        = -1;
+        vocab->image_id       = vocab_lookup_opt(vocab, "<|image_pad|>");
+    } else {
+        vocab->bos_id       = vocab_lookup(vocab, "<｜begin▁of▁sentence｜>");
+        vocab->eos_id       = vocab_lookup(vocab, "<｜end▁of▁sentence｜>");
+        vocab->eot_id       = vocab->eos_id;
+        vocab->im_start_id  = -1;
+        vocab->im_end_id    = -1;
+        vocab->user_id      = vocab_lookup(vocab, "<｜User｜>");
+        vocab->assistant_id = vocab_lookup(vocab, "<｜Assistant｜>");
+        vocab->system_id    = vocab_lookup_opt(vocab, "<｜System｜>");
+        g_ds4_chat_system_token = vocab->system_id >= 0;   /* 文本渲染路(服务端)按它决定写不写 <｜System｜> */
+        vocab->think_start_id = vocab_lookup(vocab, "<think>");
+        vocab->think_end_id = vocab_lookup(vocab, "</think>");
+        vocab->dsml_id = vocab_lookup(vocab, "｜DSML｜");
+        vocab->image_id = vocab_lookup_opt(vocab, "<｜deepseek_image｜>");   /* 图片占位(2026-10-13); V4 词表没有 = -1 */
+    }
 }
 
 void vocab_free(ds4_vocab *vocab) {
@@ -189,19 +213,32 @@ static bool special_token_at(const ds4_vocab *vocab, const char *p, int *token, 
     struct special {
         const char *text;
         int token;
-    } specials[] = {
+    };
+    const struct special ds_specials[] = {
         {"<｜begin▁of▁sentence｜>", vocab->bos_id},
         {"<｜end▁of▁sentence｜>",   vocab->eos_id},
         {"<｜User｜>",              vocab->user_id},
         {"<｜Assistant｜>",         vocab->assistant_id},
-        {"<｜System｜>",            vocab->system_id},   /* V4.1 才有; -1 时下面跳过, 文本照普通字符切 */
+        {"<｜System｜>",            vocab->system_id},
         {"<think>",                vocab->think_start_id},
         {"</think>",               vocab->think_end_id},
         {"｜DSML｜",                vocab->dsml_id},
-        {"<｜deepseek_image｜>",    vocab->image_id},   /* 图片占位: 服务端把 image 块换成这个字串, 分词后引擎再按图片展开成 span */
+        {"<｜deepseek_image｜>",    vocab->image_id},
     };
+    const struct special q4_specials[] = {
+        {"<|endoftext|>",           vocab->eot_id},
+        {"<|im_start|>",            vocab->im_start_id},
+        {"<|im_end|>",              vocab->im_end_id},
+        {"<think>",                vocab->think_start_id},
+        {"</think>",               vocab->think_end_id},
+        {"<|image_pad|>",           vocab->image_id},
+    };
+    const struct special *specials = vocab->is_qwen4 ? q4_specials : ds_specials;
+    const size_t n_spec = vocab->is_qwen4
+        ? sizeof(q4_specials) / sizeof(q4_specials[0])
+        : sizeof(ds_specials) / sizeof(ds_specials[0]);
 
-    for (size_t i = 0; i < sizeof(specials) / sizeof(specials[0]); i++) {
+    for (size_t i = 0; i < n_spec; i++) {
         if (specials[i].token < 0) continue;
         size_t n = strlen(specials[i].text);
         if (!strncmp(p, specials[i].text, n)) {

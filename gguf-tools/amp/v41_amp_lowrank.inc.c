@@ -66,7 +66,8 @@ static int prep_layer(ctx_t *c, int il, double *t0, double *t1) {
         printf("  [L%02d] 蒸馏靶: ‖α·g‖/‖y_q‖=%.4f → 按 --eta-rel 缩到 %.4f; α 范围 [%.4f, %.4f] 均值 %.4f\n",
                il, st4[0], c->eta_rel, st4[1], st4[2], st4[3]);
         if (st4[1] <= 0.f) printf("  [L%02d] ★α 跨零: 有行的靶方向是反的, 记账不停车(判决时看端到端)★\n", il);
-    } else if (v41_fp_moe_layer(c->ex, c->n_expert, &c->sh, c->dX, c->hsel, c->hrw, ns, D, c->MID, nu, c->clamp, c->dYfp)) {
+    } else if (c->is_qwen4 ? v41_fp_moe_layer_q4(c->ex, c->n_expert, &c->sh, &c->sh_gate, c->dX, c->hsel, c->hrw, ns, D, c->MID, c->SFF, nu, c->dYfp)
+                           : v41_fp_moe_layer(c->ex, c->n_expert, &c->sh, c->dX, c->hsel, c->hrw, ns, D, c->MID, nu, c->clamp, c->dYfp)) {
         fprintf(stderr, "  [L%02d] ★FP 靶计算失败, 停车★\n", il); return -1;
     }
     *t1 = now_s(); c->t_fp += *t1 - *t0;

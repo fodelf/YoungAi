@@ -107,7 +107,29 @@ static bool v41_gen_admit(ds4_engine *e, const ds4_v41_gen_job *jobs, uint32_t n
     }
 }
 
+typedef struct { ds4_engine *e; v41_gen_lane *L; uint32_t max_tok; } v41_q4_emit_ctx;
+static int v41_q4_emit_cb(int tok, void *ud) {
+    v41_q4_emit_ctx *ctx = (v41_q4_emit_ctx *)ud;
+    return v41_gen_emit(ctx->e, ctx->L, tok, ctx->max_tok);
+}
+static bool v41_gen_run_qwen4(ds4_engine *e, const ds4_v41_gen_job *jobs, uint32_t n, ds4_v41_gen_done_fn done, void *ud) {
+    const ds4_decode_sampling saved_sp = g_decode_sampling;
+    bool ok = true;
+    for (uint32_t i = 0; i < n && ok; i++) {
+        v41_gen_lane L; memset(&L, 0, sizeof L);
+        L.job = i; L.live = 1;
+        ds4_engine_set_decode_sampling(&jobs[i].sp);
+        v41_q4_emit_ctx ctx = { e, &L, jobs[i].max_tok };
+        if (ds4_engine_v41_generate_argmax(e, jobs[i].ids, (int)jobs[i].len, NULL, (int)jobs[i].max_tok, v41_q4_emit_cb, &ctx) != 0) ok = false;
+        else if (done) done(ud, i, L.buf ? L.buf : "", L.n, L.tok, L.eos, L.made);
+        free(L.buf); free(L.tok);
+    }
+    ds4_engine_set_decode_sampling(&saved_sp);
+    return ok;
+}
+
 bool ds4_v41_gen_run(ds4_engine *e, const ds4_v41_gen_job *jobs, uint32_t n, uint32_t bcap, int refill, ds4_v41_gen_done_fn done, void *ud) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return v41_gen_run_qwen4(e, jobs, n, done, ud);
     if (bcap < 1u) bcap = 1u;
     if (bcap > DS4_V41_MULTI_MAX) bcap = DS4_V41_MULTI_MAX;
     const uint32_t cap = n < bcap ? n : bcap;

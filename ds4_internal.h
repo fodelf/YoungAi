@@ -19,9 +19,9 @@
 enum {
     DS4_MAX_LAYER            = 61,
     DS4_MAX_EMBD             = 7168,
-    DS4_MAX_VOCAB            = 129280,
+    DS4_MAX_VOCAB            = 248320,
     DS4_MAX_HEAD             = 128,
-    DS4_MAX_HEAD_KV          = 1,
+    DS4_MAX_HEAD_KV          = 2,
     DS4_MAX_HEAD_DIM         = 512,
     DS4_MAX_VALUE_DIM        = 512,
     DS4_MAX_ROT              = 64,
@@ -29,14 +29,14 @@ enum {
     DS4_MAX_LORA_Q           = 1536,
     DS4_MAX_LORA_O           = 1024,
     DS4_MAX_EXPERT           = 384,
-    DS4_MAX_EXPERT_USED      = 6,
+    DS4_MAX_EXPERT_USED      = 8,
     DS4_MAX_EXPERT_SHARED    = 1,
     DS4_MAX_FF_EXP           = 3072,
     DS4_MAX_HASH_LAYER       = 3,
     DS4_MAX_SWA              = 128,
     DS4_MAX_INDEXER_HEAD     = 64,
     DS4_MAX_INDEXER_HEAD_DIM = 128,
-    DS4_MAX_INDEXER_TOP_K    = 1024,
+    DS4_MAX_INDEXER_TOP_K    = 2048,
     DS4_MAX_HC               = 4,
     DS4_MAX_HC_SINKHORN_ITER = 20,
 };
@@ -45,6 +45,7 @@ typedef enum {
     DS4_VARIANT_FLASH = 0,
     DS4_VARIANT_PRO   = 1,
     DS4_VARIANT_V41   = 2,   /* DeepSeek V4.1 Flash(2026-09-12 战役): 40 层 CED, 共享压缩 KV 源层, engram */
+    DS4_VARIANT_QWEN4 = 3,   /* Qwen4-35B-A3B: 40 层 GDN+QSA 混合, 256 专家 top-8, PLE */
 } ds4_variant;
 
 /* V4.1 专属结构元数据(全部来自 GGUF deepseek4.* 键, 由 core_validate_v41.c 装填; V4 模型下 active=0)。
@@ -178,6 +179,7 @@ enum {
     DS4_TENSOR_Q4_K     = 12,
     DS4_TENSOR_IQ2_XXS  = 16,
     DS4_TENSOR_I32      = 26,
+    DS4_TENSOR_I64      = 27,
     DS4_TENSOR_BF16     = 30,   /* 官方权重的原生精度: 转换器不再展开成 f32(clear.md C1, 2026-09-15) */
     DS4_TENSOR_GO1B     = 40,   /* strict-1-bit routed expert; mirrors GGUF ggml type 40 */
     DS4_TENSOR_GO2B     = 41,   /* merged base+residual binary pair (R5-C go2b) */
@@ -185,6 +187,36 @@ enum {
     DS4_TENSOR_FP4X32   = 43,
     DS4_TENSOR_FP8_32X32 = 44,  /* engram wkv: e4m3 + 32×32 块 ue8m0(src/common/ds4_quantfmt.h) */   /* V4.1 骨架: FP4 E2M1 + ue8m0/32, 17 B/32 元素(src/common/ds4_quantfmt.h) */
 };
+
+typedef struct {
+    uint32_t ctx;
+    char     ple_table_path[4096];
+    char     model_path[4096];
+    int      n_hc;
+    int      hc_lowrank;
+    int      full_interval;
+    int      partial_rotary_dim;
+    int      lin_k_heads, lin_v_heads, lin_kd, lin_vd, lin_conv;
+    int      idx_heads, idx_kv_heads, idx_dim, idx_budget, idx_compress_ratio;
+    int      n_shared_ff;
+    int      ple_layer;
+    int      ple_dim;
+    int      ple_ngram_size;
+    int      ple_heads_per_ngram;
+    int      ple_conv_kernel;
+    int      ple_conv_dilation;
+    int32_t  ple_eos_id;
+    int      n_ple_vocab;
+    int64_t  ple_offsets[32];
+    int64_t  ple_vocab_sizes[32];
+    int      n_ple_mult;
+    uint64_t ple_mult[8];
+    int64_t  ple_vocab_total;
+    int      mtp_layers;
+} ds4_qwen4_cfg;
+
+extern ds4_qwen4_cfg g_ds4_qwen4;
+
 
 typedef struct {
     ds4_str key;

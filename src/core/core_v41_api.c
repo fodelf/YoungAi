@@ -1,10 +1,14 @@
 /* core_v41_api.c — DeepSeek V4.1 对外出口(2026-09-12 战役 P2c): --score-ids 分块全位置 logits + 贪心生成。
  * 两者都走 core_v41_forward.c 的同一条增量前向; 解码 = n=1 的前向。采样/会话/服务接入是 P5。 */
 #include "core_internal.h"
+#include "core_qwen4.h"
 #include <time.h>
 #include <unistd.h>
 
-int ds4_engine_is_v41(ds4_engine *e) { (void)e; return DS4_MODEL_VARIANT == DS4_VARIANT_V41; }
+int ds4_engine_is_v41(ds4_engine *e) {
+    (void)e;
+    return DS4_MODEL_VARIANT == DS4_VARIANT_V41 || DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4;
+}
 /* 解码采样设置面(2026-09-21, 113-1.md §4; 语义见 ds4_v41_api.h)。全零 = 裸 argmax = 今天的路。 */
 ds4_decode_sampling g_decode_sampling;   /* core_v41_sample.c 的惩罚路也读它 */
 void ds4_engine_set_decode_sampling(const ds4_decode_sampling *sp) {
@@ -85,7 +89,7 @@ const ds4_model *g_ds4_v41_model = NULL;
  * 缓存只该在两次设目录之间复用(服务里每条请求都不设目录, 热切换走 switch_plugins 也丢), 所以丢在这里是对的: 引擎打开时这里只调一次。
  * 有状态还活着时 v41_amp_cache_drop 会拒绝并喊话, 不会把正在用的张量抽走。 */
 void ds4_engine_v41_set_amp_dir(const char *dir) {
-    g_ds4_v41_amp_dir = (dir && dir[0]) ? dir : NULL;
+    g_ds4_v41_amp_dir = (dir && dir[0] && strcmp(dir, "off") && strcmp(dir, "none")) ? dir : NULL;
 #ifndef DS4_NO_GPU
     v41_amp_cache_drop();
 #endif
@@ -101,8 +105,11 @@ void ds4_engine_v41_set_posttrain_dir(const char *dir) {
 #endif
 }
 const char *g_ds4_v41_cal_dir = NULL;
+int g_ds4_v41_cal_explicit = 0;
 void ds4_engine_v41_set_posttrain_cal_dir(const char *dir) {
-    g_ds4_v41_cal_dir = (dir && dir[0]) ? dir : NULL;
+    const int off = dir && (!strcmp(dir, "off") || !strcmp(dir, "none"));
+    g_ds4_v41_cal_dir = (!off && dir && dir[0]) ? dir : NULL;
+    g_ds4_v41_cal_explicit = (off || g_ds4_v41_cal_dir) ? 1 : 0;
 #ifndef DS4_NO_GPU
     v41_amp_cache_drop();
 #endif
@@ -131,7 +138,10 @@ void ds4_engine_v41_set_logits_hook(ds4_v41_logits_fn fn, void *ud) { g_ds4_v41_
 static ds4_v41_progress_fn g_v41_progress = NULL;
 static void *g_v41_progress_ud = NULL;
 void ds4_engine_v41_set_progress(ds4_v41_progress_fn fn, void *ud) { g_v41_progress = fn; g_v41_progress_ud = ud; }
-int ds4_engine_v41_ctx(void) { return (int)g_ds4_v41.ctx; }   /* 模型元数据 deepseek4.context_length; 开模型之前是 0 */
+int ds4_engine_v41_ctx(void) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return (int)g_ds4_qwen4.ctx;
+    return (int)g_ds4_v41.ctx;
+}   /* 模型元数据 context_length; 开模型之前是 0 */
 
 
 #ifndef DS4_NO_GPU
@@ -156,8 +166,9 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
     /* ★上下文只从模型元数据来(g_ds4_v41.ctx ← GGUF deepseek4.context_length)★(用户 2026-09-22): 以前这里收调用方传的
      * ctx_size(CLI --ctx / 服务端 --ctx, 默认 32768), 于是每个入口各配一个数(尺 32768 / 部署 1M / 判决 NTOK), 同一条请求
      * 换个入口就换一条边界。现在引擎里没有任何写死的上下文, 也没有参数能改它; 提示装不下就是装不下, 不"放大"也不"压回"。 */
-    uint32_t ctx = g_ds4_v41.ctx;
-    if (ctx == 0) { fprintf(stderr, "ds4: 模型元数据没有 deepseek4.context_length\n"); return 1; }
+    const bool is_q4 = (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4);
+    uint32_t ctx = is_q4 ? g_ds4_qwen4.ctx : g_ds4_v41.ctx;
+    if (ctx == 0) { fprintf(stderr, "ds4: 模型元数据没有 context_length\n"); return 1; }
     if (np + 1u > ctx) { fprintf(stderr, "ds4: 提示 %u token 超过上下文 %u\n", np, ctx); return 1; }
     /* ★只按这一趟真正用得到的位置分配★(2026-09-22): 状态里几个大块是 cap_tok × ctx 的
      * (iscore f32 + cand u8 = ctx × 2.5 KB, 再加 kv 源层的 ctx/ratio 格), 1M 是边界, 不是这条请求能用到
@@ -165,30 +176,17 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
      * 这一趟最多走到 np + n_predict 个位置(投机一轮会临时多推 ≤ 块长, 回滚前也要有地方放), 就分这么多。
      * ctx 仍然是硬边界: 生成到 st->ctx 就停(不设上限的请求 = 生成到 1M 边界或 EOS)。 */
     const uint64_t need = (uint64_t)np + (uint64_t)(n_predict > 0 ? n_predict : 0) + DS4_MTP_MAX_BLOCK + 2u;
-    if ((uint64_t)ctx > need) ctx = (uint32_t)need;
+    if ((uint64_t)ctx > need) ctx = (uint32_t)need; else if (is_q4) ctx = qwen4_clamp_ctx_for_mem(ctx, np, n_predict);
     /* 调用方可以说"不设上限"(传 INT_MAX, 见 server_types2.h SERVER_NO_OUTPUT_CAP): 那就生成到 ctx 边界。
      * 这里把它钳成真实可用的步数, 后面按步数开的东西(hist)才不会照 INT_MAX 去要 8 GB。 */
     const int room = ctx > np ? (int)(ctx - np) : 0;
     if (n_predict > room) n_predict = room;
-    const uint32_t ck = g_ds4_v41_chunk > 0 ? (uint32_t)g_ds4_v41_chunk : DS4_V41_CHUNK;
-    const uint32_t cap = ck < np ? ck : np;
-    ds4_v41_state st;
-    if (!v41_state_alloc(&st, cap, ctx, DS4_MTP_MAX_BLOCK + 2u)) return 1;   /* 生成路: logits 只要解码/验证批那几行 + 预填末位 */
-    st.head_last_only = 1;   /* 预填块只算末位 logits(core_v41.h) */
-    st.half_prefill = 1;     /* 推理路: 预填快核(core_v41.h) */
-    ds4_gpu_tensor *am = ds4_gpu_tensor_alloc((uint64_t)(DS4_MTP_MAX_BLOCK + 2u) * 16u);   /* 设备槽: 每行 16 B(采样核 4 个 int; argmax 只用第 0 个) */
-    const int eos = ds4_token_eos(e);
-    int rc = 1;
-    /* 三条路(core_v41_sample.c): 温度 > 0 且无惩罚 = 设备采样核(投机照走, 核里做拒绝采样); 任一惩罚非零 = 读回整行主机罚完采样
-     * (惩罚看 token 史, 投机不接: 显式 --dspark 硬拒, 默认开则这一条走纯解码并出声 —— 静默改路 = 用户以为开着其实没开); 否则设备 argmax。 */
     const bool penal = g_decode_sampling.dry_multiplier > 0.f || g_decode_sampling.freq_penalty != 0.f || g_decode_sampling.presence_penalty != 0.f;
     const bool dev_sample = g_decode_sampling.temperature > 0.f && !penal;
     int dspark = ds4_engine_v41_dspark();
     if (penal && dspark == 2) {
         fprintf(stderr, "ds4: ★复读惩罚(dry %.2f freq %.2f presence %.2f)与 --dspark 投机不能同开★(惩罚要按 token 史改 logits, 投机验证不接; 去掉 --dspark 或关惩罚)\n",
                 (double)g_decode_sampling.dry_multiplier, (double)g_decode_sampling.freq_penalty, (double)g_decode_sampling.presence_penalty);
-        if (am) ds4_gpu_tensor_free(am);
-        v41_state_free(&st);
         return 1;
     }
     if (penal && dspark) {
@@ -196,6 +194,18 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
                 (double)g_decode_sampling.dry_multiplier, (double)g_decode_sampling.freq_penalty, (double)g_decode_sampling.presence_penalty);
         dspark = 0;
     }
+    const uint32_t ck = g_ds4_v41_chunk > 0 ? (uint32_t)g_ds4_v41_chunk : (is_q4 ? qwen4_clamp_chunk_for_mem(&e->model, DS4_V41_CHUNK, ctx) : DS4_V41_CHUNK);
+    uint32_t cap = ck < np ? ck : np;
+    if (is_q4 && dspark && cap < DS4_MTP_MAX_BLOCK + 2u) {
+        cap = ctx < DS4_MTP_MAX_BLOCK + 2u ? ctx : (DS4_MTP_MAX_BLOCK + 2u);
+    }
+    ds4_v41_state st;
+    if (!v41_state_alloc(&st, cap, ctx, DS4_MTP_MAX_BLOCK + 2u)) return 1;   /* 生成路: logits 只要解码/验证批那几行 + 预填末位 */
+    st.head_last_only = 1;   /* 预填块只算末位 logits(core_v41.h) */
+    st.half_prefill = 1;     /* 推理路: 预填快核(core_v41.h) */
+    ds4_gpu_tensor *am = ds4_gpu_tensor_alloc((uint64_t)(DS4_MTP_MAX_BLOCK + 2u) * 16u);   /* 设备槽: 每行 16 B(采样核 4 个 int; argmax 只用第 0 个) */
+    const int eos = ds4_token_eos(e);
+    int rc = 1;
     float *rowbuf = penal ? xmalloc((size_t)DS4_N_VOCAB * 4u) : NULL;
     /* 真喂进 KV 的生成 token(按喂入顺序): 解码结束存检查点用(core_v41_kvreuse.c 槽 1)。与"吐出的"不同: EOS 吐了不喂; 上下文满那一位吐了不喂;
      * 投机一轮接受的几位(含首位)都喂了, 哪怕其中有 EOS 之后的几位(它们在 KV 里, 清单就得有, 下一条提示对不上自然接不上)。 */
@@ -220,8 +230,9 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
         if (g_ds4_v41_emit_trace) for (uint32_t i = 0; i < np; i++) fprintf(stderr, "[ptok] %u %d\n", i, prompt[i]);
         const double t0 = now_sec();
         bool ok = true, aborted = false;
+        if (is_q4 && dspark && g_ds4_q4_weights.mtp.ready && !qwen4_mtp_alloc(&st, dev_sample ? 1 : 0)) break;
         const uint64_t *isig = imgs ? imgs->sig_of : NULL;   /* 图片位的指纹: 同占位 token 不同图不许接上一条的 KV */
-        const uint32_t reused = v41_kvreuse_restore(&st, prompt, np, isig);   /* 提示以上一条的提示开头 ⇒ 从那里接着填(core_v41_kvreuse.c) */
+        const uint32_t reused = is_q4 ? 0u : v41_kvreuse_restore(&st, prompt, np, isig);   /* 提示以上一条的提示开头 ⇒ 从那里接着填(core_v41_kvreuse.c) */
         st.vimg = imgs;   /* 预填块按位置盖视觉嵌入(core_v41_forward.c); 预填完清掉 */
         for (uint32_t c0 = reused; ok && c0 < np; ) {
             ok = v41_prefill_chunk(e, &st, prompt, np, &c0, cap);   /* 分块 / CED / 窗口尾规则在 core_v41_forward.c, 与并发路同一份 */
@@ -236,7 +247,7 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
         }
         st.vimg = NULL;
         if (!ok || aborted) break;
-        if (reused < np) v41_kvreuse_save(&st, prompt, np, isig);   /* 解码前存提示末尾的检查点, 给下一条请求接(同提示整份接上的, 检查点就是它, 不重存) */
+        if (!is_q4 && reused < np) v41_kvreuse_save(&st, prompt, np, isig); else if (is_q4) qwen4_maybe_release_prefill_scratch();
         const double t1 = now_sec();
         fprintf(stderr, "[v41] prefill %u token %.1fs (%.1f t/s)\n", np - reused, t1 - t0, (double)(np - reused) / (t1 - t0 + 1e-9));
         if (sampling) fprintf(stderr, "[v41] 解码采样(%s) temp %.2f top_p %.2f min_p %.2f top_k %d seed %llu%s dry %.2f/%.2f/%d freq %.2f presence %.2f\n",
@@ -258,13 +269,15 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
         }
         int tok = (int)tok32, produced = 0;   /* produced = 交给 emit 的 token 数(含 EOS 那一位, 日志按 hit_eos 减掉); 兼作 n_predict 上限计数 */
         bool stop = false, hit_eos = false;    /* ★停只立标志不改 produced★(09-30 实撞: 投机接受路撞 EOS 曾写 produced=n_predict 跳外圈, 日志报上限 63 而真产出 42, 虚报 48 t/s) */
-        /* ---- DSpark 投机解码(speed.md 段 6 D1) ----
-         * 没带三塔/没带运行参数的 GGUF: dr.ready=0, 下面整段跳过, 走原来的单 token 环。
-         * 一轮 = 草稿器出 block 位 → 主模型一次验证 1+k 位 → 逐位比贪心结果, 接受最长前缀。
-         * ★温 0 下这与纯解码逐 token 是同一串输出★: 接受的条件就是"主模型自己也会选这个 token",
-         * 不接受的位置全部回滚。所以它是纯粹的省时间, 不是近似 —— 门也就是逐字节同。
-         * ★采样下(2026-09-28)★: 接受 ⇔ 均匀数 < 目标分布给草稿的概率, 拒绝从残差抽(设备核里做); 吐出 token 的边缘分布 = 纯解码采样的分布,
-         * 但同 seed 下两条路的具体 token 不同(用了不同的硬币) —— 门是分布级(tests/cuda_sample_selftest.c), 不是逐字节。 */
+        if (is_q4 && st.q4 && st.q4->mtp_active) {
+            uint32_t sr = 0, so = 0, sa = 0;
+            ok = qwen4_mtp_decode_loop(e, &st, am, tok, n_predict, eos, emit, ud, &produced, &hit_eos, &ok, &sr, &so, &sa);
+            g_v41_last_spec_rounds = (int)sr; g_v41_last_spec_off = (int)so; g_v41_last_spec_acc = (int)sa;
+            const double t2 = now_sec(); const int n_out = produced - (hit_eos ? 1 : 0);
+            if (n_out > 0) fprintf(stderr, "\n[v41] decode %d token %.1fs (%.2f t/s)\n", n_out, t2 - t1, (double)n_out / (t2 - t1 + 1e-9));
+            rc = ok ? 0 : 1;
+            break;
+        }
         ds4_v41_draft dr;
         const bool spec = dspark && v41_draft_alloc(e, &dr);
         /* ★采样 + 投机: 草稿按塔的分布抽(硬币流 1), 验证核读塔 logits 做拒绝采样(接受 ⇔ u < min(1,p/q), 拒绝从 max(0,p−q) 抽)★(2026-09-29)
@@ -469,7 +482,7 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
         g_v41_last_spec_rounds = (int)spec_rounds; g_v41_last_spec_off = (int)spec_off; g_v41_last_spec_acc = (int)spec_acc;
         if (spec) v41_draft_free(&dr);
         const double t2 = now_sec();
-        if (ok) v41_kvreuse_save_end(&st, prompt, np, isig, fed, nf, last_row);   /* 解码结束的检查点: 下一条"提示 + 刚吐的 + 新的一段"从这里接 */
+        if (ok && !is_q4) v41_kvreuse_save_end(&st, prompt, np, isig, fed, nf, last_row);   /* 解码结束的检查点: 下一条"提示 + 刚吐的 + 新的一段"从这里接 */
         const int n_out = produced - (hit_eos ? 1 : 0);   /* 真吐出的 token 数, 与服务端 usage.completion_tokens 同口径 */ if (n_out > 0) fprintf(stderr, "\n[v41] decode %d token %.1fs (%.2f t/s)\n", n_out, t2 - t1, (double)n_out / (t2 - t1 + 1e-9));
         rc = ok ? 0 : 1;
     } while (0);

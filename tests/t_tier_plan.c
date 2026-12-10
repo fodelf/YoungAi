@@ -387,6 +387,44 @@ static void test_dse4_engram_ring_dedup(void) {
 #endif
 }
 
+static void test_qwen4_unified_16g_64g_8g(void) {
+    ds4_tier_user_cfg cfg = { DS4_TIER_MODE_AUTO, 0, 0, 0, 0 };
+    ds4_tier_model_spec spec = {0};
+    spec.n_layer = 40u;
+    spec.n_expert = 256u;
+    spec.n_expert_used = 8u;
+    spec.dense_bytes = GiB(1.98);
+    spec.mtp_bytes = GiB(0.28);
+    spec.mtp_mode = 1;
+    spec.kv_scratch_bytes = GiB(0.50);
+    spec.engram_bytes = GiB(9.835);
+    uint64_t off = spec.dense_bytes + spec.mtp_bytes;
+    for (uint32_t l = 0; l < 40u; l++) {
+        spec.layer_bytes[l] = GiB(0.2256);
+        spec.layer_off[l] = off;
+        off += spec.layer_bytes[l];
+    }
+
+    ds4_tier_hw hw = { .unified_memory = 1, .disk_free = GiB(250.0),
+                       .bw_vram_gbps = 120.0, .bw_pcie_gbps = 120.0, .bw_ssd_gbps = 4.0 };
+    ds4_tier_plan p;
+
+    hw.vram_total = GiB(11.84); hw.vram_free = GiB(11.84);
+    hw.ram_total = GiB(16.0);   hw.ram_avail = GiB(12.8);
+    TEST_ASSERT(ds4_tier_plan_solve(&hw, &cfg, &spec, &p));
+    TEST_ASSERT(p.unified_full == 1 && p.mtp_active == 1 && p.engram_in_ram == 0);
+
+    hw.vram_total = GiB(48.0); hw.vram_free = GiB(48.0);
+    hw.ram_total = GiB(64.0);  hw.ram_avail = GiB(51.2);
+    TEST_ASSERT(ds4_tier_plan_solve(&hw, &cfg, &spec, &p));
+    TEST_ASSERT(p.unified_full == 1 && p.mtp_active == 1 && p.engram_in_ram == 1);
+
+    hw.vram_total = GiB(5.33); hw.vram_free = GiB(5.33);
+    hw.ram_total = GiB(8.0);   hw.ram_avail = GiB(6.4);
+    TEST_ASSERT(ds4_tier_plan_solve(&hw, &cfg, &spec, &p));
+    TEST_ASSERT(p.unified_full == 0 && p.engram_in_ram == 0);
+}
+
 void test_tier_plan_units(void) {
     test_spark_128g_zero_disk();
     test_discrete_128g_ram_avoids_ssd();
@@ -397,4 +435,5 @@ void test_tier_plan_units(void) {
     test_dse4_engram_exact_roundtrip();
     test_dse4_v2_iq4nl_roundtrip();
     test_dse4_engram_ring_dedup();
+    test_qwen4_unified_16g_64g_8g();
 }

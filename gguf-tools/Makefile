@@ -261,7 +261,7 @@ endif
 # 与 .so 同旗标, 否则同输入两路出不同数。v41_fp_moe.cu 用 --use_fast_math: 它抄的是引擎核, 引擎就是这么编的。
 ifeq ($(CUDA),1)
 V41AMP_ENGINE_OBJS_CMD = find ../src/core ../src/dist -name '*.o' ! -name '*_cpu.o' ! -name '*_test.o' | $(LIVE_OBJS); \
-    echo ../src/common/ds4_quantfmt.o ../src/common/ds4_json.o ../src/common/ds4_pretok.o ../ds4_corr.o ../ds4_zchain.o ../ds4_zfinetune.o ../ds4_z.o ../ds4_loss.o \
+    echo ../src/common/ds4_quantfmt.o ../src/common/ds4_json.o ../src/common/ds4_pretok.o ../src/common/ds4_pretok_qwen4.o ../src/common/ds4_sha256.o ../ds4_corr.o ../ds4_zchain.o ../ds4_zfinetune.o ../ds4_z.o ../ds4_loss.o \
          ../ds4_multimodal.o ../ds4_spatial.o ../ds4_css.o ../ds4_cuda.o
 # ds4_json.o(2026-10-17 实撞): core_ptrain_data/expand(10-10 后训练 jsonl 料)引用 json_ws/json_string/ds4_buf_*/ds4_json_escape, 都住
 # src/common/ds4_json.c; find 只扫 core/dist, 漏了它 ⇒ 1017 编程侧车两趟教师(1 h)跑完到解算才报 undefined reference。common 下
@@ -287,6 +287,8 @@ $(AMP)/v41_amp_run.o: $(AMP)/v41_amp_run.c $(AMP)/v41_calib_dump.inc.c $(QZ)/v41
                       $(AMP)/v41_fp_moe.h $(AMP)/v41_kl_target.h ../src/common/ds4_st41.h ../src/common/ds4_quantfmt.h \
                       ../src/common/ds4_etgd.h ../src/common/ds4_gr_fnv.h ../src/common/ds4_gguf.h ../ds4.h ../ds4_v41_api.h
 	$(CC) $(BARE) $(NATIVE) -std=c99 -Wall -I.. -I$(CUDA_HOME)/include -c $< -o $@
+$(AMP)/v41_q4_ptf1.o: $(AMP)/v41_q4_ptf1.c ../src/core/core_ptrain.h ../ds4_gpu_bwd.h ../ds4.h ../ds4_v41_api.h
+	$(CC) $(BARE) $(NATIVE) -std=c99 -Wall -I.. -c $< -o $@
 # 蒸馏靶: -fmad=false 与解算器同旗标(同输入两路必须出同一个数); 链 cublas 与 src/common 的 GGUF 读器/type43 解码
 $(AMP)/v41_kl_target.o: $(AMP)/v41_kl_target.cu $(AMP)/v41_kl_target.h ../src/common/ds4_gguf.h ../src/common/ds4_quantfmt.h
 	$(NVCC) -O3 -fmad=false -arch=native -c $< -o $@
@@ -294,7 +296,7 @@ $(AMP)/v41_kl_target.o: $(AMP)/v41_kl_target.cu $(AMP)/v41_kl_target.h ../src/co
 $(AMP)/ds4_gguf.o: ../src/common/ds4_gguf.c ../src/common/ds4_gguf.h
 	$(CC) $(BARE) $(NATIVE) -std=c99 -Wall -I.. -c $< -o $@
 # bench/anchor_row.o(2026-10-21): 端到端择优的逐位指标与判决器同一份对象
-$(AMP)/v41_amp_run: $(AMP)/v41_amp_run.o $(AMP)/v41_amp_solve.o $(AMP)/v41_fp_moe.o $(AMP)/v41_kl_target.o $(AMP)/v41_gr_solve.o $(AMP)/v41_route_solve.o $(AMP)/ds4_gguf.o $(BEN)/anchor_row.o
+$(AMP)/v41_amp_run: $(AMP)/v41_amp_run.o $(AMP)/v41_q4_ptf1.o $(AMP)/v41_amp_solve.o $(AMP)/v41_fp_moe.o $(AMP)/v41_kl_target.o $(AMP)/v41_gr_solve.o $(AMP)/v41_route_solve.o $(AMP)/ds4_gguf.o $(BEN)/anchor_row.o
 	@test -f ../ds4_cuda.o || { echo "★引擎对象缺: 先在仓库根 make cuda-spark★"; exit 1; }
 	$(NVCC) -O3 -o $@ $^ $$( $(V41AMP_ENGINE_OBJS_CMD) ) $(QUALITY_LDLIBS) -lcusolver
 else
@@ -508,10 +510,27 @@ $(QZ)/v41_nc_alloc: $(QZ)/v41_nc_alloc.c ../src/common/ds4_st41.h ../src/common/
 	$(CC) $(BARE) -std=c99 -Wall -O2 -o $@ $< -lm -lpthread
 
 # V4.1 量化目录(safetensors) → 单 GGUF 转换器(纯 C, 无 CUDA; 格式基元全走 ../src/common)
-.PHONY: v41_to_gguf
+.PHONY: v41_to_gguf qwen4_ple_pack qwen4_to_gguf qwen4_quantize
 v41_to_gguf: $(QZ)/v41_to_gguf
 $(QZ)/v41_to_gguf: $(QZ)/v41_to_gguf.c $(QZ)/v41_to_gguf_vq3.inc.c $(QZ)/v41_to_gguf_mtp.inc.c $(QZ)/v41_to_gguf_tok.inc.c $(QZ)/v41_to_gguf_vision.inc.c $(QZ)/v41_cfg.h $(QZ)/v41_vq3_bits.c ../src/common/ds4_st41.h ../src/common/ds4_gguf_write.h ../src/common/ds4_quantfmt.c ../src/common/ds4_fp8.h ../src/common/ds4_float.h
 	$(CC) $(BARE) -std=c99 -Wall -D_POSIX_C_SOURCE=200809L -I.. -o $@ $(QZ)/v41_to_gguf.c ../src/common/ds4_quantfmt.c -lm
+
+qwen4_ple_pack: $(QZ)/qwen4_ple_pack
+$(QZ)/qwen4_ple_pack: $(QZ)/qwen4_ple_pack.c ../src/common/ds4_engram4.h ../src/common/ds4_st41.h ../src/common/ds4_float.h ../src/common/ds4_fp8.h
+	$(CC) $(BARE) -std=c99 -Wall -D_POSIX_C_SOURCE=200809L -I.. -o $@ $(QZ)/qwen4_ple_pack.c -lm -lpthread
+
+qwen4_to_gguf: $(QZ)/qwen4_to_gguf
+$(QZ)/qwen4_to_gguf: $(QZ)/qwen4_to_gguf.c $(QZ)/qwen4_to_gguf_meta.inc.c $(QZ)/qwen4_cfg.h $(QZ)/v41_to_gguf_vq3.inc.c $(QZ)/qwen4_to_gguf_vq4.inc.c $(QZ)/v41_vq3_bits.c ../src/common/ds4_st41.h ../src/common/ds4_gguf_write.h ../src/common/ds4_quantfmt.c ../src/common/ds4_fp8.h ../src/common/ds4_float.h
+	$(CC) $(BARE) -std=c99 -Wall -D_POSIX_C_SOURCE=200809L -I.. -o $@ $(QZ)/qwen4_to_gguf.c ../src/common/ds4_quantfmt.c -lm
+
+ifeq ($(UNAME_S)-$(CUDA),Linux-1)
+qwen4_quantize: $(QZ)/qwen4_quantize
+$(QZ)/qwen4_quantize: $(QZ)/qwen4_quantize.c ../src/common/ds4_st41.h $(QZ)/v41_st_write.h $(QZ)/v41_vq_rate.h $(V41Q_OBJS)
+	$(CC) $(BARE) -std=c99 -Wall -o $@ $(QZ)/qwen4_quantize.c $(V41Q_OBJS) $(CUDA_LIBS) -lcublas -lcusolver -lm -lpthread
+else
+qwen4_quantize:
+	@echo "qwen4_quantize: Linux+CUDA only"
+endif
 
 # ---------------------------------------------------------------- 自测(11 项, 纯 C 无模型)
 # ★真层单元针: 编译参数与 ds4quant_run 逐项相同★(铁律 2026-08-28 "单测和生产一套代码")

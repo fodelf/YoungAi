@@ -61,8 +61,10 @@ typedef struct {
                                               * 只给梯度检查用: 让有限差分只量反传覆盖的那部分(选择当常量), 不吃离散翻转的跳变 */
 } v41_tsave;
 
+struct ds4_qwen4_state;
 typedef struct {
     uint32_t cap_tok, ctx;      /* 每块最多 token 数 / 位置容量 */
+    struct ds4_qwen4_state *q4;
     v41_tsave *tsave;           /* 后训练前向存档(core_ptrain*.c), NULL = 推理 */
     uint32_t n_past;            /* 已入缓存的位置数 */
     uint32_t n, pos0;           /* 本 chunk: token 数, 起始绝对位置 */
@@ -135,6 +137,7 @@ typedef struct {
     struct { int fd; int dio; uint8_t fp4; uint64_t size; const uint8_t *ram_map; } eshard[DS4_V41_MAX_ENGRAM];   /* 表分片 fd / DSE4 / RAM 映射 */
     void *ejob;                 /* engram 取行后台任务(core_v41_engram.c 私有): 前向一开始发, 到 engram 层再收 */
     ds4_gpu_tensor *ampA[DS4_MAX_LAYER], *ampB[DS4_MAX_LAYER];   /* 反修放大器 A[K][D] / B[K][D](f32, 设备常驻), 无=NULL */
+    ds4_gpu_tensor *ampA16[DS4_MAX_LAYER], *ampB16[DS4_MAX_LAYER];
     uint32_t ampK[DS4_MAX_LAYER];
     ds4_gpu_tensor *ampS[DS4_MAX_LAYER];   /* 带路由的放大器(10-29 段 B 试验件): 每个专家一组秩系数 S[NE][K](ampr_Lnn.bin), 无=NULL; 归属同 ampA */
     uint8_t amp_shared;         /* 1 = ampA/ampB 是进程级插件缓存的张量(core_v41_amp.c), 释放时只减引用不 free; 0 = 自己的(草稿态的塔件) */
@@ -301,7 +304,8 @@ extern const char *g_ds4_v41_draft_amp; /* --draft-amp <file>: 草稿器对齐�
 extern float g_ds4_v41_draft_amp_scale;  /* --draft-amp-scale β: 装载时 A *= β(诊断幅度用) */
 extern float g_ds4_v41_amp_scale;       /* --zchain-scale β: 加载时 A *= β(默认 1.0) */
 extern const char *g_ds4_v41_pt_dir;    /* --posttrain <dir>: 三文件部署第三件(后训练增益目录), 与 ② 的表逐元素相乘 */
-extern const char *g_ds4_v41_cal_dir;   /* --posttrain-cal <dir>: 可选第二后训练叠加件(过度拒答校准; 命令行需显式传入, 工作台配得上时默认开启) */
+extern const char *g_ds4_v41_cal_dir;   /* --posttrain-cal <dir>: Qwen4 匹配 base.fnv 后默认挂载, 可用 --posttrain-cal off 关闭 */
+extern int g_ds4_v41_cal_explicit;      /* 1 = 用户显式传了 --posttrain-cal (<dir>|off|none), 跳过自动发现 */
 extern ds4_v41_moe_hook_fn g_ds4_v41_hook;   /* 反修钩子(ds4_engine_v41_set_moe_hook), 无=NULL */
 extern void *g_ds4_v41_hook_ud;
 extern int g_ds4_v41_hook_layer;   /* 钩子只在这一层回调(-1=每层); 见 ds4_engine_v41_set_moe_hook_layer */
@@ -322,6 +326,7 @@ int v41_amp_hook(ds4_v41_state *st, uint32_t il);        /* 钩子回调(挂了�
 bool v41_amp_apply(ds4_v41_state *st, uint32_t il);      /* y += x·(B·A) → bf16(挂了该层才动) */
 ds4_gpu_tensor *v41_alloc(uint64_t bytes, bool *ok);   /* 小工具: 分配失败只置 ok=false, 调用方一路攒到最后再判 */
 /* logits_rows: 0 = 按 cap 开(打分路, 每个位置都要); 生成路给 DS4_MTP_MAX_BLOCK+2(解码 1 行 / 验证批 ≤ block+1 行 / 预填块末位 1 行) */
+ds4_gpu_tensor *v41_alloc(uint64_t bytes, bool *ok);
 bool v41_state_alloc(ds4_v41_state *st, uint32_t cap_tok, uint32_t ctx, uint32_t logits_rows);
 /* iscore 长到够放 rows_score 行 × ng_need 组(f32), cand 长到 rows_cand 行的候选列表(每行 1 + topk_blocks 个 i32, C2)(够了就是 no-op) */
 bool v41_index_scratch_prepare(ds4_v41_state *st, uint32_t ng_need, uint32_t rows_score, uint32_t rows_cand);

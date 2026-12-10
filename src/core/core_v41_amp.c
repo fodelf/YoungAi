@@ -98,11 +98,16 @@ static int v41_rb_load_layer(const char *dir, uint32_t il, double *mb) {
     const bool ok = fread(buf, 4, DS4_N_EXPERT, f) == DS4_N_EXPERT;
     fclose(f);
     if (!ok) { fprintf(stderr, "ds4: 路由偏置 %s 截断\n", p); free(buf); return -1; }
-    const ds4_model *m = g_ds4_v41_model;
-    char nm[64]; snprintf(nm, sizeof nm, "blk.%u.exp_probs_b.bias", il);
-    const ds4_tensor *t = m ? model_find_tensor(m, nm) : NULL;
-    if (!t) { fprintf(stderr, "ds4: 路由偏置 L%02u: 模型里找不到 %s\n", il, nm); free(buf); return -1; }
-    const int r = ds4_gpu_v41_set_rb_override(m->map, m->size, t->abs_offset, buf, (uint32_t)DS4_N_EXPERT);
+    int r = 0;
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) {
+        r = ds4_gpu_qwen4_set_rb_override(il, buf, (uint32_t)DS4_N_EXPERT);
+    } else {
+        const ds4_model *m = g_ds4_v41_model;
+        char nm[64]; snprintf(nm, sizeof nm, "blk.%u.exp_probs_b.bias", il);
+        const ds4_tensor *t = m ? model_find_tensor(m, nm) : NULL;
+        if (!t) { fprintf(stderr, "ds4: 路由偏置 L%02u: 模型里找不到 %s\n", il, nm); free(buf); return -1; }
+        r = ds4_gpu_v41_set_rb_override(m->map, m->size, t->abs_offset, buf, (uint32_t)DS4_N_EXPERT);
+    }
     free(buf);
     if (!r) { fprintf(stderr, "ds4: 路由偏置 L%02u 挂不上\n", il); return -1; }
     *mb += (double)DS4_N_EXPERT * 4 / 1e6;
@@ -111,6 +116,7 @@ static int v41_rb_load_layer(const char *dir, uint32_t il, double *mb) {
 /* 目录里所有层的路由偏置; dir 为空 = 只全卸。返回挂上的层数, <0 = 有文件但读坏了。 */
 static int v41_rb_load(const char *dir) {
     (void)ds4_gpu_v41_set_rb_override(NULL, 0, 0, NULL, 0);
+    (void)ds4_gpu_qwen4_set_rb_override(UINT32_MAX, NULL, 0);
     int n = 0; double mb = 0;
     for (uint32_t il = 0; dir && dir[0] && il < DS4_N_LAYER; il++) {
         const int r = v41_rb_load_layer(dir, il, &mb);
@@ -128,10 +134,23 @@ static int v41_rb_load(const char *dir) {
  * 出错会怎样: 漏标 amp_shared 就会把共享张量当自己的 free, 下一个状态读到释放掉的显存(不报错, 出胡话)。 */
 static struct {
     int valid; char amp[2056], pt[2056], cal[2056]; float scale;
-    ds4_gpu_tensor *A[DS4_MAX_LAYER], *B[DS4_MAX_LAYER], *S[DS4_MAX_LAYER]; uint32_t K[DS4_MAX_LAYER];
+    ds4_gpu_tensor *A[DS4_MAX_LAYER], *B[DS4_MAX_LAYER], *A16[DS4_MAX_LAYER], *B16[DS4_MAX_LAYER], *S[DS4_MAX_LAYER]; uint32_t K[DS4_MAX_LAYER];
     uint32_t n_arm, kmax, n_route;
     int refs;   /* 正拿着这些指针的状态数; >0 时不能丢 */
 } g_pc;
+static inline uint16_t amp_f32_to_bf16(float x) {
+    uint32_t u; memcpy(&u, &x, 4);
+    if ((u & 0x7FFFFFFFu) > 0x7F800000u) return (uint16_t)((u >> 16) | 0x0040u);
+    return (uint16_t)((u + 0x7FFFu + ((u >> 16) & 1u)) >> 16);
+}
+static ds4_gpu_tensor *amp_bf16_upload(float *const S[3], const int ks[3], uint32_t K, uint32_t D, int tr) {
+    const uint64_t nel = (uint64_t)K * D; uint16_t *b = xmalloc(nel * 2u); uint64_t row = 0;
+    for (int s = 0; s < 3; s++) for (uint32_t r = 0; r < (uint32_t)ks[s]; r++, row++)
+        for (uint32_t d = 0; d < D; d++) b[tr ? (uint64_t)d * K + row : row * D + d] = amp_f32_to_bf16(S[s][(uint64_t)r * D + d]);
+    ds4_gpu_tensor *t = ds4_gpu_tensor_alloc(nel * 2u);
+    if (t && !ds4_gpu_tensor_write(t, 0, b, nel * 2u)) { ds4_gpu_tensor_free(t); t = NULL; }
+    free(b); return t;
+}
 
 static bool pc_same(const char *dir, const char *pt, const char *cal) {
     return g_pc.valid && !strcmp(g_pc.amp, dir ? dir : "") && !strcmp(g_pc.pt, pt ? pt : "") &&
@@ -143,13 +162,14 @@ void v41_amp_cache_drop(void) {
     for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) {
         if (g_pc.A[il]) ds4_gpu_tensor_free(g_pc.A[il]);
         if (g_pc.B[il]) ds4_gpu_tensor_free(g_pc.B[il]);
+        if (g_pc.A16[il]) ds4_gpu_tensor_free(g_pc.A16[il]); if (g_pc.B16[il]) ds4_gpu_tensor_free(g_pc.B16[il]);
         if (g_pc.S[il]) ds4_gpu_tensor_free(g_pc.S[il]);
     }
     memset(&g_pc, 0, sizeof g_pc);
 }
 /* 状态拿缓存的指针; ampT 是每个状态自己的(按 cap 开) */
 static bool pc_attach(ds4_v41_state *st) {
-    for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) { st->ampA[il] = g_pc.A[il]; st->ampB[il] = g_pc.B[il]; st->ampS[il] = g_pc.S[il]; st->ampK[il] = g_pc.K[il]; }
+    for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) { st->ampA[il] = g_pc.A[il]; st->ampB[il] = g_pc.B[il]; st->ampA16[il] = g_pc.A16[il]; st->ampB16[il] = g_pc.B16[il]; st->ampS[il] = g_pc.S[il]; st->ampK[il] = g_pc.K[il]; }
     st->amp_shared = 1; g_pc.refs++;
     if (!g_pc.n_arm) return true;
     st->ampT = ds4_gpu_tensor_alloc((uint64_t)st->cap_tok * g_pc.kmax * 4);
@@ -181,7 +201,7 @@ int v41_amp_adopt(ds4_v41_state *st, uint32_t lo, uint32_t hi) {
         if (k2 && st->ampK[il] != k2) { fprintf(stderr, "ds4: [ptrain] ② 各层秩不一(L%u %u vs %u), 叠 ③ 不接\n", il, st->ampK[il], k2); return -1; }
         k2 = st->ampK[il];
     }
-    if (!k2) { for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) st->ampA[il] = st->ampB[il] = st->ampS[il] = NULL, st->ampK[il] = 0; }
+    if (!k2) { for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) st->ampA[il] = st->ampB[il] = st->ampA16[il] = st->ampB16[il] = st->ampS[il] = NULL, st->ampK[il] = 0; }
     else {
         float *buf = NULL; size_t bn = 0;
         for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) {   /* 训练范围外有 ② 的层也拷成自己的: 放掉引用后不能再指着缓存 */
@@ -192,7 +212,7 @@ int v41_amp_adopt(ds4_v41_state *st, uint32_t lo, uint32_t hi) {
             const bool ok = A && B && ds4_gpu_tensor_read(st->ampA[il], 0, buf, nel * 4) && ds4_gpu_tensor_write(A, 0, buf, nel * 4) &&
                             ds4_gpu_tensor_read(st->ampB[il], 0, buf, nel * 4) && ds4_gpu_tensor_write(B, 0, buf, nel * 4);
             if (!ok) { fprintf(stderr, "ds4: [ptrain] 拷 ② L%u 放大器失败\n", il); if (A) ds4_gpu_tensor_free(A); if (B) ds4_gpu_tensor_free(B); free(buf); return -1; }
-            st->ampA[il] = A; st->ampB[il] = B; st->ampS[il] = NULL;
+            st->ampA[il] = A; st->ampB[il] = B; st->ampA16[il] = st->ampB16[il] = NULL; st->ampS[il] = NULL;
         }
         free(buf);
     }
@@ -363,6 +383,8 @@ bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir, const 
         bool ok = true;
         g_pc.A[il] = ds4_gpu_tensor_alloc(nel * 4); g_pc.B[il] = ds4_gpu_tensor_alloc(nel * 4);
         if (!g_pc.A[il] || !g_pc.B[il]) ok = false;
+        g_pc.A16[il] = amp_bf16_upload(As, ks, K, D, 1); g_pc.B16[il] = amp_bf16_upload(Bs, ks, K, D, 0);
+        if (!g_pc.A16[il] || !g_pc.B16[il]) ok = false;
         uint64_t off = 0;
         for (int s = 0; s < 3; s++) {
             const uint64_t bytes = (uint64_t)ks[s] * D * 4u;
@@ -442,9 +464,10 @@ void v41_amp_free(ds4_v41_state *st) {
         if (!st->amp_shared) {   /* 自己的(草稿态塔件, core_v41_draft_amp.c); 共享的归缓存, 下面只减引用 */
             if (st->ampA[il]) ds4_gpu_tensor_free(st->ampA[il]);
             if (st->ampB[il]) ds4_gpu_tensor_free(st->ampB[il]);
+            if (st->ampA16[il]) ds4_gpu_tensor_free(st->ampA16[il]); if (st->ampB16[il]) ds4_gpu_tensor_free(st->ampB16[il]);
             if (st->ampS[il]) ds4_gpu_tensor_free(st->ampS[il]);
         }
-        st->ampA[il] = st->ampB[il] = st->ampS[il] = NULL; st->ampK[il] = 0;
+        st->ampA[il] = st->ampB[il] = st->ampA16[il] = st->ampB16[il] = st->ampS[il] = NULL; st->ampK[il] = 0;
     }
     if (st->amp_shared) { st->amp_shared = 0; if (g_pc.refs > 0) g_pc.refs--; }
     if (st->ampT) { ds4_gpu_tensor_free(st->ampT); st->ampT = NULL; }
@@ -459,6 +482,12 @@ bool v41_amp_apply(ds4_v41_state *st, uint32_t il) {
         return ds4_gpu_v41_round_bf16_tensor(st->y, (uint64_t)st->n * DS4_N_EMBD) != 0;
     }
     /* 草稿态(塔件)走小批两发小核(cuda_draft_attn.inc.cu): cuBLAS 小 n 一发 ~0.2 ms, 草稿一轮 8 发把接受率的收益吃光(10-07 dkspeed 分账); 主干照旧 */
+#ifdef __APPLE__
+    if (!st->draft && !st->tsave && st->half_prefill && st->ampA16[il] && (st->n <= 8u || (st->ampK[il] % 32u) == 0u))
+#else
+    if (!st->draft && !st->tsave && st->ampA16[il] && st->n <= 8u)
+#endif
+        return ds4_gpu_v41_amp_apply_bf16_tensor(st->y, st->xn, st->ampA16[il], st->ampB16[il], st->ampT, st->n, DS4_N_EMBD, st->ampK[il]) != 0;
     if (st->draft ? !ds4_gpu_draft_amp_apply_tensor(st->y, st->xn, st->ampA[il], st->ampB[il], st->ampT, st->n, DS4_N_EMBD, st->ampK[il])
                   : !ds4_gpu_v41_amp_apply_tensor(st->y, st->xn, st->ampA[il], st->ampB[il], st->ampT, st->n, DS4_N_EMBD, st->ampK[il])) return false;
     return ds4_gpu_v41_round_bf16_tensor(st->y, (uint64_t)st->n * DS4_N_EMBD) != 0;

@@ -16,8 +16,9 @@
  * + 13 位索引拆成"12 位主流 + 1 位平面"。载荷换了魔数, 所以老二进制读 v3 会在这里认不出来而不是错位解。
  * ★槽表位置(offset 16)两版相同★ —— 挪了它老二进制就会把码本字节当偏移用, 那是随机垃圾而不是可诊断的失败。 */
 #define DS4VQ_MAT3_MAGIC 0x33565144u   /* 'DQV3' */
+#define DS4VQ_MAT4_MAGIC 0x34565144u   /* 'DQV4': dim=4 per-expert F16 cb + LE bitstream */
 #define DS4VQ_BLOB_VER_MIN 2u
-#define DS4VQ_BLOB_VER_MAX 3u
+#define DS4VQ_BLOB_VER_MAX 4u
 
 static inline float ds4vq_f16(uint16_t h) {
     uint32_t s = (uint32_t)(h & 0x8000u) << 16, e = (h >> 10) & 0x1F, m = h & 0x3FF, f;

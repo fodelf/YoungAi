@@ -18,9 +18,10 @@
 #include "ds4_float.h"
 #include "ds4_fp8.h"
 
-#define DS4_ENGRAM4_MAGIC      0x34455344u /* 'DSE4' LE */
-#define DS4_ENGRAM4_VER        1u          /* FP4 E2M1 + UE8M0, 136 B/row (HD=256) */
-#define DS4_ENGRAM4_VER_IQ4NL  2u          /* IQ4_NL 16-level + FP16 scale, 144 B/row (HD=256) */
+#define DS4_ENGRAM4_MAGIC          0x34455344u /* 'DSE4' LE */
+#define DS4_ENGRAM4_VER            1u          /* FP4 E2M1 + UE8M0, 136 B/row (HD=256) */
+#define DS4_ENGRAM4_VER_IQ4NL      2u          /* IQ4_NL 16-level + FP16 scale, 18 B/32 el */
+#define DS4_ENGRAM4_VER_IQ4NL_128  3u          /* IQ4_NL 16-level + FP16 scale, 66 B/128 el */
 
 typedef struct {
     uint32_t magic;
@@ -35,7 +36,9 @@ static inline uint32_t ds4_engram4_row_bytes(uint32_t head_dim) {
 }
 
 static inline uint32_t ds4_engram4_row_bytes_ver(uint32_t head_dim, uint32_t version) {
-    return (version == DS4_ENGRAM4_VER_IQ4NL) ? (head_dim / 32u) * 18u : (head_dim / 32u) * 17u;
+    if (version == DS4_ENGRAM4_VER_IQ4NL_128) return (head_dim / 128u) * 66u;
+    if (version == DS4_ENGRAM4_VER_IQ4NL) return (head_dim / 32u) * 18u;
+    return (head_dim / 32u) * 17u;
 }
 
 static inline const int8_t *ds4_iq4nl_kvalues_table(void) {
@@ -88,92 +91,114 @@ static inline void ds4_engram4_unpack_row(const uint8_t *src136, uint32_t head_d
     }
 }
 
-/* f32 → DSE4 v2 (IQ4_NL + FP16 scale, 18 B/32 元素): 4 档初值 × 2 轮交替最小二乘搜最优块缩放 */
-static inline void ds4_engram4_pack_row_v2(const float *src_f32, uint32_t head_dim, uint8_t *dst144) {
+/* f32 block → IQ4_NL + FP16 scale (2 + blk_sz/2 bytes): 4 档初值 × 2 轮交替最小二乘搜最优块缩放 */
+static inline void ds4_engram4_pack_blk(const float *in, uint32_t blk_sz, uint8_t *blk) {
     static const float mults[4] = { 0.70f, 0.85f, 1.00f, 1.15f };
     const int8_t *kv = ds4_iq4nl_kvalues_table();
     const float *mids = ds4_iq4nl_mids_table();
-    const uint32_t nblk = head_dim / 32u;
-    for (uint32_t b = 0; b < nblk; b++) {
-        const float *in = src_f32 + b * 32u;
-        uint8_t *blk = dst144 + b * 18u;
-        float amax = 0.0f;
-        for (uint32_t j = 0; j < 32u; j++) {
-            const float a = fabsf(in[j]);
-            if (a > amax) amax = a;
-        }
-        if (!(amax > 0.0f)) {
-            memset(blk, 0, 18u);
-            continue;
-        }
-        const float s0 = amax / 127.0f;
-        uint16_t best_d16 = 0;
-        uint8_t best_idx[32];
-        memset(best_idx, 0, sizeof best_idx);
-        double best_err = -1.0;
-        for (int m = 0; m < 4; m++) {
-            uint16_t d16 = ds4_f64_to_f16((double)(s0 * mults[m]));
-            if (!ds4_engram4_f16_pos_finite(d16)) d16 = 0x0001u;
-            float d = ds4_f16_to_f32(d16);
-            uint8_t idx[32];
-            for (int it = 0; it < 2; it++) {
-                const float inv_d = 1.0f / d;
-                double num = 0.0, den = 0.0;
-                for (uint32_t j = 0; j < 32u; j++) {
-                    const uint8_t k = ds4_iq4nl_nearest_idx(in[j] * inv_d, mids);
-                    idx[j] = k;
-                    const double q = (double)kv[k];
-                    num += (double)in[j] * q;
-                    den += q * q;
-                }
-                if (num > 0.0 && den > 0.0) {
-                    const uint16_t cand = ds4_f64_to_f16(num / den);
-                    if (ds4_engram4_f16_pos_finite(cand)) {
-                        d16 = cand;
-                        d = ds4_f16_to_f32(d16);
-                    }
-                }
-            }
+    const uint32_t half_blk = blk_sz >> 1;
+    float amax = 0.0f;
+    for (uint32_t j = 0; j < blk_sz; j++) {
+        const float a = fabsf(in[j]);
+        if (a > amax) amax = a;
+    }
+    if (!(amax > 0.0f)) {
+        memset(blk, 0, 2u + half_blk);
+        return;
+    }
+    const float s0 = amax / 127.0f;
+    uint16_t best_d16 = 0;
+    uint8_t best_idx[128];
+    memset(best_idx, 0, sizeof best_idx);
+    double best_err = -1.0;
+    for (int m = 0; m < 4; m++) {
+        uint16_t d16 = ds4_f64_to_f16((double)(s0 * mults[m]));
+        if (!ds4_engram4_f16_pos_finite(d16)) d16 = 0x0001u;
+        float d = ds4_f16_to_f32(d16);
+        uint8_t idx[128];
+        for (int it = 0; it < 2; it++) {
             const float inv_d = 1.0f / d;
-            double err = 0.0;
-            for (uint32_t j = 0; j < 32u; j++) {
+            double num = 0.0, den = 0.0;
+            for (uint32_t j = 0; j < blk_sz; j++) {
                 const uint8_t k = ds4_iq4nl_nearest_idx(in[j] * inv_d, mids);
                 idx[j] = k;
-                const double diff = (double)kv[k] * (double)d - (double)in[j];
-                err += diff * diff;
+                const double q = (double)kv[k];
+                num += (double)in[j] * q;
+                den += q * q;
             }
-            if (best_err < 0.0 || err < best_err) {
-                best_err = err;
-                best_d16 = d16;
-                memcpy(best_idx, idx, sizeof best_idx);
+            if (num > 0.0 && den > 0.0) {
+                const uint16_t cand = ds4_f64_to_f16(num / den);
+                if (ds4_engram4_f16_pos_finite(cand)) {
+                    d16 = cand;
+                    d = ds4_f16_to_f32(d16);
+                }
             }
         }
-        blk[0] = (uint8_t)(best_d16 & 0xFFu);
-        blk[1] = (uint8_t)(best_d16 >> 8);
-        for (uint32_t j = 0; j < 16u; j++) {
-            blk[2u + j] = (uint8_t)((best_idx[2u * j] & 0x0Fu) | (uint8_t)(best_idx[2u * j + 1u] << 4));
+        const float inv_d = 1.0f / d;
+        double err = 0.0;
+        for (uint32_t j = 0; j < blk_sz; j++) {
+            const uint8_t k = ds4_iq4nl_nearest_idx(in[j] * inv_d, mids);
+            idx[j] = k;
+            const double diff = (double)kv[k] * (double)d - (double)in[j];
+            err += diff * diff;
         }
+        if (best_err < 0.0 || err < best_err) {
+            best_err = err;
+            best_d16 = d16;
+            memcpy(best_idx, idx, blk_sz);
+        }
+    }
+    blk[0] = (uint8_t)(best_d16 & 0xFFu);
+    blk[1] = (uint8_t)(best_d16 >> 8);
+    for (uint32_t j = 0; j < half_blk; j++) {
+        blk[2u + j] = (uint8_t)((best_idx[2u * j] & 0x0Fu) | (uint8_t)(best_idx[2u * j + 1u] << 4));
+    }
+}
+
+static inline void ds4_engram4_pack_row_v2(const float *src_f32, uint32_t head_dim, uint8_t *dst144) {
+    const uint32_t nblk = head_dim / 32u;
+    for (uint32_t b = 0; b < nblk; b++) {
+        ds4_engram4_pack_blk(src_f32 + b * 32u, 32u, dst144 + b * 18u);
+    }
+}
+
+/* f32 → DSE4 v3 (IQ4_NL blk=128 + FP16 scale, 66 B/128 元素) */
+static inline void ds4_engram4_pack_row_v3(const float *src_f32, uint32_t head_dim, uint8_t *dst) {
+    const uint32_t nblk = head_dim / 128u;
+    for (uint32_t b = 0; b < nblk; b++) {
+        ds4_engram4_pack_blk(src_f32 + b * 128u, 128u, dst + b * 66u);
+    }
+}
+
+static inline void ds4_engram4_deq_blk_f32(const uint8_t *blk, uint32_t blk_sz, float *o) {
+    const int8_t *kv = ds4_iq4nl_kvalues_table();
+    const uint32_t half_blk = blk_sz >> 1;
+    const uint16_t d16 = (uint16_t)blk[0] | ((uint16_t)blk[1] << 8);
+    if (!ds4_engram4_f16_pos_finite(d16)) {
+        memset(o, 0, (size_t)blk_sz * sizeof(float));
+        return;
+    }
+    const float d = ds4_f16_to_f32(d16);
+    for (uint32_t j = 0; j < half_blk; j++) {
+        const uint8_t v = blk[2u + j];
+        o[2u * j]      = (float)kv[v & 0x0Fu] * d;
+        o[2u * j + 1u] = (float)kv[v >> 4]    * d;
     }
 }
 
 /* DSE4 v2 → f32 直接反量化(供单测与参考对拍) */
 static inline void ds4_engram4_deq_row_v2_f32(const uint8_t *src144, uint32_t head_dim, float *dst_f32) {
-    const int8_t *kv = ds4_iq4nl_kvalues_table();
     const uint32_t nblk = head_dim / 32u;
     for (uint32_t b = 0; b < nblk; b++) {
-        const uint8_t *blk = src144 + b * 18u;
-        const uint16_t d16 = (uint16_t)blk[0] | ((uint16_t)blk[1] << 8);
-        float *o = dst_f32 + b * 32u;
-        if (!ds4_engram4_f16_pos_finite(d16)) {
-            memset(o, 0, 32u * sizeof(float));
-            continue;
-        }
-        const float d = ds4_f16_to_f32(d16);
-        for (uint32_t j = 0; j < 16u; j++) {
-            const uint8_t v = blk[2u + j];
-            o[2u * j]      = (float)kv[v & 0x0Fu] * d;
-            o[2u * j + 1u] = (float)kv[v >> 4]    * d;
-        }
+        ds4_engram4_deq_blk_f32(src144 + b * 18u, 32u, dst_f32 + b * 32u);
+    }
+}
+
+/* DSE4 v3 (IQ4_NL blk=128) → f32 直接反量化 */
+static inline void ds4_engram4_deq_row_v3_f32(const uint8_t *src, uint32_t head_dim, float *dst_f32) {
+    const uint32_t nblk = head_dim / 128u;
+    for (uint32_t b = 0; b < nblk; b++) {
+        ds4_engram4_deq_blk_f32(src + b * 66u, 128u, dst_f32 + b * 128u);
     }
 }
 

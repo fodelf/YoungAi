@@ -17,5 +17,6 @@ int ds4_uc_class(uint32_t cp);                                     /* 位或; �
 
 typedef struct { size_t seg_end; } ds4_pretok;
 size_t ds4_pretok_next(ds4_pretok *st, const char *s, size_t len, size_t pos);   /* 返回 pos 起那一片的末尾(> pos) */
+size_t ds4_pretok_next_qwen4(const char *s, size_t len, size_t pos);             /* Qwen4/Qwen3.5 regex 预切分 */
 
 #endif

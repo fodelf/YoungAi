@@ -129,7 +129,7 @@ bool pt_cfg_load(pt_cfg *c, const char *path) {
     if (!c->rank || c->topk < 1 || c->topk > 128 || !c->batch || c->maxlen < 16) { fprintf(stderr, "ds4: --ptrain rank/topk(1..128)/batch/maxlen 不合法\n"); return false; }
     if (c->ctxlen && c->ctxlen < c->maxlen) { fprintf(stderr, "ds4: --ptrain ctxlen %u 小于 maxlen %u(ctxlen 是样本上限, 尾窗 = maxlen)\n", c->ctxlen, c->maxlen); return false; }
     if (c->teacher_fp[0] && c->sample_n) { fprintf(stderr, "ds4: --ptrain teacher=fp: 与 sample_n 不能同开: 步 2 的教师是部署态自己当场打分, 两种教师不能混一趟\n"); return false; }
-    return pt_loss_config(c);
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) { c->nopack = 1; if (c->ctxlen > c->maxlen) { fprintf(stderr, "ds4: Qwen4 training requires ctxlen <= maxlen\n"); return false; } } return pt_loss_config(c);
 }
 
 /* 块: 同一份材料一块(名字 = 材料的 FNV, 教师前缀只预填一次); 保持料共一块(hold); 不带材料的普通题共一块(sft); 原文段共一块(text) */
@@ -215,15 +215,15 @@ static bool pt_add_text(ds4_engine *e, const pt_cfg *c, pt_data *d, int src, con
     for (int i = 0; i < tt.len; i++) ds4_tokens_push(&at, tt.v[i]);
     ds4_tokens_free(&tt);
     if (eos) ds4_tokens_push(&at, ds4_token_eos(e));
-    const bool ok = pt_add_tokens(e, c, d, src, eval, e->vocab.bos_id, at.v, (uint32_t)at.len, np);
-    ds4_tokens_free(&at);
-    return ok;
+    bool ok = e->vocab.bos_id >= 0 ? pt_add_tokens(e, c, d, src, eval, e->vocab.bos_id, at.v, (uint32_t)at.len, np)
+            : (at.len < 2 || pt_add_tokens(e, c, d, src, eval, at.v[0], at.v + 1, (uint32_t)(at.len - 1), np > 0 ? np - 1u : 0));
+    ds4_tokens_free(&at); return ok;
 }
 
 /* 原文段的切段与建样本(text 行与 ids 行共用, 11-02): 序列 = first + tok[0..T), 前 np 个 tok 只当上下文。text 行 first = BOS;
  * ids 行(core_ptrain_ids.c, 判决尺那种裸 token 流)first = 流的第 0 个 id, 不另加 BOS —— FP 锚就是对这串原样算的, 加了 BOS 教师/学生看到的就不是同一条流 */
 bool pt_add_tokens(ds4_engine *e, const pt_cfg *c, pt_data *d, int src, int eval, int32_t first, const int32_t *tok, uint32_t T, uint32_t np) {
-    const uint32_t ci = pt_chunk_of(d, "", 0, 1);
+    (void)e; const uint32_t ci = pt_chunk_of(d, "", 0, 1);
     const bool pf = c->ctxlen > c->maxlen;
     const uint32_t S = pf ? (c->maxlen - 2u) / pt_pfx_align() * pt_pfx_align() : c->maxlen - 1u, Wc = c->ctxlen - 1u;
     uint32_t nseg = 0;   /* 前缀形态的段数(与下面的段界同式): doc_tail 按它数末 K 段 */

@@ -1,6 +1,7 @@
 /* t_v41_amp_stack.c — V4.1 插件按秩三路拼接(②+③+④)与 base.fnv / 缓存失效测试(2026-12-02, Metal GPU 真核执行, 不要大模型)。
  * 与 t_ptrain_norm.c 相同: core_internal.h 与 server_internal.h 的 now_sec 冲突, 不包含 test_internal.h。 */
 #include "../src/core/core_internal.h"
+#include "../src/core/core_qwen4.h"
 #include "../src/common/ds4_gr_fnv.h"
 #include <math.h>
 #include <sys/stat.h>
@@ -30,6 +31,89 @@ static void write_fnv_text(const char *dir, unsigned long long h, unsigned cnt) 
     FILE *f = fopen(p, "w"); TEST_ASSERT(f != NULL);
     fprintf(f, "%016llx %u\n", h, cnt);
     fclose(f);
+}
+
+static void write_gr_f32(const char *dir, uint32_t il, uint32_t NE, uint32_t D) {
+    char p[512]; snprintf(p, sizeof p, "%s/gr_L%02u.bin", dir, il);
+    FILE *f = fopen(p, "wb"); TEST_ASSERT(f != NULL);
+    int32_t hd[3] = { (int32_t)NE, (int32_t)D, 1 };
+    const size_t nel = (size_t)NE * D;
+    float *g = malloc(nel * 4); TEST_ASSERT(g != NULL);
+    for (size_t i = 0; i < nel; i++) g[i] = 1.0f;
+    TEST_ASSERT(fwrite(hd, 4, 3, f) == 3 && fwrite(g, 4, nel, f) == nel);
+    free(g);
+    fclose(f);
+}
+
+static void test_qwen4_auto_sidecars(void) {
+    const ds4_shape saved_shape = g_ds4_shape;
+    const ds4_qwen4_cfg saved_q4 = g_ds4_qwen4;
+    const char *saved_amp = g_ds4_v41_amp_dir, *saved_pt = g_ds4_v41_pt_dir, *saved_cal = g_ds4_v41_cal_dir;
+    const int saved_cal_exp = g_ds4_v41_cal_explicit;
+    const char *saved_ed = ds4_engine_v41_engram_dir();
+
+    g_ds4_shape.n_layer = 2; g_ds4_shape.n_embd = 64; g_ds4_shape.n_expert = 4; g_ds4_shape.n_expert_used = 2; g_ds4_shape.n_hc = 4;
+    g_ds4_v41_amp_dir = g_ds4_v41_pt_dir = g_ds4_v41_cal_dir = NULL;
+    g_ds4_v41_cal_explicit = 0;
+    ds4_engine_v41_set_engram_dir(NULL);
+
+    char root[] = "/tmp/ds4_q4auto_XXXXXX";
+    TEST_ASSERT(mkdtemp(root) != NULL);
+    char gguf[320], ple[320], rdir[360], croot[360], cbad[400], cgood[400], resolved[4096];
+    snprintf(gguf, sizeof gguf, "%s/model.gguf", root);
+    snprintf(ple, sizeof ple, "%s/ple.engram4", root);
+    snprintf(rdir, sizeof rdir, "%s/model-restore-engine", root);
+    snprintf(croot, sizeof croot, "%s/posttrain_cal", root);
+    snprintf(cbad, sizeof cbad, "%s/cal_bad", croot);
+    snprintf(cgood, sizeof cgood, "%s/cal_good", croot);
+    FILE *fg = fopen(gguf, "wb"); TEST_ASSERT(fg != NULL); fclose(fg);
+    FILE *fp = fopen(ple, "wb"); TEST_ASSERT(fp != NULL); fclose(fp);
+    TEST_ASSERT(!mkdir(rdir, 0700) && !mkdir(croot, 0700) && !mkdir(cbad, 0700) && !mkdir(cgood, 0700));
+
+    float A[4 * 64], B[4 * 64];
+    write_amp_f32(rdir, 0, 64, 4, A, B);
+    write_gr_f32(rdir, 0, 4, 64);
+    write_amp_f32(cbad, 0, 64, 4, A, B);
+    write_amp_f32(cgood, 0, 64, 4, A, B);
+    unsigned cnt = 0;
+    const uint64_t want_h = ds4_gr_dir_fnv(rdir, DS4_N_LAYER, &cnt);
+    write_fnv_text(cbad, 0xbadbeefULL, cnt);
+    write_fnv_text(cgood, (unsigned long long)want_h, cnt);
+
+    memset(&g_ds4_qwen4, 0, sizeof g_ds4_qwen4);
+    snprintf(g_ds4_qwen4.ple_table_path, sizeof g_ds4_qwen4.ple_table_path, "/nonexistent/path/ple.engram4");
+    snprintf(g_ds4_qwen4.model_path, sizeof g_ds4_qwen4.model_path, "%s", gguf);
+    TEST_ASSERT(qwen4_ple_resolve_path(resolved, sizeof resolved));
+    TEST_ASSERT(strcmp(resolved, ple) == 0);
+
+    qwen4_auto_sidecars(gguf, false);
+    TEST_ASSERT(g_ds4_v41_amp_dir != NULL && strcmp(g_ds4_v41_amp_dir, rdir) == 0);
+    TEST_ASSERT(g_ds4_v41_cal_dir != NULL && strcmp(g_ds4_v41_cal_dir, cgood) == 0);
+
+    ds4_engine_v41_set_posttrain_cal_dir("off");
+    qwen4_auto_sidecars(gguf, false);
+    TEST_ASSERT(g_ds4_v41_amp_dir != NULL && strcmp(g_ds4_v41_amp_dir, rdir) == 0);
+    TEST_ASSERT(g_ds4_v41_cal_dir == NULL);
+
+    ds4_engine_v41_set_amp_dir("off");
+    TEST_ASSERT(g_ds4_v41_amp_dir == NULL);
+
+    v41_plugins_clear_all();
+    char fb[512];
+    snprintf(fb, sizeof fb, "%s/amp_L00.bin", rdir); unlink(fb);
+    snprintf(fb, sizeof fb, "%s/gr_L00.bin", rdir); unlink(fb);
+    snprintf(fb, sizeof fb, "%s/amp_L00.bin", cbad); unlink(fb);
+    snprintf(fb, sizeof fb, "%s/base.fnv", cbad); unlink(fb);
+    snprintf(fb, sizeof fb, "%s/amp_L00.bin", cgood); unlink(fb);
+    snprintf(fb, sizeof fb, "%s/base.fnv", cgood); unlink(fb);
+    rmdir(cbad); rmdir(cgood); rmdir(croot); rmdir(rdir);
+    unlink(gguf); unlink(ple); rmdir(root);
+
+    g_ds4_v41_amp_dir = saved_amp; g_ds4_v41_pt_dir = saved_pt; g_ds4_v41_cal_dir = saved_cal;
+    g_ds4_v41_cal_explicit = saved_cal_exp;
+    ds4_engine_v41_set_engram_dir(saved_ed);
+    g_ds4_qwen4 = saved_q4;
+    g_ds4_shape = saved_shape;
 }
 
 static void accum_cpu(const float *x, const float *A, const float *B, uint32_t n, uint32_t D, uint32_t K, double *acc) {
@@ -113,6 +197,7 @@ void test_v41_amp_stack3(void) {
     free(x); free(y0); free(got); free(ref); free(acc);
     g_ds4_shape = saved_shape;
     g_ds4_v41_amp_dir = saved_amp; g_ds4_v41_pt_dir = saved_pt; g_ds4_v41_cal_dir = saved_cal;
+    test_qwen4_auto_sidecars();
 }
 #endif
 typedef int ds4_t_v41_amp_stack_nonempty_tu;

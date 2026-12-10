@@ -96,8 +96,15 @@ void ds4_tier_probe_hw(ds4_tier_hw *hw, const char *model_path,
     if (!hw->ram_avail) hw->ram_avail = (hw->ram_total * 3u) / 4u;
 #endif
     if (hw->unified_memory && hw->ram_total > hw->vram_total) {
+#if defined(__APPLE__)
+        if (hw->vram_total == 0) {
+            hw->vram_total = hw->ram_total;
+            hw->vram_free = hw->ram_avail;
+        }
+#else
         hw->vram_total = hw->ram_total;
         hw->vram_free = hw->ram_avail;
+#endif
     }
     char dir[4096] = ".";
     if (model_path && model_path[0]) {

@@ -31,7 +31,7 @@ typedef struct {
     uint64_t nbytes;
     char dtype[12];
     int nd;
-    int64_t shape[4];
+    int64_t shape[8];
 } v41_st_ent;
 
 typedef struct {
@@ -69,11 +69,11 @@ static int v41_parse_ent(const char *seg, const char *end, v41_st_ent *E) {
         if (*p == ']') { p++; break; }
         char *q; long long v = strtoll(p, &q, 10);
         if (q == p) return -1;
-        if (E->nd < 4) E->shape[E->nd] = v;
+        if (E->nd < 8) E->shape[E->nd] = v;
         E->nd++; p = v41_ws(q);
         if (*p == ',') p++;
     }
-    if (E->nd > 4) return -1;
+    if (E->nd > 8) return -1;
     p = strstr(seg, "\"data_offsets\"");
     if (!p || p > end) return -1;
     p = v41_ws(strchr(p + 14, ':') + 1);

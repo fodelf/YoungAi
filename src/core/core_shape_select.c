@@ -283,3 +283,77 @@ void ds4_select_shape_from_metadata(
             n_indexer_top_k);
     exit(1);
 }
+
+static const ds4_shape DS4_SHAPE_QWEN4_35B = {
+    .name = "Qwen4-35B-A3B",
+    .variant = DS4_VARIANT_QWEN4,
+    .n_layer = 40,
+    .n_embd = 2048,
+    .n_vocab = 248320,
+    .n_head = 16,
+    .n_head_kv = 2,
+    .n_head_dim = 256,
+    .n_value_dim = 256,
+    .n_rot = 64,
+    .n_out_group = 1,
+    .n_lora_q = 0,
+    .n_lora_o = 0,
+    .n_expert = 256,
+    .n_expert_used = 8,
+    .n_expert_shared = 1,
+    .n_ff_exp = 512,
+    .n_hash_layer = 0,
+    .n_swa = 0,
+    .n_indexer_head = 4,
+    .n_indexer_head_dim = 128,
+    .n_indexer_top_k = 2048,
+    .n_hc = 4,
+    .n_hc_sinkhorn_iter = 0,
+    .rms_eps = 1.0e-6f,
+    .hc_eps = DS4_DEFAULT_HC_EPS,
+    .expert_weight_scale = 1.0f,
+    .swiglu_clamp_exp = 0.0f,
+    .rope_freq_base = 1.0e7f,
+    .rope_scale_factor = 1.0f,
+    .rope_yarn_beta_fast = 0.0f,
+    .rope_yarn_beta_slow = 0.0f,
+    .compress_rope_freq_base = 1.0e7f,
+    .rope_orig_ctx = 1048576,
+};
+
+void qwen4_select_shape(
+        const ds4_qwen4_cfg *c,
+        uint32_t n_layer,
+        uint32_t n_embd,
+        uint32_t n_vocab,
+        uint32_t n_head,
+        uint32_t n_head_kv,
+        uint32_t n_head_dim,
+        uint32_t n_rot,
+        uint32_t n_expert,
+        uint32_t n_expert_used,
+        uint32_t n_ff_exp,
+        uint32_t n_hc,
+        float rms_eps,
+        float rope_theta) {
+    ds4_shape s = DS4_SHAPE_QWEN4_35B;
+    s.n_layer = n_layer;
+    s.n_embd = n_embd;
+    s.n_vocab = n_vocab;
+    s.n_head = n_head;
+    s.n_head_kv = n_head_kv;
+    s.n_head_dim = n_head_dim;
+    s.n_value_dim = n_head_dim;
+    s.n_rot = n_rot;
+    s.n_expert = n_expert;
+    s.n_expert_used = n_expert_used;
+    s.n_ff_exp = n_ff_exp;
+    s.n_hc = n_hc;
+    s.n_indexer_head = (uint32_t)c->idx_heads;
+    s.n_indexer_head_dim = (uint32_t)c->idx_dim;
+    s.n_indexer_top_k = (uint32_t)c->idx_budget;
+    s.rms_eps = rms_eps;
+    s.rope_freq_base = rope_theta;
+    s.rope_orig_ctx = c->ctx ? c->ctx : 1048576u;
+    g_ds4_shape = s;
+}

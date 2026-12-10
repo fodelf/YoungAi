@@ -119,19 +119,65 @@
 #include "src/cuda/cuda_draft_attn.inc.cu"  /* 草稿器蒸馏(2026-10-07): 批量全可见块注意力前向(借 sparse_attn_mma 的打分/统计积木与 attn_split 的分段公式)/反向、陪审团、批量取行 */
 #include "src/cuda/cuda_v41_vision.inc.cu"  /* 视觉塔(2026-10-13): bias / 2D RoPE / 稠密注意力 / SwiGLU 对 / GELU / unfold / 行替换(借 v41_1 的暂存与 bf16 舍入) */
 #include "src/cuda/cuda_asr.inc.cu"         /* 语音识别(2026-10-14): Moonshine 族的 f32 小核(借 v41_1 的暂存), 契约 ds4_gpu_asr.h */
+#include "src/cuda/cuda_qwen4_hc.inc.cu"
+#include "src/cuda/cuda_qwen4_ple.inc.cu"
+#include "src/cuda/cuda_qwen4_gdn_chunk.inc.cu"
+#include "src/cuda/cuda_qwen4_gdn.inc.cu"
+#include "src/cuda/cuda_qwen4_attn_fast.inc.cu"
+#include "src/cuda/cuda_qwen4_mtp.inc.cu"
+#include "src/cuda/cuda_qwen4_attn.inc.cu"
+#include "src/cuda/cuda_qwen4_moe.inc.cu"
+#include "src/cuda/cuda_qwen4_bwd_hc.inc.cu"
+#include "src/cuda/cuda_qwen4_bwd_ple.inc.cu"
+#include "src/cuda/cuda_qwen4_bwd_gdn.inc.cu"
+#include "src/cuda/cuda_qwen4_bwd_attn.inc.cu"
+#include "src/cuda/cuda_qwen4_bwd_moe.inc.cu"
+#include "src/cuda/cuda_qwen4_vq4_mma.inc.cu"
+#include "src/cuda/cuda_qwen4_vq4_dec.inc.cu"
+#include "src/cuda/cuda_qwen4_vq4_verify.inc.cu"
+#include "src/cuda/cuda_qwen4_vq4.inc.cu"
+#include "src/cuda/cuda_qwen4_dec_fuse.inc.cu"
+#include "src/cuda/cuda_qwen4_bwd_vq4.inc.cu"
 
 /* ★PDL 小核集中登记(2026-09-23)★: 这些核第一句就是 v41_pdl_wait()(见 cuda_internal.cuh 的 PDL 段), 所以前面的边可以改成程序化边 ——
  * 它们本身没有可预读的常量, 省的是发射与上线开销(与上一个核的收尾重叠)。放在聚合根末尾: 所有核都已定义, 这里才拿得到函数地址。
  * 新增一个小核想进来: 先在它第一句加 v41_pdl_wait(), 再加到这张表; 只加表不加 wait = 读到上一步的半成品。 */
 static void v41_pdl_register_small(void) {
     const void *fns[] = {
-        (const void *)v41_rms_norm_kernel, (const void *)v41_round_bf16_kernel, (const void *)v41_rope_kernel,
+        (const void *)v41_rms_norm_kernel, (const void *)v41_round_bf16_kernel, (const void *)v41_round_bf16_vec4_kernel, (const void *)v41_rope_kernel,
         (const void *)v41_compress_step_n_kernel, (const void *)v41_act_quant_kernel, (const void *)v41_kv_pack_kernel,
         (const void *)v41_hc_post_kernel, (const void *)v41_hc_fused_kernel, (const void *)v41_router_kernel,
         (const void *)v41_swiglu_kernel, (const void *)v41_engram_gate_kernel, (const void *)v41_vq_xpack_kernel,
         (const void *)v41_vq_tail_kernel, (const void *)v41_win_commit_kernel, (const void *)v41_attn_mma_seg_kernel,
         (const void *)v41_sparse_attn_merge_kernel, (const void *)v41_indexer_score_kernel, (const void *)v41_topk_kernel,
         (const void *)v41_candidate_kernel, (const void *)v41_scale_round_kernel, (const void *)v41_fp8blk_gemv_kernel<1u, 0u>,
+        (const void *)q4_group_rmsnorm_kernel, (const void *)q4_hc_silu_div_kernel, (const void *)q4_hc_mix_kernel,
+        (const void *)q4_hc_inject_kernel, (const void *)q4_shexp_add_kernel, (const void *)q4_gdn_norm_gate_kernel,
+        (const void *)q4_gdn_norm_gate_n_kernel, (const void *)q4_mtp_fuse_add_kernel,
+        (const void *)q4_vq4_dec_red_kernel, (const void *)v41_amp_dec_t_bf16_kernel, (const void *)v41_amp_dec_y_bf16_kernel,
+        (const void *)q4_vq4_dec_gu_stream_kernel<9>, (const void *)q4_vq4_dec_gu_stream_kernel<10>,
+        (const void *)q4_vq4_dec_dn_stream_kernel<9>, (const void *)q4_vq4_dec_dn_stream_kernel<10>,
+        (const void *)q4_vq4_verify_order_kernel, (const void *)q4_vq4_verify_xpack_kernel, (const void *)q4_vq4_verify_red_kernel,
+        (const void *)q4_vq4_verify_gu_kernel<9, 1u>, (const void *)q4_vq4_verify_gu_kernel<9, 2u>,
+        (const void *)q4_vq4_verify_gu_kernel<9, 4u>, (const void *)q4_vq4_verify_gu_kernel<9, 8u>,
+        (const void *)q4_vq4_verify_gu_kernel<10, 1u>, (const void *)q4_vq4_verify_gu_kernel<10, 2u>,
+        (const void *)q4_vq4_verify_gu_kernel<10, 4u>, (const void *)q4_vq4_verify_gu_kernel<10, 8u>,
+        (const void *)q4_vq4_verify_dn_kernel<9, 1u>, (const void *)q4_vq4_verify_dn_kernel<9, 2u>,
+        (const void *)q4_vq4_verify_dn_kernel<9, 4u>, (const void *)q4_vq4_verify_dn_kernel<9, 8u>,
+        (const void *)q4_vq4_verify_dn_kernel<10, 1u>, (const void *)q4_vq4_verify_dn_kernel<10, 2u>,
+        (const void *)q4_vq4_verify_dn_kernel<10, 4u>, (const void *)q4_vq4_verify_dn_kernel<10, 8u>,
+        (const void *)q4_hc_down_inj_kernel<1u>, (const void *)q4_hc_down_inj_kernel<2u>, (const void *)q4_hc_down_inj_kernel<3u>, (const void *)q4_hc_down_inj_kernel<4u>,
+        (const void *)q4_hc_down_inj_kernel<5u>, (const void *)q4_hc_down_inj_kernel<6u>, (const void *)q4_hc_down_inj_kernel<7u>, (const void *)q4_hc_down_inj_kernel<8u>,
+        (const void *)q4_hc_up_mix_kernel<1u>, (const void *)q4_hc_up_mix_kernel<2u>, (const void *)q4_hc_up_mix_kernel<3u>, (const void *)q4_hc_up_mix_kernel<4u>,
+        (const void *)q4_hc_up_mix_kernel<5u>, (const void *)q4_hc_up_mix_kernel<6u>, (const void *)q4_hc_up_mix_kernel<7u>, (const void *)q4_hc_up_mix_kernel<8u>,
+        (const void *)q4_gdn_ab_bf16_kernel<1u>, (const void *)q4_gdn_ab_bf16_kernel<2u>, (const void *)q4_gdn_ab_bf16_kernel<3u>, (const void *)q4_gdn_ab_bf16_kernel<4u>,
+        (const void *)q4_gdn_ab_bf16_kernel<5u>, (const void *)q4_gdn_ab_bf16_kernel<6u>, (const void *)q4_gdn_ab_bf16_kernel<7u>, (const void *)q4_gdn_ab_bf16_kernel<8u>,
+        (const void *)q4_q4k_shexp_gu_swiglu_kernel<1u>, (const void *)q4_q4k_shexp_gu_swiglu_kernel<2u>, (const void *)q4_q4k_shexp_gu_swiglu_kernel<3u>, (const void *)q4_q4k_shexp_gu_swiglu_kernel<4u>,
+        (const void *)q4_q4k_shexp_gu_swiglu_kernel<5u>, (const void *)q4_q4k_shexp_gu_swiglu_kernel<6u>, (const void *)q4_q4k_shexp_gu_swiglu_kernel<7u>, (const void *)q4_q4k_shexp_gu_swiglu_kernel<8u>,
+        (const void *)q4_shexp_gate_add_bf16_kernel<1u>, (const void *)q4_shexp_gate_add_bf16_kernel<2u>, (const void *)q4_shexp_gate_add_bf16_kernel<3u>, (const void *)q4_shexp_gate_add_bf16_kernel<4u>,
+        (const void *)q4_shexp_gate_add_bf16_kernel<5u>, (const void *)q4_shexp_gate_add_bf16_kernel<6u>, (const void *)q4_shexp_gate_add_bf16_kernel<7u>, (const void *)q4_shexp_gate_add_bf16_kernel<8u>,
+        (const void *)q4_bf16_gemv_round_kernel<1u>, (const void *)q4_bf16_gemv_round_kernel<2u>, (const void *)q4_bf16_gemv_round_kernel<3u>, (const void *)q4_bf16_gemv_round_kernel<4u>,
+        (const void *)q4_bf16_gemv_round_kernel<5u>, (const void *)q4_bf16_gemv_round_kernel<6u>, (const void *)q4_bf16_gemv_round_kernel<7u>, (const void *)q4_bf16_gemv_round_kernel<8u>,
     };
     for (size_t i = 0; i < sizeof fns / sizeof fns[0]; i++) v41_pdl_register(fns[i]);
 }

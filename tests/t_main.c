@@ -25,6 +25,7 @@ static const ds4_test_entry test_entries[] = {
     {"--metal-kernels", "metal-kernels", "isolated Metal kernel numeric regressions", test_metal_kernel_group, 0},
 #ifdef __APPLE__
     {"--metal-v41", "metal-v41", "DeepSeek V4.1 Metal primitives vs src/common golden + finite differences (no model)", test_metal_v41_group, 0},
+    {"--metal-qwen4", "metal-qwen4", "Qwen4-35B-A3B Metal primitives + DQVL v4 vs CPU golden (no model)", test_metal_qwen4_group, 0},
 #endif
     {"--bwd-attn", "bwd-attn", "sparse-attention backward vs finite differences, 64 heads, pos0 = 0/2/6 (ctxlen prefix form; both backends, no model)", test_v41_bwd_attn, 0},
     {"--ptrain-norm", "ptrain-norm", "training token normalization across unequal segments and partial batches (no model)", test_ptrain_norm, 0},

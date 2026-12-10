@@ -204,7 +204,10 @@ static bool rb_step(ds4_engine *e, const pt_cfg *c, pt_run *r, ds4_gpu_tensor *w
         if (r->ring_post[il] && !ds4_gpu_tensor_copy(r->ring_post[il], 0, st->win[il], 0, ringb)) return false;
     ds4_gpu_tensor *glog = NULL;
     bool ok = rb_loss(c, r, w, st->logits, r0, s, off, gw, mode, loss_sum, ntok, &glog);
-    if (ok && grad) {   /* 出口梯度铺回整段 → RMSNorm → hc_pre → 逐层往下(③ 的逐层反传原样调用) */
+    if (ok && grad && st->q4) {
+        if ((as && as->m) || (rt && rt->on)) { fprintf(stderr, "ds4: [restore-b] Qwen4 does not support rb_aux/rb_route\n"); ok = false; }
+        else ok = qwen4_exit_bwd(e, r, glog, r0, m, n) && qwen4_layers_bwd(e, c, r, n);
+    } else if (ok && grad) {   /* 出口梯度铺回整段 → RMSNorm → hc_pre → 逐层往下(③ 的逐层反传原样调用) */
         ds4_gpu_tensor *gv = pt_rows(r->gxn, r0, m, E);
         ok = gv && ds4_gpu_tensor_fill_f32(r->gxn, 0.f, (uint64_t)n * E) &&
              ds4_gpu_bwd_matmul_t_tensor(gv, mdl->map, mdl->size, e->weights.output->type, e->weights.output->abs_offset, E, V, glog, m, 0) &&

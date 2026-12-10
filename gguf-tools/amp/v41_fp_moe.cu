@@ -10,6 +10,7 @@
 #include <cuda_runtime.h>
 #include <cublas_v2.h>
 #include <cuda_fp16.h>
+#include <cuda_bf16.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -211,6 +212,116 @@ extern "C" int v41_fp_moe_layer(const v41_fp_ffn *ex, int n_expert, const v41_fp
         k_add_round<<<bD, 256>>>(dY, (const float *)g_routed.p, (const float *)g_so.p, nD);
         if (cudaGetLastError() != cudaSuccess) { fprintf(stderr, "★shared 段核失败★\n"); break; }
         if (cudaDeviceSynchronize() != cudaSuccess) { fprintf(stderr, "★FP MoE 同步失败: %s★\n", cudaGetErrorString(cudaGetLastError())); break; }
+        rc = 0;
+    } while (0);
+    free(cnt); free(off); free(cur); free(perm); free(inv);
+    return rc;
+}
+
+__global__ static void k_x_to_bf16(__nv_bfloat16 *o, const float *x, long long n) {
+    const long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) o[i] = __float2bfloat16_rn(bf16r(x[i]));
+}
+__global__ static void k_gather_bf16(__nv_bfloat16 *xs, const float *x, const int *perm, int n_used, int IN) {
+    const int i = blockIdx.x, t = perm[i] / n_used;
+    const float *src = x + (long long)t * IN;
+    __nv_bfloat16 *dst = xs + (long long)i * IN;
+    for (int k = threadIdx.x; k < IN; k += blockDim.x) dst[k] = __float2bfloat16_rn(src[k]);
+}
+__global__ static void k_swiglu_q4_bf16(__nv_bfloat16 *h, const float *g, const float *u, int MID, int n) {
+    const int row = blockIdx.x;
+    if (row >= n) return;
+    const float *gr = g + (long long)row * MID, *ur = u + (long long)row * MID;
+    __nv_bfloat16 *o = h + (long long)row * MID;
+    for (int m = threadIdx.x; m < MID; m += blockDim.x) {
+        const float gb = bf16r(gr[m]), ub = bf16r(ur[m]);
+        const float act = bf16r(gb / (1.0f + expf(-gb)));
+        o[m] = __float2bfloat16_rn(bf16r(act * ub));
+    }
+}
+__global__ static void k_q4_sh_add(float *y, const float *routed, const float *sg, const float *sho, int n, int D) {
+    const long long idx = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    const long long tot = (long long)n * D;
+    if (idx >= tot) return;
+    const int t = (int)(idx / D);
+    const float g = 1.0f / (1.0f + expf(-bf16r(sg[t])));
+    const float sv = bf16r(g * bf16r(sho[idx]));
+    y[idx] = bf16r(routed[idx] + sv);
+}
+static int gemm_bf16(const __nv_bfloat16 *W, int in_dim, const __nv_bfloat16 *X, float *C, int out_dim, int n) {
+    const float a = 1.f, b = 0.f;
+    CB(cublasGemmEx(g_bl, CUBLAS_OP_T, CUBLAS_OP_N, out_dim, n, in_dim, &a, W, CUDA_R_16BF, in_dim,
+                    X, CUDA_R_16BF, in_dim, &b, C, CUDA_R_32F, out_dim, CUDA_R_32F, CUBLAS_GEMM_DEFAULT));
+    return 0;
+}
+
+extern "C" int v41_fp_moe_layer_q4(const v41_fp_ffn *ex, int n_expert, const v41_fp_ffn *sh, const v41_fp_mat *sh_gate,
+                                   const float *dX, const int *hsel, const float *hrw, int n, int D, int MID, int SFF, int n_used,
+                                   float *dY) {
+    if (!g_bl) CB(cublasCreate(&g_bl));
+    if (shape_ok(sh, D, SFF, "q4 shared") || !sh_gate || sh_gate->rows != 1 || sh_gate->cols != D) return -1;
+    const long long npair = (long long)n * n_used, nD = (long long)n * D, nS = (long long)n * SFF;
+    int *cnt = (int *)calloc((size_t)n_expert, sizeof(int)), *off = (int *)malloc(sizeof(int) * ((size_t)n_expert + 1));
+    int *cur = (int *)malloc(sizeof(int) * (size_t)n_expert), *perm = (int *)malloc(sizeof(int) * (size_t)npair);
+    int *inv = (int *)malloc(sizeof(int) * (size_t)npair);
+    if (!cnt || !off || !cur || !perm || !inv) { free(cnt); free(off); free(cur); free(perm); free(inv); return -1; }
+    for (long long k = 0; k < npair; k++) { const int e = hsel[k]; if (e >= 0 && e < n_expert) cnt[e]++; }
+    off[0] = 0; int ne_max = 0;
+    for (int e = 0; e < n_expert; e++) { off[e + 1] = off[e] + cnt[e]; if (cnt[e] > ne_max) ne_max = cnt[e]; }
+    const int nvalid = off[n_expert];
+    memcpy(cur, off, sizeof(int) * (size_t)n_expert);
+    for (long long k = 0; k < npair; k++) {
+        const int e = hsel[k];
+        if (e < 0 || e >= n_expert) { inv[k] = -1; continue; }
+        const int pos = cur[e]++; perm[pos] = (int)k; inv[k] = pos;
+    }
+    int rc = -1;
+    do {
+        if (grow(&g_xs, (size_t)nvalid * D * 2) || grow(&g_ys, (size_t)nvalid * D * 4) || grow(&g_perm, (size_t)nvalid * 4) ||
+            grow(&g_inv, (size_t)npair * 4) || grow(&g_rw, (size_t)npair * 4) || grow(&g_sg, (size_t)ne_max * MID * 4) ||
+            grow(&g_su, (size_t)ne_max * MID * 4) || grow(&g_h, (size_t)ne_max * MID * 2) ||
+            grow(&g_w1, (size_t)MID * D * 2) || grow(&g_w3, (size_t)MID * D * 2) || grow(&g_wd, (size_t)D * MID * 2) ||
+            grow(&g_routed, (size_t)nD * 4)) break;
+        if (cudaMemcpy(g_perm.p, perm, (size_t)nvalid * 4, cudaMemcpyHostToDevice) != cudaSuccess ||
+            cudaMemcpy(g_inv.p, inv, (size_t)npair * 4, cudaMemcpyHostToDevice) != cudaSuccess ||
+            cudaMemcpy(g_rw.p, hrw, (size_t)npair * 4, cudaMemcpyHostToDevice) != cudaSuccess) break;
+        __nv_bfloat16 *xs = (__nv_bfloat16 *)g_xs.p, *w1 = (__nv_bfloat16 *)g_w1.p, *w3 = (__nv_bfloat16 *)g_w3.p;
+        __nv_bfloat16 *wd = (__nv_bfloat16 *)g_wd.p, *h = (__nv_bfloat16 *)g_h.p;
+        float *ys = (float *)g_ys.p, *eg = (float *)g_sg.p, *eu = (float *)g_su.p;
+        if (nvalid) k_gather_bf16<<<nvalid, 256>>>(xs, dX, (const int *)g_perm.p, n_used, D);
+        int bad = 0;
+        for (int e = 0; e < n_expert && !bad; e++) {
+            const int ne = cnt[e];
+            if (!ne) continue;
+            if (shape_ok(&ex[e], D, MID, "q4 exp") ||
+                cudaMemcpy(w1, ex[e].w1.w, (size_t)MID * D * 2, cudaMemcpyHostToDevice) != cudaSuccess ||
+                cudaMemcpy(w3, ex[e].w3.w, (size_t)MID * D * 2, cudaMemcpyHostToDevice) != cudaSuccess ||
+                cudaMemcpy(wd, ex[e].w2.w, (size_t)D * MID * 2, cudaMemcpyHostToDevice) != cudaSuccess ||
+                gemm_bf16(w1, D, xs + (size_t)off[e] * D, eg, MID, ne) ||
+                gemm_bf16(w3, D, xs + (size_t)off[e] * D, eu, MID, ne)) { bad = 1; break; }
+            k_swiglu_q4_bf16<<<ne, 256>>>(h, eg, eu, MID, ne);
+            if (gemm_bf16(wd, MID, h, ys + (size_t)off[e] * D, D, ne)) { bad = 1; break; }
+            k_round_bf16<<<(unsigned)(((long long)ne * D + 255) / 256), 256>>>(ys + (size_t)off[e] * D, (long long)ne * D);
+        }
+        if (bad) break;
+        k_reduce<<<dim3((unsigned)((D + 255) / 256), (unsigned)n), 256>>>((float *)g_routed.p, ys, (const int *)g_inv.p, (const float *)g_rw.p, n_used, D);
+        if (grow(&g_w1, (size_t)SFF * D * 2) || grow(&g_w3, (size_t)SFF * D * 2) || grow(&g_w2, (size_t)D * SFF * 2) ||
+            grow(&g_raw, (size_t)D * 2) || grow(&g_x16, (size_t)nD * 2) || grow(&g_sg, (size_t)nS * 4) ||
+            grow(&g_su, (size_t)nS * 4) || grow(&g_h16, (size_t)nS * 2) || grow(&g_so, (size_t)nD * 4) ||
+            grow(&g_sh, (size_t)n * 4)) break;
+        if (cudaMemcpy(g_w1.p, sh->w1.w, (size_t)SFF * D * 2, cudaMemcpyHostToDevice) != cudaSuccess ||
+            cudaMemcpy(g_w3.p, sh->w3.w, (size_t)SFF * D * 2, cudaMemcpyHostToDevice) != cudaSuccess ||
+            cudaMemcpy(g_w2.p, sh->w2.w, (size_t)D * SFF * 2, cudaMemcpyHostToDevice) != cudaSuccess ||
+            cudaMemcpy(g_raw.p, sh_gate->w, (size_t)D * 2, cudaMemcpyHostToDevice) != cudaSuccess) break;
+        const unsigned bD = (unsigned)((nD + 255) / 256);
+        k_x_to_bf16<<<bD, 256>>>((__nv_bfloat16 *)g_x16.p, dX, nD);
+        if (gemm_bf16((const __nv_bfloat16 *)g_w1.p, D, (const __nv_bfloat16 *)g_x16.p, (float *)g_sg.p, SFF, n) ||
+            gemm_bf16((const __nv_bfloat16 *)g_w3.p, D, (const __nv_bfloat16 *)g_x16.p, (float *)g_su.p, SFF, n)) break;
+        k_swiglu_q4_bf16<<<n, 256>>>((__nv_bfloat16 *)g_h16.p, (const float *)g_sg.p, (const float *)g_su.p, SFF, n);
+        if (gemm_bf16((const __nv_bfloat16 *)g_w2.p, SFF, (const __nv_bfloat16 *)g_h16.p, (float *)g_so.p, D, n) ||
+            gemm_bf16((const __nv_bfloat16 *)g_raw.p, D, (const __nv_bfloat16 *)g_x16.p, (float *)g_sh.p, 1, n)) break;
+        k_q4_sh_add<<<bD, 256>>>(dY, (const float *)g_routed.p, (const float *)g_sh.p, (const float *)g_so.p, n, D);
+        if (cudaGetLastError() != cudaSuccess || cudaDeviceSynchronize() != cudaSuccess) break;
         rc = 0;
     } while (0);
     free(cnt); free(off); free(cur); free(perm); free(inv);

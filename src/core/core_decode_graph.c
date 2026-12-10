@@ -21,6 +21,7 @@
  * n=1 时把 graph 关掉、按直发重来这一步(捕获不推进任何主机状态, 重来是干净的), 之后这条请求(本状态)直发 —— 不关进程级开关, 否则服务端一次失败会拖累之后所有请求; 验证批捕获失败则
  * 这一批与之后的批都走直发(纯解码图照走)。日志里有一行"[graph] 捕获失败/作废"。它不是兜底: 直发就是引擎的原路, 图只是同一条路的另一种发法。 */
 #include "core_internal.h"
+#include "core_qwen4.h"
 #ifndef DS4_NO_GPU
 
 #define DGRAPH_BUCKET 1024u   /* 位置桶宽: 桶内各核的 grid 上限不变; 跨桶重捕获(几十 ms, 每 1024 token 摊一次) */
@@ -33,7 +34,7 @@ typedef struct {
     uint32_t idx_gen;          /* 捕获时的索引草稿代号(st->iscap_gen) */
 } dg_inst;
 typedef struct {
-    dg_inst g[DGRAPH_NMAX];
+    dg_inst g[2][DGRAPH_NMAX];
     int32_t *tokv, *posv;      /* pinned [NMAX] = 本批的 token / 位置: 图开头零拷贝小核的源 */
     float *onehot;             /* pinned [NMAX][HC]: pre_mix 的 one-hot(第 0 路), 图开头灌进 st->pre_mix */
     int32_t *next;             /* pinned [NMAX·4]: 第 i 行 argmax 的落点在 next[4i](设备落点每行 16 B, 整块零拷贝读回) */
@@ -57,11 +58,19 @@ typedef struct {
 int g_ds4_v41_graph = 1;
 void ds4_engine_v41_set_graph(int on) { g_ds4_v41_graph = on; }
 
+static inline uint32_t dg_bank(const ds4_v41_state *st) {
+    return (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && st->q4) ? (uint32_t)(st->q4->gdn_bank & 1) : 0u;
+}
+
 void v41_graph_free(ds4_v41_state *st) {
     decode_graph *g = (decode_graph *)st->dgraph;
     if (!g) return;
+    for (uint32_t b = 0; b < 2u; b++) {
+        for (uint32_t n = 0; n < DGRAPH_NMAX; n++) {
+            if (g->g[b][n].exec) ds4_gpu_decode_graph_free(g->g[b][n].exec);
+        }
+    }
     for (uint32_t n = 0; n < DGRAPH_NMAX; n++) {
-        if (g->g[n].exec) ds4_gpu_decode_graph_free(g->g[n].exec);
         if (g->amv[n]) ds4_gpu_tensor_free(g->amv[n]);
     }
     ds4_gpu_host_free(g->tokv); ds4_gpu_host_free(g->posv); ds4_gpu_host_free(g->onehot); ds4_gpu_host_free(g->next);
@@ -111,9 +120,12 @@ bool v41_graph_allowed(const ds4_v41_state *st) {
 /* 验证批同上, 且这个 n 直发暖过(每个 n 的暂存/核属性各自懒建)、这个批的快照缓冲建过(直发那一轮 v41_spec_snapshot 建) */
 bool v41_graph_batch_ready(const ds4_v41_state *st, uint32_t n) {
     const decode_graph *g = (const decode_graph *)st->dgraph;
+    const int has_snap = (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4)
+        ? (st->q4 && st->q4->gdn_S_alt_pool != NULL)
+        : (st->snap_win[0] != NULL);
     /* 不要求 n=1 暖过: 钉死 k 的趟(--dspark-verify)每一步都是投机轮, n=1 一次都不跑, 按 v41_graph_ready 判就永远开不了批图(09-22 实撞) */
     return g_ds4_v41_graph && !ds4_gpu_tier_active() && !st->draft && !g_ds4_v41_prof && !g_ds4_v41_hook && !st->dump_prefix &&
-           n >= 2u && n < DGRAPH_NMAX && st->n_direct_n[n] > 0 && st->snap_win[0] && !(g && g->batch_off);
+           n >= 2u && n < DGRAPH_NMAX && st->n_direct_n[n] > 0 && has_snap && !(g && g->batch_off);
 }
 
 /* 主机计数按闭式推进 n 步。直发路里 ng_src/cpend 是 v41_compress_source 逐层算的(g0 + ng_new / rem), 闭式就是
@@ -129,12 +141,14 @@ static void dg_advance(ds4_v41_state *st, uint32_t n) {
         st->mainh_n = nn > st->mainh_cap ? st->mainh_cap : nn;
         st->mainh_end = (int64_t)pos0 + (int64_t)n - 1;
     }
-    for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
-        if (!g_ds4_v41.is_kv_source[il]) continue;
-        const uint32_t ratio = ds4_layer_compress_ratio(il);
-        if (!ratio) continue;
-        st->ng_src[il] = st->n_past / ratio;
-        st->cpend[il] = ratio > 1u ? st->n_past % ratio : 0u;
+    if (DS4_MODEL_VARIANT != DS4_VARIANT_QWEN4) {
+        for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
+            if (!g_ds4_v41.is_kv_source[il]) continue;
+            const uint32_t ratio = ds4_layer_compress_ratio(il);
+            if (!ratio) continue;
+            st->ng_src[il] = st->n_past / ratio;
+            st->cpend[il] = ratio > 1u ? st->n_past % ratio : 0u;
+        }
     }
 }
 
@@ -148,42 +162,44 @@ static void dg_begin_step(ds4_v41_state *st, const int32_t *ids, uint32_t n) {
 /* 捕获这个 n 的图(当前桶)。捕获期间核不执行, 只记节点; 主机状态一个都不推进(n_past/计数都在 wait 里按步推)。 */
 static bool dg_capture(ds4_engine *e, ds4_v41_state *st, uint32_t n) {
     decode_graph *g = (decode_graph *)st->dgraph;
-    dg_inst *in = &g->g[n];
+    dg_inst *in = &g->g[dg_bank(st)][n];
     if (in->exec) { ds4_gpu_decode_graph_free(in->exec); in->exec = NULL; }
     in->lo = st->n_past;
-    uint32_t cap = (st->n_past / DGRAPH_BUCKET + 1u) * DGRAPH_BUCKET - 1u;   /* 桶上限 = 本批首行位置的上限, 末行到 cap+n−1 */
-    if (cap > st->ctx - n) cap = st->ctx - n;
+    uint32_t cap = ((st->n_past + n - 1u) / DGRAPH_BUCKET + 1u) * DGRAPH_BUCKET - 1u;   /* 桶上限 = 末行位置所在桶的右端(不低于 st->n_past+n-1) */
+    if (cap >= st->ctx) cap = st->ctx - 1u;
     in->cap = cap;
-    /* ★三个暂存先长够, 之后才置 st->graph★(2026-09-23 实撞): 以前先置 st->graph=1 再长索引草稿, 而
-     * v41_index_scratch_prepare 见 st->graph 就当"捕获态分配"拒掉 ⇒ 只要新桶要扩草稿捕获必失败。服务端第一条 22 token
-     * 冒烟就撞上, 整夜直发(每步 +3 ms)。CLI 门的长提示预填翻倍长出的余量碰巧够, 所以没暴露。 */
-    /* 注意力的局部件暂存按 段数上限 × n 行 长够(其余暂存在暖身那一步已按这个 n 的尺寸建好) */
-    if (!ds4_gpu_v41_attn_scratch_prepare(n, DS4_N_HEAD, DS4_N_HEAD_DIM)) return false;
-    /* 索引打分草稿: 桶里最靠后那一批、压缩比最小那个 indexer 源层的组数最多, 按它长够。
-     * 遍历口径必须与消费方 v41_index_source(core_v41_attn.c, 按 is_index_source 层自己的压缩比)同源 ——
-     * 只看 kv 源层会漏掉压缩比更小的纯 indexer 源层, 捕获时照样要扩容。 */
-    uint32_t ng_max = 0;
-    for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
-        if (!g_ds4_v41.is_index_source[il]) continue;
-        const uint32_t r = ds4_layer_compress_ratio(il);
-        if (r && (cap + n) / r > ng_max) ng_max = (cap + n) / r;
+    const int is_q4 = (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4);
+    if (is_q4) {
+        if (!ds4_gpu_qwen4_graph_scratch_prepare(cap)) return false;
+    } else {
+        /* 注意力的局部件暂存按 段数上限 × n 行 长够(其余暂存在暖身那一步已按这个 n 的尺寸建好) */
+        if (!ds4_gpu_v41_attn_scratch_prepare(n, DS4_N_HEAD, DS4_N_HEAD_DIM)) return false;
+        uint32_t ng_max = 0;
+        for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
+            if (!g_ds4_v41.is_index_source[il]) continue;
+            const uint32_t r = ds4_layer_compress_ratio(il);
+            if (r && (cap + n) / r > ng_max) ng_max = (cap + n) / r;
+        }
+        if (ng_max && !v41_index_scratch_prepare(st, ng_max, n, n)) return false;
+        if (g_ds4_v41.candidate_source_layer >= 0 && g_ds4_v41.candidate_block_size > 0) {
+            const uint32_t cr = ds4_layer_compress_ratio((uint32_t)g_ds4_v41.candidate_source_layer);
+            const uint32_t cbs = (uint32_t)g_ds4_v41.candidate_block_size;
+            const uint32_t cng = cr ? (cap + n) / cr : 0u;
+            if (cng && !ds4_gpu_v41_candidate_scratch_prepare(n, (cng + cbs - 1u) / cbs)) return false;
+        }
+        if (!ds4_gpu_v41_indexer_scratch_prepare(n, DS4_N_INDEXER_HEAD)) return false;   /* --idx-mma 的 q 整数尾数暂存(开关关着 = no-op) */
     }
-    if (ng_max && !v41_index_scratch_prepare(st, ng_max, n, n)) return false;
-    /* 候选块暂存: 按**桶上限**那一批的组数算块数(桶里位置越靠后组越多, 捕获时就得按最大的开), n 行各一份 */
-    if (g_ds4_v41.candidate_source_layer >= 0 && g_ds4_v41.candidate_block_size > 0) {
-        const uint32_t cr = ds4_layer_compress_ratio((uint32_t)g_ds4_v41.candidate_source_layer);
-        const uint32_t cbs = (uint32_t)g_ds4_v41.candidate_block_size;
-        const uint32_t cng = cr ? (cap + n) / cr : 0u;
-        if (cng && !ds4_gpu_v41_candidate_scratch_prepare(n, (cng + cbs - 1u) / cbs)) return false;
-    }
-    if (!ds4_gpu_v41_indexer_scratch_prepare(n, DS4_N_INDEXER_HEAD)) return false;   /* --idx-mma 的 q 整数尾数暂存(开关关着 = no-op) */
     st->graph = 1; st->graph_pos_lo = in->lo; st->graph_pos_cap = cap; st->egraph_uploaded = 0;
     if (!ds4_gpu_decode_graph_capture_begin()) { st->graph = 0; return false; }
     /* ★槽走零拷贝小核, 不走 memcpy 节点★(nsys 实撞: GB10 上图里每个 memcpy 节点 ~170 µs, 四个就是 0.69 ms/步) */
     bool ok = ds4_gpu_tensor_write_zerocopy(st->tok, 0, g->tokv, (uint64_t)n * sizeof(int32_t)) &&
               ds4_gpu_tensor_write_zerocopy(st->pos, 0, g->posv, (uint64_t)n * sizeof(int32_t)) &&
-              ds4_gpu_tensor_write_zerocopy(st->pre_mix, 0, g->onehot, (uint64_t)n * DS4_N_HC * sizeof(float));
-    if (ok) ok = v41_forward_body(e, st);
+              (is_q4 || ds4_gpu_tensor_write_zerocopy(st->pre_mix, 0, g->onehot, (uint64_t)n * DS4_N_HC * sizeof(float)));
+    if (ok) {
+        if (is_q4 && n >= 2u && st->q4) st->q4->spec_verify = 1;
+        ok = is_q4 ? qwen4_forward_body(e, st) : v41_forward_body(e, st);
+        if (is_q4 && n >= 2u && st->q4) st->q4->spec_verify = 0;
+    }
     /* 末尾: 采样开 ⇒ 一发采样核出 n 行(全分布样本 / 草稿接受位 / 残差样本, 每行 16 B; 参数烤进图 = 每请求常量);
      * 否则逐行 argmax(只写槽的第 0 个 int)。两种都落同一块 g->am, 零拷贝整块读回。 */
     if (ok && st->dev_sample) ok = ds4_gpu_v41_sample_tensor(g->am, st->logits, 0u, n, DS4_N_VOCAB, st->pos, st->tok, &st->samp,
@@ -211,7 +227,11 @@ static bool dg_direct_step(ds4_engine *e, ds4_v41_state *st, int32_t tok, int32_
 /* 暂存换过指针 ⇒ 所有图作废(它们烤死的都是捕获那一刻的指针) */
 static void dg_invalidate(decode_graph *g, const char *why) {
     int any = 0;
-    for (uint32_t n = 0; n < DGRAPH_NMAX; n++) if (g->g[n].exec) { ds4_gpu_decode_graph_free(g->g[n].exec); g->g[n].exec = NULL; any = 1; }
+    for (uint32_t b = 0; b < 2u; b++) {
+        for (uint32_t n = 0; n < DGRAPH_NMAX; n++) {
+            if (g->g[b][n].exec) { ds4_gpu_decode_graph_free(g->g[b][n].exec); g->g[b][n].exec = NULL; any = 1; }
+        }
+    }
     if (any) { fprintf(stderr, "ds4: [graph] %s, 图作废, 重捕获\n", why); g->regrow++; }
 }
 
@@ -221,7 +241,7 @@ static void dg_invalidate(decode_graph *g, const char *why) {
 static bool dg_launch(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_t n, int pure) {
     if (!dg_alloc(st)) return false;
     decode_graph *g = (decode_graph *)st->dgraph;
-    dg_inst *in = &g->g[n];
+    dg_inst *in = &g->g[dg_bank(st)][n];
     if (st->n_past + n > st->ctx) { fprintf(stderr, "ds4: V4.1 上下文满(%u+%u > %u)\n", st->n_past, n, st->ctx); return false; }
     const double t0 = now_sec();
     g->cur_pure = n == 1u && pure;
@@ -230,9 +250,11 @@ static bool dg_launch(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint
     dg_begin_step(st, ids, n);
     for (uint32_t i = 0; i < n; i++) { g->tokv[i] = ids[i]; g->posv[i] = (int32_t)(st->pos0 + i); }
     __sync_synchronize();   /* 槽先落内存再发图: 图开头的零拷贝小核读的是内存里的值 */
+    const int is_q4 = (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4);
     const double tp0 = now_sec();
     /* 取行任务先提交: 图里 engram 层前的自旋核等的就是这一轮 */
-    if (!st->no_engram && !v41_engram_prefetch(e, st)) return false;
+    if (!st->no_engram && !(is_q4 ? qwen4_ple_prepare_host(e, st) : v41_engram_prefetch(e, st))) return false;
+    if (is_q4 && !st->no_engram) __sync_synchronize();
     const double tp1 = now_sec();
     /* ★暂存换过指针 ⇒ 图作废, 重捕获★(2026-09-19): 投机验证批(直发, n≤6)让 attn/hc/VQ 的暂存扩容, 图里烤死的旧指针
      * 指向已释放页 —— 这就是 09-18 第三版"歇轮走图"2K 崩 illegal memory access 的真因(定罪见 cuda_v41_1.inc.cu v41_grow)。
@@ -259,7 +281,7 @@ static bool dg_launch(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint
     }
     const double t1 = now_sec();
     st->eg_t_launch = t1;
-    if (!st->no_engram && !v41_engram_graph_arm(st)) return false;   /* 本步序号进 want 槽, 图里的自旋核等它 */
+    if (!is_q4 && !st->no_engram && !v41_engram_graph_arm(st)) return false;   /* 本步序号进 want 槽, 图里的自旋核等它 */
     const double tp2 = now_sec();
     if (!ds4_gpu_decode_graph_launch(in->exec)) return false;
     g->t_launched = now_sec();
@@ -288,14 +310,15 @@ static bool dg_wait(ds4_engine *e, ds4_v41_state *st, int32_t *next) {
     if (!g) return false;
     if (g->direct_pending) { g->direct_pending = 0; return dg_direct_step(e, st, g->pending_tok, next); }
     const uint32_t n = g->cur_n;
+    const int is_q4 = (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4);
     /* 图跑着的时候主机在这儿收 engram 的 pread、逐层置位(GPU 到 engram 层前自旋等它); 收不到就不置位, GPU 超时放行后按 err 停车 */
-    if (!st->no_engram && !v41_engram_graph_serve(st)) st->egraph_err = 1;
+    if (!is_q4 && !st->no_engram && !v41_engram_graph_serve(st)) st->egraph_err = 1;
     if (!ds4_gpu_synchronize()) return false;
     const double t3 = now_sec();
     if (g->cur_pure) { g->t_sync += t3 - g->t_launched; g->t_last_sync = t3; }
     else g->t_last_sync = 0.0;   /* 验证批 / k=0 轮的步之后, 下一个纯解码步的"上步→本步"间隔不算(中间不是纯解码) */
     __sync_synchronize();
-    if (st->egraph_err || (!st->no_engram && v41_engram_graph_err(st))) { fprintf(stderr, "ds4: [graph] engram 取行失败(位置 %u)\n", st->pos0); return false; }
+    if (st->egraph_err || (!is_q4 && !st->no_engram && v41_engram_graph_err(st))) { fprintf(stderr, "ds4: [graph] engram 取行失败(位置 %u)\n", st->pos0); return false; }
     /* 每行 4 个 int: 采样路按"接受 ⇒ 草稿 / 拒绝 ⇒ 残差"拼, argmax 路取第 0 个(core_v41_sample.c) */
     v41_sample_pick(st, g->next, g->tokv, n, next);
     dg_advance(st, n);
@@ -315,10 +338,12 @@ bool v41_graph_batch_launch(ds4_engine *e, ds4_v41_state *st, const int32_t *ids
     if (n < 2u || n >= DGRAPH_NMAX) return false;
     if (!dg_launch(e, st, ids, n, 0)) return false;
     st->snap_n = n; st->snap_past = st->pos0; st->snap_on = 1u;
-    for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
-        if (!g_ds4_v41.is_kv_source[il]) continue;
-        const uint32_t ratio = ds4_layer_compress_ratio(il);
-        if (ratio > 1u) st->snap_cpend[il] = st->pos0 % ratio;
+    if (DS4_MODEL_VARIANT != DS4_VARIANT_QWEN4) {
+        for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
+            if (!g_ds4_v41.is_kv_source[il]) continue;
+            const uint32_t ratio = ds4_layer_compress_ratio(il);
+            if (ratio > 1u) st->snap_cpend[il] = st->pos0 % ratio;
+        }
     }
     return true;
 }

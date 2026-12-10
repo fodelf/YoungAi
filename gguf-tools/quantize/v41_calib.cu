@@ -202,8 +202,8 @@ extern "C" int v41_calib_layer_gram(v41_calib *c, const float **dH) {
     return 0;
 }
 
-extern "C" int v41_calib_colw_h(v41_calib *c, int e, const uint8_t *w1, const uint8_t *s1, const uint8_t *w3, const uint8_t *s3,
-                                int MID, int D, float *out) {
+static int colw_h_impl(v41_calib *c, int e, const uint8_t *w1, const uint8_t *s1, const uint8_t *w3, const uint8_t *s3,
+                       const char *dtype, int sbc, int MID, int D, float *out) {
     if (D != c->h.D) { fprintf(stderr, "★校准料 D=%d 与专家 D=%d 不符★\n", c->h.D, D); return -1; }
     int m = 0;
     if (expert_rows_up(c, e, &m)) return -1;
@@ -214,7 +214,8 @@ extern "C" int v41_calib_colw_h(v41_calib *c, int e, const uint8_t *w1, const ui
         if (v41_dbuf_need(&c->dw1, (size_t)MID * D * 4) || v41_dbuf_need(&c->dw3, (size_t)MID * D * 4) ||
             v41_dbuf_need(&c->dg, (size_t)m * MID * 4) || v41_dbuf_need(&c->du, (size_t)m * MID * 4) || v41_dbuf_need(&c->dacc, (size_t)MID * 4)) break;
         int nan1 = 0, nan3 = 0;
-        if (v41_upload_dequant(w1, s1, "I8", MID, D, 1, 32, (float *)c->dw1.p, &c->scr, &nan1) || v41_upload_dequant(w3, s3, "I8", MID, D, 1, 32, (float *)c->dw3.p, &c->scr, &nan3)) break;
+        if (v41_upload_dequant(w1, s1, dtype, MID, D, 1, sbc, (float *)c->dw1.p, &c->scr, &nan1) ||
+            v41_upload_dequant(w3, s3, dtype, MID, D, 1, sbc, (float *)c->dw3.p, &c->scr, &nan3)) break;
         if (nan1 || nan3) { fprintf(stderr, "★专家 %d 出厂权重有 NaN(%d/%d)★\n", e, nan1, nan3); break; }
         /* 行主序 X[m][D]·W1ᵀ = 列主序视角 G(MID×m) = op(W1')ᵀ(MID×D) · X'(D×m) */
         const float one = 1.f, zero = 0.f;
@@ -228,6 +229,16 @@ extern "C" int v41_calib_colw_h(v41_calib *c, int e, const uint8_t *w1, const ui
     if (rc) { fprintf(stderr, "★专家 %d 的 h 列权 GPU 段失败: %s★\n", e, cudaGetErrorString(cudaGetLastError())); return -1; }
     normalize_mean1(out, MID);
     return m;
+}
+
+extern "C" int v41_calib_colw_h(v41_calib *c, int e, const uint8_t *w1, const uint8_t *s1, const uint8_t *w3, const uint8_t *s3,
+                                int MID, int D, float *out) {
+    return colw_h_impl(c, e, w1, s1, w3, s3, "I8", 32, MID, D, out);
+}
+
+extern "C" int v41_calib_colw_h_bf16(v41_calib *c, int e, const uint16_t *w1, const uint16_t *w3,
+                                     int MID, int D, float *out) {
+    return colw_h_impl(c, e, (const uint8_t *)w1, NULL, (const uint8_t *)w3, NULL, "BF16", 1, MID, D, out);
 }
 
 extern "C" void v41_calib_close(v41_calib *c) {

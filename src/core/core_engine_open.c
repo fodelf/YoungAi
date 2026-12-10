@@ -1,6 +1,7 @@
 /* core_engine_open.c — 引擎打开(装配全部子系统) (机械拆分自 ds4.c, 重构阶段4)。 */
 /* EXCEPTION(>500行): 单函数 ds4_engine_open, 函数内拆分是后续工序(需真模型逐位闸) */
 #include "core_internal.h"
+#include "core_qwen4.h"
 int ds4_engine_open(ds4_engine **out, const ds4_engine_options *opt) {
     ds4_engine *e = xcalloc(1, sizeof(*e));
     e->model.fd = -1;
@@ -59,6 +60,8 @@ int ds4_engine_open(ds4_engine **out, const ds4_engine_options *opt) {
     if (opt->warm_weights) model_warm_weights(&e->model);
     if (!opt->inspect_only) vocab_load(&e->vocab, &e->model);
     config_validate_model(&e->model);
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && opt->model_path)
+        snprintf(g_ds4_qwen4.model_path, sizeof g_ds4_qwen4.model_path, "%s", opt->model_path);
     /* 视觉塔侧车(2026-10-13, --vision-gguf): 第二个 GGUF 映射, 只带视觉塔 + aligner + 各层 bias_vl + deepseek4.vision.* 元数据; 主 GGUF 不动
      * (HF 上的 40 片不用重传)。元数据在 config_validate_model 之后装(那里 memset 过 g_ds4_v41), 绑定在 weights_bind 里按 g_vision_model 取。
      * 10-18: 不给 flag 也接 —— 模型旁边有 <底座>.vision.gguf 就用它(v41_vision_sidecar_path); "--vision-gguf off" = 明确不接(vision_gate_spark.sh 文本不变门的"不带"那趟)。
@@ -78,7 +81,7 @@ int ds4_engine_open(ds4_engine **out, const ds4_engine_options *opt) {
     dspark_bind_with_draft(&e->dspark, &e->model, graph_backend);
 #ifndef DS4_NO_GPU
     /* V4.1 的路由偏置侧车按层找 exp_probs_b 张量, 而状态分配拿不到 engine —— 模型指针挂全局(core_v41_amp.c 用) */
-    if (DS4_MODEL_VARIANT == DS4_VARIANT_V41) g_ds4_v41_model = &e->model;
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_V41 || DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) g_ds4_v41_model = &e->model;
 #endif
     if (opt->inspect_only) {
         *out = e;
@@ -141,9 +144,13 @@ int ds4_engine_open(ds4_engine **out, const ds4_engine_options *opt) {
         {
             const char *zchain_path = (opt->zchain_path && opt->zchain_path[0])
                                     ? opt->zchain_path : NULL;
-            if (zchain_path && DS4_MODEL_VARIANT == DS4_VARIANT_V41) {
-                /* V4.1 的 zchain 形态 = 反修放大器目录(amp_Lnn.bin), 由 V4.1 前向状态自己加载/应用(core_v41_amp.c) */
-                ds4_engine_v41_set_amp_dir(zchain_path);
+            const bool zchain_off = zchain_path && (!strcmp(zchain_path, "off") || !strcmp(zchain_path, "none"));
+            if (DS4_MODEL_VARIANT == DS4_VARIANT_V41 || DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) {
+                /* V4.1/Qwen4 的 zchain 形态 = 反修放大器目录; Qwen4 默认按模型路径自动挂载 ②+④, off/none 关闭 */
+                if (zchain_off) ds4_engine_v41_set_amp_dir(NULL);
+                else if (zchain_path) ds4_engine_v41_set_amp_dir(zchain_path);
+                if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && !zchain_off)
+                    qwen4_auto_sidecars(opt->model_path, zchain_path != NULL);
             } else if (zchain_path && zchain_path[0]) {
                 e->model.zchain = ds4_zchain_load(zchain_path, DS4_N_LAYER,
                                                   DS4_N_EXPERT, DS4_N_EMBD);

@@ -268,7 +268,7 @@ __device__ __forceinline__ static float2 ds4_bf162_to_float2(__nv_bfloat162 v) {
     float2 r; memcpy(&r.x, &lo, 4); memcpy(&r.y, &hi, 4); return r;
 #endif
 }
-#define V41_PDL_MAX 64
+#define V41_PDL_MAX 256
 static const void *g_v41_pdl_ready[V41_PDL_MAX];
 static int g_v41_pdl_n = 0;
 /* 发射端调: 声明"这个核函数已在读上游产出之前调了 v41_pdl_wait"。重复登记无害。 */
