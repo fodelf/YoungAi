@@ -11,7 +11,7 @@ PLE_BYTES=10560236576
 VIS="Qwen4-35B-A3B-1bit.vision.gguf"
 VIS_BYTES=893975008
 RS_DIR="Qwen4-35B-A3B-1bit-restore-engine"
-CAL_DIR="posttrain_cal/over-refusal-cal-1bit-v1/ckpt_e01"
+CAL_DIR="Qwen4-35B-A3B-1bit-posttrain-cal"
 
 usage() {
 cat <<'EOF'

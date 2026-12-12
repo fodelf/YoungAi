@@ -146,6 +146,8 @@ bool parse_completion_request(ds4_engine *e, const char *body, int def_tokens,
                 free(key);
                 goto bad;
             }
+            got_thinking = true;
+            thinking_enabled = reasoning_effort != DS4_THINK_NONE;
         } else if (!strcmp(key, "think")) {
             if (!json_bool(&p, &thinking_enabled)) {
                 free(key);
@@ -185,19 +187,33 @@ bool parse_completion_request(ds4_engine *e, const char *body, int def_tokens,
     if (raw) {
         /* Bare continuation: no frame, no injected BOS/think tokens. The prompt text is
          * tokenized as rendered chat so DS4 special-token literals resolve; a base-model
-         * probe passes its own BOS explicitly. */
+         * probe passes its own BOS explicitly. If caller opened <think> without think:true,
+         * enable think-loop guard automatically unless --nothink forces it off. */
         r->prompt_text = prompt;
+        if (!got_thinking && !g_force_nothink && r->think_mode == DS4_THINK_NONE &&
+            thinking_state_from_prompt(r).inside) {
+            r->think_mode = ds4_think_mode_for_context(reasoning_effort, ctx_size);
+        }
         ds4_tokenize_rendered_chat(e, r->prompt_text, &r->prompt);
         return true;
     }
     buf rendered = {0};
-    ds4_buf_puts(&rendered, "<｜begin▁of▁sentence｜>");
-    ds4_buf_puts(&rendered, ds4_chat_system_token());   /* V4.1: 注入的 system 正文前先开 system 块(与 chat 路同一条规则) */
-    ds4_buf_puts(&rendered, ds4_think_effort_prefix(r->think_mode));
-    ds4_buf_puts(&rendered, "You are a helpful assistant<｜User｜>");
-    ds4_buf_puts(&rendered, prompt);
-    ds4_buf_puts(&rendered, "<｜Assistant｜>");
-    ds4_buf_puts(&rendered, ds4_think_mode_enabled(r->think_mode) ? "<think>" : "</think>");
+    if (ds4_chat_is_qwen4()) {
+        const char *eff = r->think_mode == DS4_THINK_NONE ? "off"
+                        : r->think_mode == DS4_THINK_LOW  ? "low"
+                        : r->think_mode == DS4_THINK_MAX  ? "xhigh" : "high";
+        ds4_buf_printf(&rendered, "<|im_start|>system\nReasoning effort is set to %s.<|im_end|>\n"
+                       "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n%s",
+                       eff, prompt, ds4_think_mode_enabled(r->think_mode) ? "<think>" : "<think></think>");
+    } else {
+        ds4_buf_puts(&rendered, "<｜begin▁of▁sentence｜>");
+        ds4_buf_puts(&rendered, ds4_chat_system_token());   /* V4.1: 注入的 system 正文前先开 system 块(与 chat 路同一条规则) */
+        ds4_buf_puts(&rendered, ds4_think_effort_prefix(r->think_mode));
+        ds4_buf_puts(&rendered, "You are a helpful assistant<｜User｜>");
+        ds4_buf_puts(&rendered, prompt);
+        ds4_buf_puts(&rendered, "<｜Assistant｜>");
+        ds4_buf_puts(&rendered, ds4_think_mode_enabled(r->think_mode) ? "<think>" : "</think>");
+    }
     r->prompt_text = ds4_buf_take(&rendered);
     ds4_tokenize_rendered_chat(e, r->prompt_text, &r->prompt);
     free(prompt);

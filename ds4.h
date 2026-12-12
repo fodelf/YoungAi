@@ -260,6 +260,7 @@ const char *ds4_think_max_prefix(void);
 const char *ds4_think_effort_prefix(ds4_think_mode mode);   /* V4.1 官方 "Reasoning Effort: N (…)\n\n": HIGH 75 / MAX 100 / 关 = "" */
 const char *ds4_chat_system_token(void);                    /* 装载的 tokenizer 有 <｜System｜> ⇒ 该文本, 否则 ""(V4) */
 void ds4_chat_set_system_token(bool present);               /* 只给离线单测用: 没有引擎时模拟 V4.1 tokenizer */
+bool ds4_chat_is_qwen4(void); void ds4_chat_set_qwen4(bool present);
 uint32_t ds4_think_max_min_context(void);
 ds4_think_mode ds4_think_mode_for_context(ds4_think_mode mode, int ctx_size);
 /* Uses the active model shape selected by ds4_engine_open(); call after opening

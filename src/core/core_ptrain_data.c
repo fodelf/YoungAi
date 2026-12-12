@@ -135,7 +135,7 @@ bool pt_cfg_load(pt_cfg *c, const char *path) {
 /* 块: 同一份材料一块(名字 = 材料的 FNV, 教师前缀只预填一次); 保持料共一块(hold); 不带材料的普通题共一块(sft); 原文段共一块(text) */
 uint32_t pt_chunk_of(pt_data *d, const char *ctx, int hold, int raw) {
     char name[32];
-    if (hold) snprintf(name, sizeof name, "hold");
+    if (hold) snprintf(name, sizeof name, raw ? "hold_text" : "hold");
     else if (raw) snprintf(name, sizeof name, "text");
     else if (!ctx[0]) snprintf(name, sizeof name, "sft");
     else {
@@ -223,7 +223,7 @@ static bool pt_add_text(ds4_engine *e, const pt_cfg *c, pt_data *d, int src, con
 /* 原文段的切段与建样本(text 行与 ids 行共用, 11-02): 序列 = first + tok[0..T), 前 np 个 tok 只当上下文。text 行 first = BOS;
  * ids 行(core_ptrain_ids.c, 判决尺那种裸 token 流)first = 流的第 0 个 id, 不另加 BOS —— FP 锚就是对这串原样算的, 加了 BOS 教师/学生看到的就不是同一条流 */
 bool pt_add_tokens(ds4_engine *e, const pt_cfg *c, pt_data *d, int src, int eval, int32_t first, const int32_t *tok, uint32_t T, uint32_t np) {
-    (void)e; const uint32_t ci = pt_chunk_of(d, "", 0, 1);
+    (void)e; const uint32_t ci = pt_chunk_of(d, "", src == 1, 1);
     const bool pf = c->ctxlen > c->maxlen;
     const uint32_t S = pf ? (c->maxlen - 2u) / pt_pfx_align() * pt_pfx_align() : c->maxlen - 1u, Wc = c->ctxlen - 1u;
     uint32_t nseg = 0;   /* 前缀形态的段数(与下面的段界同式): doc_tail 按它数末 K 段 */
@@ -253,7 +253,7 @@ bool pt_add_tokens(ds4_engine *e, const pt_cfg *c, pt_data *d, int src, int eval
         memcpy(s->sids + 1, tok + st0, (size_t)(en - st0 + xt) * 4);
         s->tids = xmalloc((size_t)(s->sn + xt) * 4); memcpy(s->tids, s->sids, (size_t)(s->sn + xt) * 4); s->tn = s->sn; s->ta0 = s->sa0;
         s->fpkey = (pf && st0 == 0u) ? fpkey : 0;   /* 被 ctxlen 截过头的窗不是整篇的前缀, 仍按自己的窗做键 */
-        pt_fill_onehot(c, s);
+        if (src != 1) pt_fill_onehot(c, s);
         off = pf ? (k + 1u) * S : en;
     }
     d->ndoc++;
@@ -405,7 +405,7 @@ static bool pt_load_file(ds4_engine *e, const pt_cfg *c, pt_data *d, const char 
         } else if (*q0) {
             char *sys, *ctx, *q, *a, *txt, *pfx; const char *err; int eos = 1;
             if (!pt_parse_line(p, &sys, &ctx, &q, &a, &txt, &pfx, &eos, &err)) { fprintf(stderr, "ds4: --ptrain %s 第 %u 行: %s\n", path, lineno, err); ok = false; }
-            else if (src == 1 && (ctx[0] || txt[0])) { fprintf(stderr, "ds4: --ptrain %s 第 %u 行: 保持料只收不带 context 的问答(教师 = 部署态自己)\n", path, lineno); ok = false; }
+            else if (src == 1 && ctx[0]) { fprintf(stderr, "ds4: --ptrain %s 第 %u 行: 保持料不收带 context 的行(教师 = 部署态自己)\n", path, lineno); ok = false; }
             else if (txt[0]) { ok = pt_add_text(e, c, d, src, pfx, txt, eos); if (pfx[0]) (*npfx)++; }
             else ok = pt_add_sample(e, c, d, src, sys[0] ? sys : NULL, ctx, q, a, skipped);
             free(sys); free(ctx); free(q); free(a); free(txt); free(pfx);
@@ -460,7 +460,7 @@ bool pt_data_load(ds4_engine *e, const pt_cfg *c, pt_data *d) {
     }
     uint32_t ne = 0, ng = 0, nsft = 0, nraw = 0, nh = 0, mx = 0, h[4] = { 0, 0, 0, 0 };   /* 学生序列长度分布: 训练缓冲按 maxlen 行预分配, 定 maxlen 要看尾巴有多长 */
     for (uint32_t i = 0; i < d->ns; i++) {
-        ne += d->s[i].eval ? 1u : 0u; ng += d->s[i].eval == 2 ? 1u : 0u; nsft += d->s[i].sft && !d->s[i].raw ? 1u : 0u; nraw += d->s[i].raw ? 1u : 0u; nh += d->s[i].src == 1 ? 1u : 0u;
+        ne += d->s[i].eval ? 1u : 0u; ng += d->s[i].eval == 2 ? 1u : 0u; nsft += d->s[i].sft && !d->s[i].raw ? 1u : 0u; nraw += d->s[i].raw && d->s[i].src != 1 ? 1u : 0u; nh += d->s[i].src == 1 ? 1u : 0u;
         const uint32_t L = d->s[i].sn;
         if (L > mx) mx = L;
         h[L <= 256u ? 0 : L <= 512u ? 1 : L <= 768u ? 2 : 3]++;

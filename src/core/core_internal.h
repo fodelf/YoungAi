@@ -198,6 +198,7 @@ extern const char DS4_REASONING_EFFORT_LOW_PREFIX[];
 extern const char DS4_REASONING_EFFORT_HIGH_PREFIX[];
 extern const char DS4_REASONING_EFFORT_MAX_PREFIX[];
 extern bool g_ds4_chat_system_token;   /* 装载的 tokenizer 有 <｜System｜>(core_bpe.c 装 vocab 时置); 文本渲染路(服务端)靠它决定写不写 */
+extern bool g_ds4_chat_is_qwen4;
 extern uint32_t g_ds4_compress_ratios[DS4_MAX_LAYER];
 extern uint32_t g_requested_threads;
 extern const gguf_type_info gguf_types[45];   /* [43]=fp4x32(V4.1 骨架) [44]=fp8_32x32(engram wkv) */

@@ -166,6 +166,7 @@ void vocab_load(ds4_vocab *vocab, const ds4_model *model) {
     ds4_str pre_tok = {0};
     vocab->is_qwen4 = model_get_string(model, "tokenizer.ggml.pre", &pre_tok) &&
                       pre_tok.len == 5 && memcmp(pre_tok.ptr, "qwen4", 5) == 0;
+    g_ds4_chat_is_qwen4 = vocab->is_qwen4;
     if (vocab->is_qwen4) {
         vocab->bos_id         = -1;
         vocab->eot_id         = vocab_lookup_opt(vocab, "<|endoftext|>");

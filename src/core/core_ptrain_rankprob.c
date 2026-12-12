@@ -3,12 +3,16 @@
 #include "ds4_gpu_rankprob.h"
 #include "ds4_gpu_keepmargin.h"
 #include "core_ptrain_split.h"
+#include "core_restoreb.h"
 #ifndef PT_TAIL_ALLKEEP
 #define PT_TAIL_ALLKEEP 0
 #endif
 #ifndef DS4_NO_GPU
 static float pt_rankprob_lambda;
 static bool pt_keep_training;
+static int32_t pt_hids[128];
+static uint32_t pt_hn;
+static float pt_hlam;
 
 bool pt_loss_config(const pt_cfg *c) {
     if (!isfinite(c->rankprob) || c->rankprob < 0.f || (c->rankprob > 0.f && (c->margin > 0.f || c->vq_nl || c->sample_n))) {
@@ -22,12 +26,37 @@ bool pt_loss_config(const pt_cfg *c) {
 
 bool pt_loss_is_training(void) { return pt_keep_training; }
 
+void pt_loss_hesit_init(ds4_engine *e, const pt_cfg *c) {
+    pt_hn = 0u;
+    pt_hlam = 0.f;
+#ifndef __APPLE__
+    if (e && DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && c && !c->diag && !c->gradcheck && !c->vq_nl) {
+        pt_hn = rb_collect_hesit_ids(e, pt_hids, 128u);
+        if (pt_hn > 0u) {
+            pt_hlam = 12.0f;
+            fprintf(stderr, "ds4: [ptrain] 默认犹豫词防回弹开: hesit_kl=%.2f(%u ids, 仅训练期生效, 评估维持纯 KL)\n",
+                    (double)pt_hlam, pt_hn);
+        }
+    }
+#else
+    (void)e; (void)c;
+#endif
+}
+
+void pt_loss_hesit_clear(void) {
+    if (pt_hlam > 0.f) (void)ds4_gpu_bwd_kl_hesit(NULL, 0u, 0.f);
+    pt_hn = 0u;
+    pt_hlam = 0.f;
+}
+
 bool pt_loss_mode(const pt_cfg *c, bool training) {
 #ifdef __APPLE__
     if (c->rankprob > 0.f) { fprintf(stderr, "ds4: 概率排序暂只支持 CUDA 后端\n"); return false; }
 #endif
     pt_rankprob_lambda = training ? c->rankprob : 0.f;
     pt_keep_training = training;
+    if (pt_hlam > 0.f && pt_hn > 0u &&
+        !ds4_gpu_bwd_kl_hesit(training ? pt_hids : NULL, training ? pt_hn : 0u, training ? pt_hlam : 0.f)) return false;
     return ds4_gpu_bwd_kl_margin(training ? c->margin : 0.f, c->margin_p1, c->margin_gap);
 }
 

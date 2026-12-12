@@ -51,6 +51,7 @@ bool rb_anchor_save(const rb_anchor *an, const pt_cfg *c, const char *dir);
 void rb_anchor_free(rb_anchor *an);
 /* core_restoreb_bwd.c: 段 B 自己的逐层反传(= pt_layers_bwd 单题路 + 每层 g_y 出来后调 rb_aux_layer; as 为 NULL 不调; rt 非 NULL = 带路由) */
 bool rb_layers_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t n, rb_auxstep *as, rb_route *rt);
+uint32_t rb_collect_hesit_ids(ds4_engine *e, int32_t *out, uint32_t cap);
 
 #endif /* !DS4_NO_GPU */
 #endif

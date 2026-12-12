@@ -18,6 +18,7 @@ const char DS4_REASONING_EFFORT_HIGH_PREFIX[] =
 const char DS4_REASONING_EFFORT_MAX_PREFIX[] =
     "Reasoning Effort: 100 (range 1-100, the higher the value, the more thorough the reasoning)\n\n";
 bool g_ds4_chat_system_token = false;
+bool g_ds4_chat_is_qwen4 = false;
 
 bool ds4_backend_uses_graph(ds4_backend backend) {
     return backend == DS4_BACKEND_METAL || backend == DS4_BACKEND_CUDA;

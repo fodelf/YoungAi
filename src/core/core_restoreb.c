@@ -1,34 +1,5 @@
-/* core_restoreb.c — 反修 B 段的还原训练(2026-10-28, ./ds4 --restore-b <配置>)。
- *
- * 为什么另写一份(用户 10-28): "反修 b 段不是新的后训练, 不是把官方的语料再学一遍; 本质还是量化能力还原, 只是形式用了后训练的方式,
- *   要找到以前能量的还原点"; "应该写一份新的反修 b 段的代码, 后训练代码不要动, 那个功能有用的"。
- *   ⇒ 后训练 ③(core_ptrain*.c)一行不改, 这里只调它对外的件: 装料 pt_data_load / 官方 API 教师表 pt_teacher_fp / 训练态 pt_run_alloc /
- *   预热 pt_pack_warm / Adam pt_opt_step / 落盘 pt_save_amp; 逐层反传 10-29 起走自己的一份(core_restoreb_bwd.c, 要在每层 g_y 上接逐层靶)。
- * 和 ③ 不一样的地方:
- *   ① 缺口加权(rb_gap=Q, 0~1): 第 0 步参数下逐位算料的答案位对教师(官方 top-20)的 KL, 全料 Q 分位以上的位权重 1, 其余位权重 rb_rest(缺省 0, 只为跟 10-28 a009~a011 能对上)。
- *      为什么: 10-28 a002~a008 七轮, 训练料自己的 KLD 每轮降 9~17%, 编程尺却在所有位置上均匀地退一点 —— 学生本来就和原件一样的位
- *      (官方自己的文字上中位 KL 0.0025)每位都在出梯度, 合起来就是拉着段 B 复述官方文本; 量化丢掉的能量集中在 KL 大的那一小撮位上。
- *      秩 64 → 128 同一份料同一门(编程 +1.7 SE → +2.1 SE)证明不是容量问题, 是目标问题。
- *   ② 料全训: ③ 的五取一留出清掉(门在外面: 编程尺 + wt2; 10-28 a003 的留出抽走了计划里唯一一条 shell 轨迹, 不训也不评)。
- *   ③ 起点 rb_init=<目录> 的秩可以比本趟 rank 小: 前 K0 秩原样读入, 多出的秩 A=0、B 随机(y += x·B·A, 起点与现役逐位同)。
- *   ④ 逐层靶(10-29, core_restoreb_aux.c): rb_dump=<目录> 只取料不训(当前链把料里最长那条整条前向, 每层 x / 放大器前的 y 落盘, 给 FP 原件 --force-x);
- *      rb_aux=<同目录> 训练损失加 w·(1/层数)·Σ_l ‖xn·B·A − t_l‖²/‖t_l‖²(t = y_fp(x_q) − y_q), rb_auxw = w 相对出口 KL 的梯度范数(第 1 步定标:
- *      rb_auxw=1 ⇒ 第 1 步两份梯度一样大; 0 ⇒ 只量不训, 当对照)。为什么见 core_restoreb_aux.c 头注释。
- *   ⑤ 带路由(10-29, rb_route=1, rb_route_lr=<逐专家系数的 lr>): 段 B 变成 y += ((xn·B) ⊙ u)·A, u = 1 + Σ_j rw_j·S[e_j] —— 每个专家一组秩系数,
- *      为什么见 src/cuda/cuda_amp_route.inc.cu 头注释。S 从 0 起(= 现役段 B), ckpt 多落 ampr_Lnn.bin。不与 ④ 同开(逐层项按不带路由的式子算)。
- *   ⑥ 位置掩码(10-29, rb_mask=<文件>, 每行 "s e" = 目标位置 [s, e), 位置按样本序列的下标、BOS 是 0): 只有目标落在掩码里的答案位出梯度, 其余位权重 0。
- *      为什么: 天花板那把留出是"没见过的 15 种语言", 混了换语言与换文档; 判决份每种语言 4 个窗(窗间在源语料里是跳着取的),
- *      按窗练一半、留一半, 就是"同语言、没见过的上下文"能迁多少(restore_B_ceiling_spark.sh --winmask)。不与 rb_gap 同开。
- *   ⑦ 冻秩(10-29, rb_freeze=<n>): 前 n 个秩(起点 rb_init 读进来的那份)每步更新前梯度清零 ⇒ Adam 更新量恒 0, 与起点逐位同; 只训多出来的秩。
- *      为什么: 要量"参数少了是不是就背不下、只能学跨上下文的修正", 又不能丢掉现役段 B 已有的修正 —— 现役秩 64 冻住, 上面加 8 个秩训(rank=72)。
- *   ⑧ 参数锚(10-31, rb_anchor=S, core_restoreb_init.c): 损失加 λ/2·Σ F_i·(θ_i − θ*_i)², θ* = 起点, F = 以前各轮攒的梯度平方均值(<ckpt>/fisher_Lnn.bin,
- *      每轮都攒都落, 不给也攒); 拉回在 Adam 之后按位移做(θ ← θ − (F/(F̄·S))·(θ−θ*), 一般坐标漂出 S 步就被按住), 不走梯度(Adam 会归一掉, 见 core_restoreb_init.c 头)。
- *      为什么: 每轮续训都把上一轮学到的冲掉一点, 回放旧料能按住但料无限长; 锚一份数据不带, 成本固定。
- * 配置 = ③ 的 key=value(data / out / rank / lr / batch / topk / maxlen / ctxlen / teacher=fp:<表> 同义)+ 本模块的 rb_gap / rb_rest / rb_init / rb_dump / rb_aux / rb_auxw / rb_anchor;
- *   本模块的几项摘出来, 其余原样写成 <out>/pt.cfg 交给 pt_cfg_load。teacher=fp: 必须给(教师只认官方表), init= 不许给(用 rb_init)。
- * 产物与 ③ 同格式: <out>/ckpt_e01/amp_Lnn.bin + base.fnv; <out>/train.log 的 "step 0 … train_kl" / "step i … loss … gnorm" / "epoch 1 … train_kl"
- *   与 ③ 同字段(train_kl = 全料答案位逐位平均 KL, 不加权), 另有一行 "gap …" 记阈值与选中的位数。
- * 出错会怎样: 配置/料/教师表/起点任一不对就停车返回 1, 不落盘; 训练中可用内存跌破 RB_MEM_FLOOR_MB(3000 MB)停车(看门狗之前)。 */
+/* core_restoreb.c — 反修 B 段还原训练(./ds4 --restore-b <配置>, 2026-10-28; 复用 ③ 装料/FP教师/训练态/预热/Adam/逐层反传)。
+ * CUDA 默认 hesit_kl=6.0(词表扫描)+dec_boost=4.0, margin=0, tail=0(评估趟全关保持纯 KL); 支持 rb_gap/rb_rest/rb_init/rb_aux/rb_route/rb_mask/rb_freeze/rb_anchor(fisher_Lnn.bin)。 */
 #include "core_restoreb.h"
 #include <sys/stat.h>
 #ifndef DS4_NO_GPU
@@ -53,6 +24,7 @@ static bool rb_cfg_load(const char *spec, rb_cfg *b, pt_cfg *c, char *ptpath, si
     FILE *f = fopen(spec, "r");
     if (!f) { fprintf(stderr, "ds4: --restore-b 读不了配置 %s\n", spec); return false; }
     char ln[4096], out[1024] = "", *rest = NULL; size_t nrest = 0;
+    bool has_dec_boost = false;
     FILE *mem = open_memstream(&rest, &nrest);
     bool ok = mem != NULL;
     while (ok && fgets(ln, sizeof ln, f)) {
@@ -69,6 +41,7 @@ static bool rb_cfg_load(const char *spec, rb_cfg *b, pt_cfg *c, char *ptpath, si
         if (!strncmp(p, "rb_anchor=", 10)) { b->anchor = (float)atof(p + 10); continue; }
         if (!strncmp(p, "rb_mask=", 8)) { snprintf(b->mask, sizeof b->mask, "%s", p + 8); b->mask[strcspn(b->mask, "\r\n")] = 0; continue; }
         if (!strncmp(p, "init=", 5)) { fprintf(stderr, "ds4: --restore-b 不收 init=(起点用 rb_init=, 允许扩秩)\n"); ok = false; break; }
+        if (!strncmp(p, "dec_boost=", 10)) has_dec_boost = true;
         if (!strncmp(p, "out=", 4)) { snprintf(out, sizeof out, "%s", p + 4); out[strcspn(out, "\r\n")] = 0; }
         fputs(ln, mem);
     }
@@ -86,6 +59,8 @@ static bool rb_cfg_load(const char *spec, rb_cfg *b, pt_cfg *c, char *ptpath, si
     }
     free(rest);
     if (ok) ok = pt_cfg_load(c, ptpath);
+    if (ok && !has_dec_boost) c->dec_boost = 4.0f;
+    if (ok) ok = pt_loss_config(c);
     if (ok && (b->freeze < 0 || (uint32_t)b->freeze >= c->rank || (b->freeze && !b->init[0]))) { fprintf(stderr, "ds4: --restore-b rb_freeze 要 0 ≤ n < rank 且给了 rb_init(冻的是起点那几个秩)\n"); ok = false; }
     if (ok && (b->anchor < 0.f || (b->anchor > 0.f && !b->init[0]))) { fprintf(stderr, "ds4: --restore-b rb_anchor 要 ≥ 0, 且 > 0 时必须给 rb_init(锚的是起点)\n"); ok = false; }
     if (ok && !c->teacher_fp[0]) { fprintf(stderr, "ds4: --restore-b 要 teacher=fp:<官方表>(还原的靶只认官方分布)\n"); ok = false; }
@@ -135,17 +110,34 @@ static void rb_dec_begin(ds4_engine *e, pt_run *r) {
 }
 
 static bool rb_is_dec(const pt_run *r, int32_t y) { return y == r->dec_ids[0] || y == r->dec_ids[1]; }
-/* 决策位(目标是 EOS / </think>)的损失权重 DEC_ONEHOT_W, 其余位 1(10-30 晚): API 不给这两位的分布, 教师表 one-hot p=1 = "在这一位必停", "这里别停"只有间接信号;
- * d001~d004 四轮鹈鹕思考量 122k → 35k 字(官方 93k~120k)、工具轮 72 → 22、审美词 18 → 5 /万字、path 98 → 59~71 —— 决策位 KL 降了, 代价是越训越少想。
- * 料里没有决策位(裸续写)就不加权(返回 false, 调用方照旧释放 gw), 第一层逐位不变 */
+/* 决策位(EOS / </think>)权重: 配了 dec_boost>1 时只对本地 FP 软教师高置信 argmax(py≥0.5) 放大(同 ③ pt_loss_rows); 否则沿用 API one-hot 的 DEC_ONEHOT_W(0.25)。 */
 #define DEC_ONEHOT_W 0.25f
-static bool rb_dec_weight(const pt_data *d, const uint32_t *ord, uint32_t n, float **gw, const pt_run *r, FILE *lf) {
-    uint32_t nd = 0, nt = 0;
-    for (uint32_t i = 0; i < n; i++) { const pt_sample *s = &d->s[ord[i]]; float *g = gw[ord[i]]; if (!g) continue; nt += s->m;
-        for (uint32_t j = 0; j < s->m; j++) { const bool dec = rb_is_dec(r, s->sids[s->sa0 + j]); g[j] = dec ? DEC_ONEHOT_W : 1.0f; nd += dec; } }
+static bool rb_dec_weight(const pt_cfg *c, const pt_data *d, const uint32_t *ord, uint32_t n, float **gw, const pt_run *r, FILE *lf) {
+    const bool boost = c->dec_boost > 1.f;
+    const float dw = boost ? c->dec_boost : DEC_ONEHOT_W;
+    uint32_t nd = 0, neos = 0, nte = 0, nt = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const pt_sample *s = &d->s[ord[i]]; float *g = gw[ord[i]]; if (!g) continue;
+        for (uint32_t j = 0; j < s->l0 && j < s->m; j++) g[j] = 0.f;
+        for (uint32_t j = s->l0; j < s->m; j++) {
+            const int32_t y = s->sids[s->sa0 + j];
+            bool hit = rb_is_dec(r, y);
+            if (hit && boost) {
+                float py = 0.f, pmax = 0.f;
+                for (uint32_t q = 0, TK = c->topk; q < TK; q++) {
+                    const float pq = s->top_p[(size_t)j * TK + q];
+                    pmax = pq > pmax ? pq : pmax;
+                    if (s->top_id[(size_t)j * TK + q] == y) py = pq;
+                }
+                hit = py >= 0.5f && py >= pmax - 1e-6f;
+            }
+            g[j] = hit ? dw : 1.0f; nt++;
+            if (hit) { nd++; if (y == r->dec_ids[0]) neos++; else nte++; }
+        }
+    }
     if (!nd) return false;
-    fprintf(stderr, "ds4: [restore-b] 决策位 %u 位(全料 %u 位)权重 %.2f, 其余位 1\n", nd, nt, (double)DEC_ONEHOT_W);
-    if (lf) { fprintf(lf, "decision_weight %.2f n %u of %u\n", (double)DEC_ONEHOT_W, nd, nt); fflush(lf); }
+    fprintf(stderr, "ds4: [restore-b] 决策位 %u 位(EOS %u / </think> %u, 全料 %u 位)权重 %.2f, 其余位 1\n", nd, neos, nte, nt, (double)dw);
+    if (lf) { fprintf(lf, "decision_weight %.2f n %u eos %u think_end %u of %u\n", (double)dw, nd, neos, nte, nt); fflush(lf); }
     return true;
 }
 /* 诊断趟抽样(10-30): 第 0 步与轮末的全料逐位 KL 只是报数, 却各把全部长前缀走一遍(d005 两趟 ~50 min 占训练段 120 min 的四成)。不定缺口时按篇抽:
@@ -154,7 +146,7 @@ static bool rb_dec_weight(const pt_data *d, const uint32_t *ord, uint32_t n, flo
 #define EVAL_DOC_STRIDE 4
 static uint32_t rb_eval_set(const pt_data *d, const uint32_t *ord, uint32_t n, const pt_run *r, uint32_t *ev) {
     uint8_t *dd = xmalloc_zeroed(d->ndoc + 1u, 1); uint32_t k = 0;
-    for (uint32_t i = 0; i < n; i++) { const pt_sample *s = &d->s[ord[i]]; for (uint32_t j = 0; j < s->m && !dd[s->doc]; j++) dd[s->doc] = rb_is_dec(r, s->sids[s->sa0 + j]); }
+    for (uint32_t i = 0; i < n; i++) { const pt_sample *s = &d->s[ord[i]]; for (uint32_t j = s->l0; j < s->m && !dd[s->doc]; j++) dd[s->doc] = rb_is_dec(r, s->sids[s->sa0 + j]); }
     for (uint32_t i = 0; i < n; i++) { const uint32_t doc = d->s[ord[i]].doc; if (doc % EVAL_DOC_STRIDE == 0 || (dd[doc] && doc % 2 == 0)) ev[k++] = ord[i]; }
     free(dd); return k;
 }
@@ -325,10 +317,18 @@ static bool rb_aux_log(rb_aux *ax, const pt_cfg *c, pt_run *r, const uint8_t *ma
     return true;
 }
 
+#ifndef __APPLE__
+static bool rb_loss_mode(const pt_cfg *c, const int32_t *hids, uint32_t nh, bool tr) {
+    return ds4_gpu_bwd_kl_tail(0.f, 1.f) && ds4_gpu_bwd_kl_hesit(tr ? hids : NULL, tr ? nh : 0u, tr ? 6.0f : 0.f) && pt_loss_mode(c, tr);
+}
+#else
+static bool rb_loss_mode(const pt_cfg *c, const int32_t *hids, uint32_t nh, bool tr) { (void)hids; (void)nh; return pt_loss_mode(c, tr); }
+#endif
+
 int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
     if (!e || !spec || !ds4_engine_is_v41(e) || !e->metal_ready) { fprintf(stderr, "ds4: --restore-b 要 V4.1 模型 + GPU 后端\n"); return 1; }
     if (g_ds4_v41_pt_dir || g_ds4_v41_cal_dir) { fprintf(stderr, "ds4: --restore-b 不接 --posttrain / --posttrain-cal\n"); return 1; }
-    rb_cfg b; pt_cfg c; char ptpath[1200];
+    rb_cfg b; pt_cfg c = {0}; char ptpath[1200];
     if (!rb_cfg_load(spec, &b, &c, ptpath, sizeof ptpath)) return 1;
     c.nopack = 1; c.expand = 0;   /* 逐题过(损失要逐位权重, 合批路的损失没有这个口); 不改写问法(料是原文段) */
     pt_data d;
@@ -348,6 +348,7 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
     rb_route rt; memset(&rt, 0, sizeof rt); rt.lr = b.route_lr;
     rb_anchor an; memset(&an, 0, sizeof an);
     double aw = -1;   /* 逐层项的绝对权重: 第 1 步按两份梯度范数定(rb_auxw × ‖∇KL‖/‖∇逐层(w=1)‖), 之后不变 */
+    int32_t hids[128] = {0}; uint32_t nh = 0;
     if (!ok || (b.init[0] && !rb_load_init(&c, &r, b.init))) goto out;
     if (b.route && !rb_route_alloc(&rt, &c, &r, b.init)) goto out;
     for (uint32_t i = 0; i < d.ns; i++) if (d.s[i].src == 0 && d.s[i].top_id && pt_runnable(&r, &d.s[i])) { ord[ntr++] = i; gw[i] = xmalloc_zeroed(d.s[i].m, sizeof **gw); }
@@ -372,6 +373,8 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
         if (!nc) { fprintf(stderr, "ds4: ★[restore-b] 料里没有一道是逐层靶序列(%s/ids.txt)的前缀★\n", b.aux); goto out; }
         fprintf(stderr, "ds4: [restore-b] 逐层靶接上 %u / %u 段, rb_auxw %.3g%s\n", nc, ntr, (double)b.auxw, b.auxw > 0.f ? "" : "(只量不训, 对照)");
     }
+    nh = rb_collect_hesit_ids(e, hids, 128);
+    if (!rb_loss_mode(&c, hids, nh, false)) goto out;
     {   /* 预热(③ 的预热原样调用): 最长一题完整走一趟前向 + 反传, 内存峰值开训前量出来; 这趟的梯度清掉 */
         uint32_t lmax = 0;
         if (!pt_pack_warm(e, &c, &r, &d, &lmax)) goto out;
@@ -397,19 +400,27 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
         FILE *kf = fopen(kp, "w");
         for (uint32_t i = 0; kf && i < nev; i++) {   /* 只写诊断趟评过的段 */
             const pt_sample *s = &d.s[eo[i]];
-            for (uint32_t j = 0; j < s->m; j++) fprintf(kf, "%d %.6f\n", s->sids[s->sa0 + j], (double)gw[eo[i]][j]);
+            for (uint32_t j = s->l0; j < s->m; j++) fprintf(kf, "%d %.6f\n", s->sids[s->sa0 + j], (double)gw[eo[i]][j]);
         }
         if (kf) fclose(kf); else fprintf(stderr, "ds4: [restore-b] 写不了 %s(只少一份诊断, 训练照常)\n", kp);
     }
     if (b.mask[0]) { if (!rb_apply_mask(&d, ord, ntr, gw, b.mask, lf)) goto out; }
     else if (b.gap > 0.f) rb_binarize(&d, ord, ntr, gw, b.gap, b.rest, lf);
-    else if (!rb_dec_weight(&d, ord, ntr, gw, &r, lf)) for (uint32_t i = 0; i < ntr; i++) { free(gw[ord[i]]); gw[ord[i]] = NULL; }   /* 不加权: 每位都出梯度 */
+    else if (!rb_dec_weight(&c, &d, ord, ntr, gw, &r, lf)) for (uint32_t i = 0; i < ntr; i++) { free(gw[ord[i]]); gw[ord[i]] = NULL; }   /* 不加权: 每位都出梯度 */
+#ifndef __APPLE__
+    const float rb_hlam = 6.0f;
+#else
+    const float rb_hlam = 0.f;
+#endif
+    fprintf(stderr, "ds4: [restore-b] 默认抗犹豫+决策强化: hesit_kl=%.2f(%u ids), margin=%.2f, dec_boost=%.2f\n", (double)rb_hlam, nh, (double)c.margin, (double)c.dec_boost);
+    if (lf) { fprintf(lf, "rb_default hesit_kl %.2f nh %u margin %.3f dec_boost %.2f\n", (double)rb_hlam, nh, (double)c.margin, (double)c.dec_boost); fflush(lf); }
     uint64_t rs = 0x2545F4914F6CDD1Dull ^ c.seed;
     uint32_t step = 0;
     const double t0 = now_sec();
     for (uint32_t ep = 1; ep <= c.epochs; ep++) {
         rb_shuffle(&d, ord, ntr, &rs);
         r.cont_s = NULL;
+        if (!rb_loss_mode(&c, hids, nh, true)) goto out;
         for (uint32_t b0 = 0; b0 < ntr; b0 += c.batch) {
             const uint32_t b1 = b0 + c.batch < ntr ? b0 + c.batch : ntr;
             double ls = 0; uint32_t nt = 0;
@@ -457,6 +468,7 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
                 fprintf(stderr, "ds4: [restore-b] 步 %u 逐层靶: 敏感方向上剩 %.4f, 不加权剩 %.4f\n", step, as.wtgt > 0 ? as.wres / as.wtgt : 0.0, as.res / as.tgt);
             if (mem >= 0 && mem < RB_MEM_FLOOR_MB) { fprintf(stderr, "ds4: ★[restore-b] 训练中可用内存 %ld MB 低于 %d MB, 停车★\n", mem, RB_MEM_FLOOR_MB); goto out; }
         }
+        if (!rb_loss_mode(&c, hids, nh, false)) goto out;
         rb_dec_begin(e, &r);
         if (!rb_pass(e, &c, &r, w, &d, eo, nev, gw, 0, &kl1)) goto out;
         fprintf(stderr, "ds4: [restore-b] ★轮 %u 末: 全料逐位 KL %.4f(第 0 步 %.4f), %u 步, %.0f s★\n", ep, kl1, kl0, step, now_sec() - t0);
@@ -470,6 +482,7 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
     fprintf(stderr, "ds4: [restore-b] 段 B 已落 %s/ckpt_eNN(amp_L%02u..L%02u.bin + base.fnv)\n", c.out, c.layer_lo, c.layer_hi);
     rc = 0;
 out:
+    (void)rb_loss_mode(&c, hids, nh, false);
     if (lf) fclose(lf);
     rb_aux_close(ax); free(amask); rb_route_free(&rt); rb_anchor_free(&an);
     for (uint32_t i = 0; i < d.ns; i++) free(gw[i]);

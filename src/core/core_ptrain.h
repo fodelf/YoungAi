@@ -267,6 +267,8 @@ bool pt_projected_gradient(const pt_cfg *c, pt_run *r, double *gnorm);
 bool pt_geometry_project(const pt_cfg *c, pt_run *r, pt_geometry *g, double *gnorm);
 double pt_geometry_reference(const pt_geometry *g);
 bool pt_loss_mode(const pt_cfg *c, bool training);
+void pt_loss_hesit_init(ds4_engine *e, const pt_cfg *c);
+void pt_loss_hesit_clear(void);
 bool pt_loss_config(const pt_cfg *c);
 bool pt_loss_is_training(void);
 bool pt_loss_kl(const pt_cfg *c, pt_run *r, ds4_gpu_tensor *g, ds4_gpu_tensor *logits, uint32_t row, uint32_t m, float scale);

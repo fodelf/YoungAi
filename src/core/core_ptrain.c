@@ -278,7 +278,8 @@ int ds4_engine_ptrain(ds4_engine *e, const char *spec) {
     if (!pt_frozen_vq_load(&c)) { pt_run_free(&r); pt_data_free(&d); return 1; }
     r.dec_ids[0] = ds4_token_eos(e); r.dec_ids[1] = ds4_token_think_end(e);   /* 决策位 = 答案里的 EOS / </think>(pt_loss_rows 在 dec_on 期间单独累计) */
     /* 边际项(pt_cfg.margin)从这里起一直开着(训练步 / 梯度检查 / 步 2 都算它), 只有 pt_eval 进出时关再开 ⇒ 留出与"训练前 64 题"仍是纯 KL 口径 */
-    if (!pt_loss_mode(&c, true)) { fprintf(stderr, "ds4: [ptrain] 这个后端不支持所选排序项\n"); pt_run_free(&r); pt_data_free(&d); return 1; }
+    pt_loss_hesit_init(e, &c);
+    if (!pt_loss_mode(&c, true)) { fprintf(stderr, "ds4: [ptrain] 这个后端不支持所选排序项\n"); pt_loss_hesit_clear(); pt_run_free(&r); pt_data_free(&d); return 1; }
     if (c.rankprob > 0.f) fprintf(stderr, "ds4: [ptrain] 概率排序开: λ %.3g，T=1，仅教师严格偏好且学生榜首错排\n", (double)c.rankprob);
     if (c.margin > 0.f) fprintf(stderr, "ds4: [ptrain] 边际项开: λ %.3g, 教师 p1 ≥ %.2f 的位, 目标领先 min(%.2f, 教师 log(p1/p2)) nat\n", (double)c.margin, (double)c.margin_p1, (double)c.margin_gap);
     if (c.dec_boost > 1.f) fprintf(stderr, "ds4: [ptrain] 决策位加权开: dec_boost=%.2f (仅训练期作用于 EOS/</think>, 评估维持纯 KL)\n", (double)c.dec_boost);
@@ -483,6 +484,7 @@ int ds4_engine_ptrain(ds4_engine *e, const char *spec) {
     }
     rc = 0;
 out:
+    pt_loss_hesit_clear();
     if (lf) fclose(lf);
     for (uint32_t k = 0; k < PT_PROBE_SLOTS(&c); k++) free(base[k]);
     free(base); free(ord); free(qs); free(bs); free(ev_prev); free(ev_cur); free(ev_dec); free(ev_m);
