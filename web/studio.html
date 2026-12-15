@@ -1517,7 +1517,7 @@ function showTab(tab) {
   text("page-title", t("tab_" + tab)); $("page-hint").textContent = I18N.zh["hint_" + tab] ? t("hint_" + tab) : "";
   syncShell(tab);
   /* 手机上程序聚焦输入框会直接弹键盘, 盖住半屏: app 外壳不自动聚焦, 用户点输入框才弹 */
-  if (tab === "train") { loadDetail(); if (isApp() && !trainPane) setTrainPane(training() || runs.length ? "prog" : "cfg"); } if (tab === "data") loadData(); if (tab === "chat") { if (!isApp()) inputEl.focus(); loadSessions(); } if (tab === "tasks") loadTasks(); if (tab === "models") loadModels(); if (tab === "mem") loadMem(true); if (tab === "skills") loadSkills(); if (tab === "conns") loadConns(); if (tab === "act") loadAct(); if (tab === "api") loadApi(); if (tab === "monitor") syncMonitor(); if (tab === "more") renderMore(); if (tab === "search") srLoad(); phView(tab === "phone");
+  if (tab === "train") { loadDetail(); if (isApp() && !trainPane) setTrainPane(training() || runs.length ? "prog" : "cfg"); } if (tab === "data") loadData(); if (tab === "chat") { if (!isApp()) inputEl.focus(); loadSessions(); } if (tab === "tasks") loadTasks(); if (tab === "models") loadModels(); if (tab === "mem") loadMem(true); if (tab === "skills") loadSkills(); if (tab === "conns") loadConns(); if (tab === "act") loadAct(); if (tab === "api") loadApi(); if (tab === "monitor") syncMonitor(); else monStop(); if (tab === "more") renderMore(); if (tab === "search") srLoad(); phView(tab === "phone");
 }
 document.querySelectorAll("nav a[data-tab], .tabbar a[data-tab]").forEach(a => a.onclick = () => { location.hash = a.dataset.tab; });
 
@@ -3123,22 +3123,34 @@ $("act-add").onclick = () => { const p = $("act-path").value.trim(); if (!p) ret
    只在监控页开着、且模型在服务时每秒拉一次; 切走或模型停了循环自己停, 不白拉。火花线的一分钟历史在服务端(history), 页面不攒。
    模型没装着时 /metrics 没人答(主进程不转发, 回 404), 所以那时直接显示"没在服务", 不去拉。
    直接起 ds4-server 不带工作台时用的是它自带的 web/monitor.html, 同一份 /metrics 的另一个画法; 改字段两边都要跟 */
-let monRun = false, monAll = false, monLast = null, monFail = 0;
+let monRun = false, monAll = false, monLast = null, monFail = 0, monT = 0, monAbort = null;
 const monLive = () => !!status && status.mode === "serving";
+function monStop() {   /* 切走/模型停: 取消等待中的下一拉, abort 在途请求, 不让隐藏监控页继续干活 */
+  monRun = false; if (monT) { clearTimeout(monT); monT = 0; }
+  if (monAbort) { const a = monAbort; monAbort = null; a.abort(); }
+}
 function syncMonitor() {   /* showTab 与每轮 renderEngine 调: 模型起停时在"没在服务"和读数之间换 */
   const live = monLive();
   $("mon-empty").style.display = live ? "none" : ""; $("mon-body").style.display = live ? "" : "none";
   if (live && curTab() === "monitor") { if (monLast) monRender(monLast); if (!monRun) { monRun = true; monPoll(); } }
+  else monStop();
 }
 async function monPoll() {
   if (curTab() !== "monitor" || !monLive()) { monRun = false; return; }
+  const ac = monAbort = new AbortController();
   try {
-    const r = await fetch(monAll ? "/metrics?requests=all" : "/metrics", { cache: "no-store" });
+    const r = await fetch(monAll ? "/metrics?requests=all" : "/metrics", { cache: "no-store", signal: ac.signal });
     if (!r.ok) throw new Error("HTTP " + r.status);
-    monLast = await r.json(); monFail = 0; monRender(monLast);
+    const j = await r.json();
+    if (monAbort !== ac || curTab() !== "monitor" || !monLive()) return;   /* 切走时已 abort/已换页: 不渲染隐藏页, 不再排下一拉 */
+    monLast = j; monFail = 0; monRender(monLast);
     $("mon-upd").textContent = "";   /* 更新时间顶栏已有, 这里只在断线时说话 */
-  } catch (_) { if (++monFail >= 3) $("mon-upd").textContent = t("mo_lost"); }   /* 换模型时会断几秒: 连错三次才报 */
-  setTimeout(monPoll, 1000);
+  } catch (_) {
+    if (monAbort !== ac || curTab() !== "monitor" || !monLive()) return;   /* abort = 切走, 不是模型断线: 别把 "mo_lost" 记成失败 */
+    if (++monFail >= 3) $("mon-upd").textContent = t("mo_lost");   /* 换模型时会断几秒: 连错三次才报 */
+  }
+  if (monAbort === ac) monAbort = null;
+  if (curTab() === "monitor" && monLive()) monT = setTimeout(monPoll, 1000);
 }
 $("mon-all").onclick = () => { monAll = !monAll; if (monLast) monRender(monLast); };
 const mfmt = (v, d = 0) => v == null || Number.isNaN(v) ? "–" : Number(v).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -3809,7 +3821,7 @@ function openSettings() {
   drawer(false); $("settings").classList.add("on");
   for (const id of ["set-host", "set-port", "set-user", "set-pass", "set-pub"]) delete $(id).dataset.dirty;
   $("set-pass").value = ""; $("set-err").textContent = $("cert-err").textContent = "";
-  loadNet(); loadAmap(); loadPhone(); clearInterval(netT); netT = setInterval(() => { loadNet(); loadPhone(); }, 1500);
+  loadNet(); loadAmap(); loadPhone(); clearInterval(netT); netT = setInterval(() => loadNet(), 1500);   /* 设置弹窗只拉网络状态: 手机状态由手机页/这次打开时拉, 不重复 */
 }
 function closeSettings() { $("settings").classList.remove("on"); clearInterval(netT); netT = 0; }
 /* 高德 key: 存在助理的 secrets/(POST /api/assistant/secret), 页面只知道有没有 */
@@ -3833,12 +3845,13 @@ window.addEventListener("keydown", e => { if (e.key === "Escape" && netT) closeS
    GET /api/phone/status 每 5 s 一份(设置弹窗开着 1.5 s); 开关 = POST enable|disable; 画面 = GET /api/phone/video 的 H.264 Annex-B 裸流,
    页面自己切 NAL 喂 WebCodecs 的 VideoDecoder 画到 canvas; 浏览器没有 WebCodecs / 解码器报错 → 退回 GET /api/phone/screen 每秒一张。
    点一下 = tap, 按住拖 = swipe(坐标按 720×1280 换算); 三键 / 输入 / 打开 app / 装 apk 都是同一张 REST 表, 模型的工具也只走它。 */
-let ph = null, phOn = false, phAbort = null, phDec = null, phPollT = 0, phApps = null;
+let ph = null, phOn = false, phAbort = null, phShotAc = null, phDec = null, phPollT = 0, phPollAc = null, phStatusT = 0, phApps = null;
 function phReady() { return !!(ph && ph.enabled && ph.state === "ready"); }
 function phDims() { return { w: ph && ph.width > 0 ? ph.width : 1080, h: ph && ph.height > 0 ? ph.height : 2400 }; }   /* 真机 1080x2400; 没报 wm size 前用缺省 */
-async function phFetch(op, body, raw) {
+async function phFetch(op, body, raw, signal) {
   const opt = body === undefined ? { cache: "no-store" } : raw ? { method: "POST", headers: { "Content-Type": "application/vnd.android.package-archive" }, body }
     : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  if (signal) opt.signal = signal;
   try { const r = await fetch("/api/phone/" + op, opt); if (op === "screen") return r.ok ? r : { error: "HTTP " + r.status }; const j = await r.json().catch(() => ({ error: "HTTP " + r.status })); if (!r.ok && !j.error) j.error = "HTTP " + r.status; return j; }
   catch (e) { return { error: e.message }; }
 }
@@ -3887,7 +3900,16 @@ function phLayout() {
 }
 window.addEventListener("resize", () => { if (phOn) phLayout(); });
 document.addEventListener("fullscreenchange", () => { if (phOn) phLayout(); });
-function phView(on) { phOn = on; if (on) { phLayout(); loadPhone(); if (phReady()) { phStart(); loadPhoneApps(); } } else { phStop(); delete document.documentElement.dataset.immersive; } }
+function phView(on) {
+  phOn = on;
+  if (on) {
+    phLayout(); loadPhone(); if (phReady()) { phStart(); loadPhoneApps(); }
+    if (!phStatusT) phStatusT = setInterval(() => { if (phOn && curTab() === "phone") loadPhone(); }, 5000);   /* 只在这页拉手机状态: 切走就停 */
+  } else {
+    phStop(); clearInterval(phStatusT); phStatusT = 0;
+    delete document.documentElement.dataset.immersive;
+  }
+}
 $("set-danger").onchange = async e => {
   const on = e.target.checked; e.target.disabled = true;
   if (on && !(await ask(t("ph_confirm"), true, t("ph_on")))) { e.target.checked = false; e.target.disabled = false; return; }
@@ -3921,7 +3943,8 @@ function phStart() {
   const canvas = $("ph-canvas"), ctx = canvas.getContext("2d"); canvas.hidden = false; $("ph-img").hidden = true;
   let sps = null, pps = null, key = false, ts = 0, drawn = 0;
   /* screenrecord 只在屏幕变化时出帧: 桌面静止着, 新看客要等到有东西动才有第一帧(10-13 实撞 7 s 全黑)。先画一张截图垫底, 视频帧一到就盖掉 */
-  phFetch("screen").then(async r => { if (r && r.blob && !drawn) { const bm = await createImageBitmap(await r.blob()); if (!drawn) ctx.drawImage(bm, 0, 0, canvas.width, canvas.height); bm.close(); } }).catch(() => {});
+  const shotAc = phShotAc = new AbortController();
+  phFetch("screen", undefined, undefined, shotAc.signal).then(async r => { if (r && r.blob && phOn && phShotAc === shotAc && !drawn) { const bm = await createImageBitmap(await r.blob()); if (phOn && phShotAc === shotAc && !drawn) ctx.drawImage(bm, 0, 0, canvas.width, canvas.height); bm.close(); } }).catch(() => {});
   phDec = new VideoDecoder({ output: f => { ctx.drawImage(f, 0, 0, canvas.width, canvas.height); f.close(); drawn++; }, error: () => { phStop(); phPollStart(); } });
   try { phDec.configure({ codec: "avc1.42E01E", optimizeForLatency: true, avc: { format: "annexb" } }); } catch (e) { phStop(); phPollStart(); return; }
   const dec = phDec, ac = phAbort = new AbortController();
@@ -3953,15 +3976,20 @@ function phStart() {
 }
 function phStop() {
   if (phAbort) { const a = phAbort; phAbort = null; a.abort(); }
+  if (phShotAc) { const a = phShotAc; phShotAc = null; a.abort(); }
+  if (phPollAc) { const a = phPollAc; phPollAc = null; a.abort(); }
   if (phDec) { try { phDec.close(); } catch (e) {} phDec = null; }
   clearInterval(phPollT); phPollT = 0;
 }
-function phPollStart() {   /* 退路: 每秒一张 PNG */
+function phPollStart() {   /* 退路: 每秒一张 PNG; 切走/手机停就断流, 不留在隐藏页上继续截图 */
   if (phPollT) return;
   $("ph-note").textContent = t("ph_novideo"); $("ph-canvas").hidden = true; $("ph-img").hidden = false;
+  const ac = phPollAc = new AbortController();
   const tick = async () => {
-    const r = await phFetch("screen");
-    if (r && r.blob) { const u = URL.createObjectURL(await r.blob()); const img = $("ph-img"); const old = img.src; img.src = u; if (old) URL.revokeObjectURL(old); $("ph-note").textContent = t("ph_novideo"); }
+    if (!phOn || phPollAc !== ac) return;
+    const r = await phFetch("screen", undefined, undefined, ac.signal);
+    if (phPollAc !== ac || !phOn) return;   /* 切走已 abort: 不把旧图写到隐藏页 */
+    if (r && r.blob) { const u = URL.createObjectURL(await r.blob()); if (phPollAc !== ac || !phOn) { URL.revokeObjectURL(u); return; } const img = $("ph-img"); const old = img.src; img.src = u; if (old) URL.revokeObjectURL(old); $("ph-note").textContent = t("ph_novideo"); }
     else if (r && r.error) $("ph-note").textContent = /no PNG/.test(r.error) ? t("ph_secure") : r.error;   /* 登录/支付页带 FLAG_SECURE: 系统禁止截屏, 不是坏了 */
   };
   tick(); phPollT = setInterval(tick, 1000);
@@ -4047,7 +4075,7 @@ $("cert-del").onclick = async () => {
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(e => console.warn("service worker 没注册上:", e));
 applyI18n();
 authBoot().then(() => {
-  renderChat(); autosize(); loadSessions(); if (curSid) openStream(curSid); loadData(); poll(); setInterval(poll, 2500); setInterval(loadData, 20000); loadPhone(); setInterval(loadPhone, 5000);
+  renderChat(); autosize(); loadSessions(); if (curSid) openStream(curSid); loadData(); poll(); setInterval(poll, 2500); setInterval(loadData, 20000); loadPhone();   /* 手机状态只在手机页/设置打开时拉, 不全局每 5 s 抢 UI */
   (async () => { for (let i = 0; i < 20 && !status && failCount < 4; i++) await new Promise(r => setTimeout(r, 300));
     showTab(curTab() || (status && status.busy ? "train" : "chat")); })();
 });
