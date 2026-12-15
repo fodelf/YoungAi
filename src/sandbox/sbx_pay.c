@@ -26,7 +26,7 @@ static const char *win_cmd = "dumpsys window displays | grep -E 'mCurrentFocus=|
 const char *asst_phone_win_cmd(void) { return win_cmd; }
 
 bool asst_phone_win_parse(const char *win, asst_phone_win *w) {
-    memset(w, 0, sizeof *w); w->ime_top = 1280;
+    memset(w, 0, sizeof *w); w->ime_top = 0;   /* 键盘收起时 0; 屏高由 asst_phone_status 给(真机 2400, 不再写死 1280) */
     if (!win) return false;
     const char *ime = strstr(win, "ITYPE_IME frame=[");   /* 第一行就是现役的; 收起时 visible=false 且没有 visibleFrame */
     if (ime) {

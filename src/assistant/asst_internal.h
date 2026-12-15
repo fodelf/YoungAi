@@ -129,7 +129,7 @@ bool asst_url_host(const char *url, char *host, size_t n);   /* http(s) 地址�
 bool asst_host_private(const char *host);                    /* 本机 / 内网 / 链路本地(sbx_policy.c) */
 
 /* ---------------- 交易审批(sbx_pay.c, 2026-10-16, 方案稿 docs/assistant_approval.md): 云手机上会动手的动作前判"这是不是付款/下单/登录" ---------------- */
-typedef struct { char focus[192], hash[32]; bool secure, ime_shown; int ime_top; } asst_phone_win;   /* 前台: 焦点窗口(包/类全名)、窗口编号(mCurrentFocus 里的; 没焦点窗口时空)、FLAG_SECURE、软键盘 */
+typedef struct { char focus[192], hash[32]; bool secure, ime_shown; int ime_top; } asst_phone_win;   /* 前台: 焦点窗口(包/类全名)、窗口编号(mCurrentFocus 里的; 没焦点窗口时空)、FLAG_SECURE、软键盘(ime_top = 隐藏时 0, 屏高由状态给) */
 typedef struct {
     bool ok;                   /* 读到了手机此刻的前台窗口(没读到 → 守门拒, 不放行) */
     bool deny;                 /* 安全窗口上打字: 直接拒(密码不经模型) */
@@ -292,23 +292,20 @@ bool adb_stream(adb_conn *c, const char *service, const void *in, size_t inlen, 
 bool adb_exec(adb_conn *c, const char *cmd, const void *in, size_t inlen, ds4_buf *out, char *err, size_t errn);   /* "exec:<cmd>" 收满到 out */
 char *adb_shell(const char *ip, int port, const char *cmd, int timeout_ms, char *err, size_t errn);   /* 连-跑-关, 文本结果(malloc, 去尾换行); 失败 NULL */
 
-/* sbx_phone.c: 危险模式开关(~/.ds4/studio/danger) + 手机生命周期(sudo -n <仓库根>/ds4-phone start|stop|status) + 内存门 */
-#define ASST_PHONE_IP "172.31.250.2"     /* ds4-phone 的固定布局(src/sandbox/phone/phone_internal.h) */
-#define ASST_PHONE_PORT 5555
-#define ASST_PHONE_MIN_AVAIL_MB 3072     /* 起手机前: MemAvailable − 手机最小顶 ≥ 这个数(和火狐同一条尺; = src/sandbox/phone PH_MEM_HEADROOM_MB) */
-#define ASST_PHONE_MIN_CAP_MB 2048       /* 手机的最小内存顶(= src/sandbox/phone PH_MEM_MIN_MB); 真正的顶由 ds4-phone 起时按宿主可用内存定, 状态里 cap_mb 是它 */
 typedef struct {
-    bool supported, prepared, enabled, running, adb;
-    char state[16];                      /* off | starting | ready | stopping | error */
+    bool supported, prepared, server, enabled, connected, awake, keyguard;
+    char state[16];                      /* off | disconnected | sleeping | locked | ready | error */
     char err[256];
-    long mem_mb, peak_mb, cap_mb, mem_avail_mb, uptime_s;
-    int pids, width, height, viewers;
-} asst_phone_st;
-void asst_phone_init(void);              /* ds4-train 起时: 开关开着就接上已在跑的 / 拉起; 关着就把残留停掉 */
+    char serial[64], host[64]; int port;
+    int width, height, viewers;
+} asst_phone_st;   /* serial/host/port 来自 adb devices -l; width/height 来自 wm size 的 Physical */
+#include "asst_realadb.h"   /* 外部 adb 通道常量 + 原型; 定义依赖上面的 asst_phone_st */
+void asst_phone_init(void);              /* ds4-train 起时: 开关开着且手机连着就唤醒; 关着不动 */
 void asst_phone_status(asst_phone_st *st);
-bool asst_phone_enable(char *err, size_t errn);
+void asst_phone_refresh(void);           /* 配对/连接/唤醒之后让 1 s 缓存失效, 下一次 status 立刻是真相 */
+bool asst_phone_enable(char *err, size_t errn);   /* 只写 danger 开关 + 连着的手机唤醒一次 */
 bool asst_phone_disable(char *err, size_t errn);
-bool asst_phone_on(void);                /* 开关开 && 手机 ready: 工具表与守门都看它 */
+bool asst_phone_on(void);                /* 开关开 && 手机 ready(连着/醒着/keyguard 没锁): 工具表与守门都看它 */
 char *asst_phone_shell(const char *cmd, int timeout_ms, char *err, size_t errn);
 bool asst_phone_screencap(ds4_buf *png, char *err, size_t errn);
 bool asst_phone_install(const void *apk, size_t n, char *pkg, size_t pn, char *err, size_t errn);
@@ -316,6 +313,7 @@ const char *asst_phone_apps(void);       /* 逗号表: 已装第三方包 + 常�
 void asst_phone_apps_refresh(void);
 void asst_phone_one_app_sh(ds4_buf *b, const char *keep);   /* 一次只开一个 app: 除 keep(NULL = 前台那个)外有进程的第三方包全 force-stop; 接在动作命令后面 */
 void asst_phone_open_cmd(ds4_buf *b, const char *pkg);      /* 开 app 的整条命令 = 清场 + am start(工具与 REST 共用这一份) */
+
 /* sbx_phone_video.c: screenrecord 的 H.264 裸流 → 每个看客一条 HTTP 连接(接管 fd); 没人看 5 s 后停录 */
 void asst_phone_video_attach(int fd);
 int asst_phone_video_viewers(void);
@@ -323,6 +321,9 @@ size_t asst_phone_nal_split(const unsigned char *p, size_t n, size_t *starts, si
 /* tool_phone.c: 模型的六个 phone_* 工具 */
 bool asst_phone_tool(const char *name);
 bool asst_phone_build_open(const asst_tctx *c, ds4_buf *b);   /* phone_open 的 schema(app 枚举随手机变) */
+bool asst_phone_build_screen(const asst_tctx *c, ds4_buf *b);   /* 描述里的宽高/抽屉坐标随手机变 */
+bool asst_phone_build_tap(const asst_tctx *c, ds4_buf *b);
+bool asst_phone_build_swipe(const asst_tctx *c, ds4_buf *b);
 char *asst_phone_tool_exec(const char *sid, const char *tool, const char *args, int *ok);
 char *asst_phone_ui_text(const char *xml);   /* uiautomator 的 XML → 给模型看的元素表(单测用) */
 char *asst_phone_ui_json(const char *xml);   /* → REST 的 {elements:[…]} */

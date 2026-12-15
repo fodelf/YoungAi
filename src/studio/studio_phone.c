@@ -1,6 +1,7 @@
-/* studio_phone.c — 云手机的 REST(方案稿 docs/assistant_phone.md §3.2): 页面、模型工具、你的脚本三方都只走这张表, 没有私路。
- * 全部在主进程端口、过登录闸(studio_auth.c 拦 /api/…); 手机没开 → 409 phone_off。/api/phone/video 是长连接, 走接管(studio_main.c)不走这里。
- * 出错会怎样: 开关打不开(没准备/内存不够)→ 400 带原因; adb 命令失败 → 502 带原因; 装 apk 失败 → 400 带 pm 的话。 */
+/* studio_phone.c — 真手机的 REST(11-30, 方案稿 docs/assistant_phone.md §3.2): 页面、模型工具、你的脚本三方都只走这张表, 没有私路。
+ * 全部在主进程端口、过登录闸(studio_auth.c 拦 /api/…); 手机没开/没连/锁着/睡着 → 409 phone_off。/api/phone/video 是长连接, 走接管(studio_main.c)不走这里。
+ * 新增 session(无线配对+连接): POST {host, pairport, code, connectport} → adb pair → adb connect → 立刻刷状态; wake 唤醒一次(真机不插电, stayon 不持久)。
+ * 出错会怎样: 开关打不开 → 400 带原因; 配对/连接/唤醒失败 → 400 带 adb 的话; adb 命令失败 → 502 带原因; 装 apk 失败 → 400 带 pm 的话。 */
 #include "studio_internal.h"
 #include "../assistant/asst_internal.h"
 #include <ctype.h>
@@ -11,9 +12,8 @@ static int jerr(ds4_buf *out, int code, const char *msg) { ds4_buf_puts(out, "{\
 
 static void status_json(ds4_buf *out) {
     asst_phone_st st; asst_phone_status(&st);
-    ds4_buf_printf(out, "{\"supported\":%s,\"prepared\":%s,\"enabled\":%s,\"state\":\"%s\",\"running\":%s,\"adb\":%s,\"mem_mb\":%ld,\"peak_mb\":%ld,\"cap_mb\":%ld,\"mem_avail_mb\":%ld,\"uptime_s\":%ld,\"pids\":%d,\"width\":%d,\"height\":%d,\"viewers\":%d,\"err\":",
-                   st.supported ? "true" : "false", st.prepared ? "true" : "false", st.enabled ? "true" : "false", st.state, st.running ? "true" : "false", st.adb ? "true" : "false",
-                   st.mem_mb, st.peak_mb, st.cap_mb, st.mem_avail_mb, st.uptime_s, st.pids, st.width, st.height, st.viewers);
+    ds4_buf_printf(out, "{\"supported\":%s,\"prepared\":%s,\"server\":%s,\"enabled\":%s,\"connected\":%s,\"awake\":%s,\"keyguard\":%s,\"state\":\"%s\",\"serial\":\"%s\",\"host\":\"%s\",\"port\":%d,\"width\":%d,\"height\":%d,\"viewers\":%d,\"err\":",
+                   st.supported ? "true" : "false", st.prepared ? "true" : "false", st.server ? "true" : "false", st.enabled ? "true" : "false", st.connected ? "true" : "false", st.awake ? "true" : "false", st.keyguard ? "true" : "false", st.state, st.serial, st.host, st.port, st.width, st.height, st.viewers);
     ds4_json_escape(out, st.err); ds4_buf_putc(out, '}');
 }
 
@@ -35,11 +35,31 @@ int tr_phone_api(const tr_req *rq, ds4_buf *out, const char **ctype) {
     const bool post = !strcmp(rq->method, "POST");
     char err[256] = "";
     if (!strcmp(op, "status")) { status_json(out); return 200; }
+    /* session: 无线调试配对 → 连接 → 立刻刷状态; 没给 code 就只连接(已配过的设备) */
+    if (!strcmp(op, "session")) {
+        if (!post) return jerr(out, 405, "POST");
+        char host[128], code[64] = ""; if (!tr_body_get(rq, "host", host, sizeof host) || !host[0]) return jerr(out, 400, "host");
+        long pp = 0, cp = 0; if (!num(rq, "pairport", &pp) || !num(rq, "connectport", &cp) || pp < 1 || pp > 65535 || cp < 1 || cp > 65535) return jerr(out, 400, "pairport,connectport");
+        tr_body_get(rq, "code", code, sizeof code);
+        asst_phone_st st; asst_phone_status(&st);
+        if (!st.supported) return jerr(out, 400, st.err);
+        if (code[0]) { if (!asst_realadb_pair(host, (int)pp, code, err, sizeof err)) return jerr(out, 400, err); }
+        if (!asst_realadb_connect(host, (int)cp, err, sizeof err)) return jerr(out, 400, err);
+        asst_phone_refresh(); status_json(out); return 200;
+    }
+    /* wake: 唤醒真机一次; 没连/失败 → 400; 成功 → 状态(可能仍是 locked, secure keyguard 要用户自己解锁) */
+    if (!strcmp(op, "wake")) {
+        if (!post) return jerr(out, 405, "POST");
+        asst_phone_st st; asst_phone_status(&st);
+        if (!st.connected || !st.serial[0]) return jerr(out, 400, st.err[0] ? st.err : "no real phone connected");
+        if (!asst_realadb_wake(st.serial, err, sizeof err)) return jerr(out, 400, err);
+        asst_phone_refresh(); status_json(out); return 200;
+    }
     if (!strcmp(op, "enable") || !strcmp(op, "disable")) {
         if (!post) return jerr(out, 405, "POST");
         const bool ok = !strcmp(op, "enable") ? asst_phone_enable(err, sizeof err) : asst_phone_disable(err, sizeof err);
         if (!ok) return jerr(out, 400, err);
-        status_json(out); return 200;
+        asst_phone_refresh(); status_json(out); return 200;
     }
     if (!asst_phone_on()) return jerr(out, 409, "phone_off");
     if (!strcmp(op, "screen")) {

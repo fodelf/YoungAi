@@ -259,16 +259,11 @@ bool anthropic_sse_stream_update(int fd, server *s, const request *r, const char
         if (tool) {
             if (!anthropic_sse_close_block_live(fd, id, st)) return false;
             st->emit_pos = (size_t)(tool - raw);
-            /* On normal token-by-token updates, switch from hidden text to a
-             * live tool_use projection as soon as the DSML block starts.  On
-             * final catch-up from plain text, leave the block for the existing
-             * final emitter so old non-incremental behavior stays unchanged. */
-            if (!final &&
-                anthropic_tool_stream_init(&st->tool, raw, raw_len, st->emit_pos)) {
-                st->mode = ANTH_STREAM_TOOL;
-            } else {
-                st->mode = ANTH_STREAM_SUPPRESS;
-            }
+            /* 工具块在生成期一律扣住: 流式先露出的 tool_use 可能被最终解析
+             * 判整块无效(写坏的闭标签/参数), 而 Anthropic 流没法撤回已经
+             * 发出的 tool_use; 结构化 tool_use 只在收尾解析通过后发, 坏块
+             * 退回正文而不是 error 事件(Claude Code 不把它当可重试错误)。 */
+            st->mode = ANTH_STREAM_SUPPRESS;
         } else if (final) {
             if (!anthropic_sse_close_block_live(fd, id, st)) return false;
             st->mode = ANTH_STREAM_SUPPRESS;

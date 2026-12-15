@@ -372,7 +372,8 @@ void v41_kvreuse_save_end(const ds4_v41_state *st, const int32_t *prompt, uint32
 uint32_t v41_kvreuse_restore(ds4_v41_state *st, const int32_t *prompt, uint32_t np, const uint64_t *sig);
 void v41_kvreuse_drop(void);   /* 作废检查点但留着它的提示 token(ds4_engine_v41_kv_stale_prompt 取, 切换插件后预热用) */
 void v41_kvreuse_release_all(void);   /* 引擎关: 两个槽的显存 + tok/sig 全释放 */
-void v41_kvreuse_trim(void);          /* 余量为 0: 回收两个槽, 下一条请求冷预填 */
+uint64_t ds4_runtime_mem_available_bytes(void);   /* /proc MemAvailable; 读不到 UINT64_MAX = 不判低 */
+void v41_kvreuse_trim(void);          /* 余量为 0: <3GB 先把 N-2 槽写盘再放显存; 3-5GB 回收, 下一条请求冷预填 */
 #define DS4_V41_LOGIT_LOG 1024   /* 逐步 logits 指纹最多记几步(core_v41_sample.c) */
 void v41_logit_log_reset(void);
 extern int g_ds4_v41_lanes;   /* 合批缓存段按路分流(core_v41_multi.c); --no-lanes 关(A/B 用) */

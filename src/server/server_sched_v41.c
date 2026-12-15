@@ -5,8 +5,9 @@
  * 客户端看到的字节与单请求路一样; token 从引擎的请求态出口来(ds4_v41_api.h 的 ds4_v41_req_* / ds4_v41_multi_step)。
  * 时间片: 预填一块用时 T, 之后解码步累计 ≥ T 才轮到下一块 —— 预填与解码各半(batch.md 唯一的策略常量; 全让预填 ⇒ 解码路
  * 每 2 s 才出 1 个 token, 全让解码 ⇒ 后来的请求首 token 无限期)。没预填时解码连跑, 没解码时预填连跑。
- * 准入按内存: 开一条请求的预填要 MemAvailable ≥ 2 × 预填峰值字节(引擎按分配式算, ds4_v41_req_prefill_bytes; 倍数余量给后端暂存与
- * 索引草稿翻倍的瞬态); 不够就让它在队列里等(不 503), 已在跑的请求继续; 一个都没在跑还不够 = 这条请求本身装不下, 回错。
+ * 准入按内存(2026-12-12 改): 开一条请求的预填按真实 MemAvailable 字节 vs ds4_v41_req_prefill_bytes 峰值字节;
+ * 2×峰值只是后端暂存/索引草稿翻倍的余量账, 真正硬地板是预填后仍 ≥ SERVER_V41_MEM_FLOOR_MB(看门狗2500+后端512),
+ * 2× 够或地板够任一就准入; 不够就让它在队列里等(不 503), 已在跑的请求继续; 一个都没在跑还不够 = 这条请求本身装不下, 回错。
  * 没有的(如实): 投机(每路每步 1 个 token; 第二期); 跨请求前缀缓存; 上下文满按 length 收(与单请求路同)。 */
 #include "server_internal.h"
 
@@ -52,13 +53,24 @@ static bool lane_admit(server *s, v41_lane *lanes, int cap, int *nl, uint64_t *o
 static bool sched_prefill(server *s, v41_lane *P, int *nl, int n_dec, double *t_chunk, double *t_dec) {
     v41_gen *g = &P->g; job *j = P->j;
     if (P->phase == 1) {
-        const long avail = server_mem_available_mb();
-        const uint64_t peak_mb = (ds4_v41_req_prefill_bytes(g->prompt_tokens) + ds4_v41_images_bytes(j->req.images)) >> 20;
-        if (avail >= 0 && (uint64_t)avail < 2u * peak_mb) {
+        /* 真实字节口径(2026-12-12): 与单 worker 的 server_v41_mem_admit 同一条公式 ——
+         * 2×peak 或“预填后仍 ≥ 看门狗2500+后端512 地板”任一满足。MB 截断会把 6301 MB 判死,
+         * 这里按 kB×1024 比, 6301/6297/6281/6316 对 3159 MB 峰值都够 floor(3024 MB)。 */
+        const uint64_t avail_bytes = ds4_runtime_mem_available_bytes();
+        const uint64_t peak_bytes = ds4_v41_req_prefill_bytes(g->prompt_tokens) + ds4_v41_images_bytes(j->req.images);
+        const uint64_t need_bytes = 2ull * peak_bytes;
+        const uint64_t floor_bytes = (uint64_t)SERVER_V41_MEM_FLOOR_MB * 1024ull * 1024ull;
+        const bool insufficient = avail_bytes != UINT64_MAX &&
+                                  avail_bytes < need_bytes &&
+                                  !(avail_bytes >= peak_bytes && avail_bytes - peak_bytes >= floor_bytes);
+        if (insufficient) {
             if (n_dec > 0) return false;   /* 等解码道退出腾内存 */
             server_mem_diag();   /* 同上: 归属读数先落, 不只报公式 */
-            server_log(DS4_LOG_DEFAULT, "ds4-server: %s ctx=%s 预填要 %llu MB 峰值(准入 2 倍), 余量只有 %ld MB, 装不下",
-                       j->req.kind == REQ_CHAT ? "chat" : "completion", g->ctx_span, (unsigned long long)peak_mb, avail);
+            const uint64_t after_peak = avail_bytes >= peak_bytes ? avail_bytes - peak_bytes : 0;
+            server_log(DS4_LOG_DEFAULT, "ds4-server: %s ctx=%s 预填峰值 %llu MiB(2×=%llu MiB), 余量 %llu MiB, 预填后只剩 %llu MiB < 地板 %u MiB, 装不下",
+                       j->req.kind == REQ_CHAT ? "chat" : "completion", g->ctx_span,
+                       (unsigned long long)(peak_bytes >> 20), (unsigned long long)(need_bytes >> 20),
+                       (unsigned long long)(avail_bytes >> 20), (unsigned long long)(after_peak >> 20), SERVER_V41_MEM_FLOOR_MB);
             lane_finish(P, 1); (*nl)--;   /* rc≠0 且没出过 token = 预填失败响应 */
             return true;
         }
@@ -69,9 +81,9 @@ static bool sched_prefill(server *s, v41_lane *P, int *nl, int n_dec, double *t_
         if (reused) server_log(DS4_LOG_PREFILL, "ds4-server: V4.1 并发路接检查点 %u/%d token", reused, g->prompt_tokens);
         P->phase = 2;
         mon_prefill(s, j->mon, g->prompt_tokens, 0, g->max_tokens);   /* 监控: 这条道开始读提示(准入等待不算读) */
-        server_log(DS4_LOG_PREFILL, "ds4-server: %s ctx=%s%s%s prompt start (V4.1 并发预填, decode_max=%d, 余量 %ld MB, 峰值 %llu MB, 同批解码 %d 路)",
+        server_log(DS4_LOG_PREFILL, "ds4-server: %s ctx=%s%s%s prompt start (V4.1 并发预填, decode_max=%d, 余量 %llu MiB, 峰值 %llu MiB, 同批解码 %d 路)",
                    j->req.kind == REQ_CHAT ? "chat" : "completion", g->ctx_span, g->req_flags[0] ? " " : "", g->req_flags,
-                   g->max_tokens, avail, (unsigned long long)peak_mb, n_dec);
+                   g->max_tokens, (unsigned long long)(avail_bytes >> 20), (unsigned long long)(peak_bytes >> 20), n_dec);
     }
     const double t0 = now_sec();
     const int rc = ds4_v41_req_prefill_step(P->r);

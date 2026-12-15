@@ -1,9 +1,8 @@
-/* sbx_phone_video.c — 云手机的视频流: 手机自带的 screenrecord 吐 H.264 Annex-B 裸流, 这里切 NAL、记住参数集与当前 GOP, 扇出给每个看客(方案稿 §3.1)。
- * 为什么服务端不解码不封装: 浏览器自带 WebCodecs 能直接解 Annex-B 的 H.264; 我们只搬字节。
- * 一条录屏流, N 个看客: 第一个看客来时起读流线程(adb exec: screenrecord …), 最后一个走后 5 s 停; screenrecord 最多录 180 s, 到时限自动重开(两段之间丢的只是几帧)。
- * 新看客立刻有画面: 发 SPS + PPS + 从最近一个 IDR 起的全部 NAL(GOP 缓存, 关键帧间隔 10 s × 1.5 Mbps ≈ 2 MB 上限), 解码器一口气追平。
- * 慢看客不拖累别人: 每个 fd 非阻塞发, 发不动(EAGAIN)就当它断了。
- * 出错会怎样: 手机没 ready → 回 503 一行; screenrecord 起不来(Codec2 没开)→ 看客收到头后很快被关, 页面退回截图轮询。 */
+/* sbx_phone_video.c — 真手机的视频流(11-30): 手机自带的 screenrecord 吐 H.264 Annex-B 裸流, 这里切 NAL、记参数集与 GOP、扇出给每个看客。
+ * 为什么服务端不解码不封装: 浏览器自带 WebCodecs 解 Annex-B; 我们只搬字节。
+ * 一条录屏流, N 个看客: 第一个看客来时起读流线程; 最后一个走后 5 s 停; screenrecord 最多 180 s, 到时限自动重开(两段之间丢几帧)。
+ * 尺寸按真机状态: 1080x2400(redroid 720x1280 不再走这条); 唤醒与录屏同一个 adb 命令 —— 真机实撞分开跑时唤醒后秒级回 Dozing, screenrecord 回 UNASSIGNED_LAYER_STACK。
+ * 出错会怎样: 手机没 ready → 503; 录屏起不来 → 看客收到头后很快被关, 页面退回截图轮询(锁着的屏截图是黑色 PNG, 页面仍可显示状态)。 */
 #include "../assistant/asst_internal.h"
 #include <errno.h>
 #include <sys/socket.h>
@@ -12,7 +11,8 @@
 
 #define GOP_MAX (4u << 20)
 #define IDLE_STOP_S 5
-#define RECORD_CMD "screenrecord --output-format=h264 --size 720x1280 --bit-rate 1500000 --time-limit 180 -"
+#define RA_BITRATE 1500000
+#define RA_TIME_LIMIT 180
 
 typedef struct viewer { int fd; struct viewer *next; } viewer;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -79,11 +79,10 @@ static void *reader(void *arg) {
         pthread_mutex_lock(&mu);
         if (nviewers == 0 && time(NULL) - last_gone >= IDLE_STOP_S) { running = false; sps.len = pps.len = gop.len = pending.len = 0; pthread_mutex_unlock(&mu); return NULL; }
         pthread_mutex_unlock(&mu);
-        adb_conn c; char err[256];
-        if (!adb_connect(&c, ASST_PHONE_IP, ASST_PHONE_PORT, 15000, err, sizeof err)) { sleep(1); continue; }
+        asst_phone_st st; asst_phone_status(&st); char err[256];
+        if (!st.connected || !st.serial[0]) { sleep(1); continue; }
         pending.len = 0;
-        adb_stream(&c, "exec:" RECORD_CMD, NULL, 0, sink, NULL, err, sizeof err);   /* 180 s 到时限 / 看客走光 / 手机没了 都从这里回来 */
-        adb_close(&c);
+        asst_realadb_record(st.serial, st.width, st.height, RA_BITRATE, RA_TIME_LIMIT, sink, NULL, err, sizeof err);   /* 唤醒+录屏同一命令; 180 s 到时限 / 看客走光 / 手机没了 都从这里回来 */
     }
 }
 

@@ -256,19 +256,16 @@ void test_openai_tool_stream_sends_partial_arguments(void) {
     const char *text = strstr(out, "\"content\":\"Before.\"");
     const char *tool = strstr(out, "\"tool_calls\"");
     const char *key = strstr(out, "\\\"command\\\":\\\"");
-    const char *partial = strstr(out, "\"arguments\":\"echo partial\"");
-    const char *rest = strstr(out, "\"arguments\":\" done\"");
+    const char *args = strstr(out, "echo partial done");
     int tool_id_count = 0;
     for (const char *p = out; (p = strstr(p, "\"id\":\"call_")) != NULL; p++) tool_id_count++;
     TEST_ASSERT(text != NULL);
     TEST_ASSERT(tool != NULL);
     TEST_ASSERT(key != NULL);
-    TEST_ASSERT(partial != NULL);
-    TEST_ASSERT(rest != NULL);
+    TEST_ASSERT(args != NULL);   /* 工具块在生成期扣住, 收尾一次发出完整参数 */
     TEST_ASSERT(strstr(out, calls.v[0].id) != NULL);
     TEST_ASSERT(text < tool);
-    TEST_ASSERT(tool < partial);
-    TEST_ASSERT(partial < rest);
+    TEST_ASSERT(tool < args);
     TEST_ASSERT(tool_id_count == 1);
     TEST_ASSERT(strstr(out, DS4_TOOL_CALLS_START) == NULL);
     TEST_ASSERT(strstr(out, DS4_PARAM_START) == NULL);

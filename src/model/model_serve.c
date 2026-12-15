@@ -14,12 +14,13 @@
 #include <unistd.h>
 
 #define TR_SERVE_BUDGET_MB 110000     /* 引擎常驻预算(spark 121 GB: 主干 106.5 GiB 进缓存, 三塔挤在外面, 服务不用它们) */
-#define TR_SERVE_MIN_AVAIL_MB 100000  /* 起服前机器要空到这个数, 否则装不下 */
+#define TR_SERVE_MIN_AVAIL_MB 105000  /* ★12-02 用户令★: 重启前机器余量要 >105 GB(105000 MB), 否则装不下 */
 /* 装完后的余量地板(在分请求缓冲之前量) = 看门狗红线 × 2: 红线才是假死线, 多留一条请求的量; 每条请求的预填峰值由服务端准入单独管(不够拒那条, 不假死)。
  * 10-14 实撞: 原来手写 10000, 云手机(≈2.5 GB)一起跑余量 9196 就把起得好好的模型杀了, 而白天它在 6.9 GB 上跑了一整天没事。 */
 #define TR_SERVE_FLOOR_MB (2 * TR_WD_KILL_MB)
 #define TR_UP_TRIES 120               /* 等 /v1/models 可达: 120 × 5 s = 10 分钟(冷启拷 106 GB 到页缓存约 1.5 分钟; 盘慢的机器给足) */
-#define TR_RESTART_RECOVER_TRIES 24   /* 2026-11-16 实撞: 停旧服后 GPU/CUDA 上下文回收不是瞬间, MemAvailable 2896 MB < 100000 闸, 重启没起; 等 24×5 s=120 s 给余量回升 */
+#define TR_RESTART_RECOVER_TRIES 10   /* ★12-02 用户令★: 崩后等 10 分钟; 每分钟(60 s)读一次 MemAvailable, 到 >105 GB 才起 */
+#define TR_RESTART_RECOVER_SLEEP_S 60 /* 每分钟监控的采样间隔 */
 #define TR_SMOKE_PROMPT "{\"model\":\"deepseek-chat\",\"temperature\":0,\"max_tokens\":48,\"messages\":[{\"role\":\"user\",\"content\":\"用一句话解释什么是市盈率(PE), 并说明它偏高通常意味着什么。\"}]}"
 
 static struct { pthread_mutex_t mu; tr_model_phase phase; pid_t pid; int port; } g = { PTHREAD_MUTEX_INITIALIZER, TR_MODEL_IDLE, 0, 0 };
@@ -74,7 +75,16 @@ static void *watchdog(void *arg) {
             tr_child_kill(pid); break;
         }
     }
-    pthread_mutex_lock(&g.mu); if (g.pid == pid) { g.pid = 0; g.phase = TR_MODEL_IDLE; } pthread_mutex_unlock(&g.mu);
+    pthread_mutex_lock(&g.mu); const int port = g.port; const tr_model_phase prev = g.phase; if (g.pid == pid) { g.pid = 0; g.phase = TR_MODEL_IDLE; } pthread_mutex_unlock(&g.mu);
+    /* ★模型因内存低被看门狗杀或自己崩了, 不能让它停着: 先杀浏览器, 再按起跑清单自动重启★;
+     * 显式停(训练/换装/页面停, 此前已置 STOPPING) 不自动起 */
+    if (prev == TR_MODEL_STOPPING) return NULL;
+    char lp2[TR_PATH + 96]; tr_ui_log_path("serve", lp2, sizeof lp2);
+    FILE *lf2 = fopen(lp2, "a");
+    char err[256] = {0};
+    if (tr_model_start(port, true, err, sizeof err)) tr_logf(lf2, "★看门狗杀后自动重启模型: 页面 loading 等余量回升后起★");
+    else tr_logf(lf2, "★自动重启没排上: %s★", err[0] ? err : "已有一个起服在跑");
+    if (lf2) fclose(lf2);
     return NULL;
 }
 
@@ -189,15 +199,22 @@ typedef struct { int port; bool restart; } start_arg;
 static void *start_thread(void *arg) {
     start_arg *a = arg;
     char lp[TR_PATH + 96]; tr_ui_log_path("serve", lp, sizeof lp);
-    FILE *log = fopen(lp, "w");
+    FILE *log = fopen(lp, "a");   /* ★12-02: 追加, 不截掉同一秒 watchdog 刚写的杀因★ */
     if (a->restart) {
+        /* 重启模型前先杀活着的浏览器(chrome/chromium/firefox): 它们占内存和 GPU 工作集, 不先杀会卡内存闸 */
+        static const char *const browsers[] = { "chrome", "chromium", "firefox", NULL };
+        for (int i = 0; browsers[i]; i++) {
+            const int n = tr_proc_kill(browsers[i], SIGKILL);
+            if (n) tr_logf(log, "重启模型前杀浏览器: %s ×%d", browsers[i], n);
+        }
         tr_model_stop_sync(log);
         /* 2026-11-16 实撞: 停服后 MemAvailable 2896 MB(地板 100000), 直接起会"不起"; 强杀后 GPU/CUDA 上下文要过一会儿才回。
          * 保持 STOPPING(=页面 loading), 等余量到闸再起; 等够 120 s 仍不够就照 start_sync 的闸失败并回 IDLE。 */
         set_phase(TR_MODEL_STOPPING);
         int waited = 0; long avail = tr_mem_avail_mb();
-        while (avail >= 0 && avail < TR_SERVE_MIN_AVAIL_MB && waited < TR_RESTART_RECOVER_TRIES) { sleep(5); waited++; avail = tr_mem_avail_mb(); }
-        tr_logf(log, "重启等余量: %ld MB(地板 %d), 等了 %d×5 s", avail, TR_SERVE_MIN_AVAIL_MB, waited);
+        /* ★12-02 算法: 崩后最多等 10 分钟, 每分钟(60 s)采一次; 余量仍 <105 GB 才继续等★ */
+        while (avail >= 0 && avail < TR_SERVE_MIN_AVAIL_MB && waited < TR_RESTART_RECOVER_TRIES) { sleep(TR_RESTART_RECOVER_SLEEP_S); waited++; avail = tr_mem_avail_mb(); }
+        tr_logf(log, "重启等余量: %ld MB(闸 %d), 等了 %d×%d s", avail, TR_SERVE_MIN_AVAIL_MB, waited, TR_RESTART_RECOVER_SLEEP_S);
     }
     tr_model_start_sync(a->port, log);
     if (log) fclose(log);

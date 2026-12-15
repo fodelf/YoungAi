@@ -110,8 +110,13 @@ void append_tool_call_deltas_json(buf *b, const tool_calls *calls, const char *i
 bool http_response(int fd, bool enable_cors, int code, const char *type, const char *body);
 bool http_response_n(int fd, bool enable_cors, int code, const char *type, const char *body, size_t body_len);
 bool http_error(int fd, bool enable_cors, int code, const char *msg);
-/* 单 worker 内存准入(server_buf.c): 真实 /proc MemAvailable + 2 × 预填峰值字节 */
+/* 单 worker 内存准入(server_buf.c, 2026-12-12): 真实 /proc MemAvailable 字节 + 预填峰值字节,
+ * 2×峰值之外还留看门狗地板 —— 2× 只是余量账, 不是硬门槛; 预填后必须剩 SERVER_V41_MEM_FLOOR_MB,
+ * 否则进引擎就是把 2500 MB 看门狗线当赌注。 */
+#define SERVER_V41_BACKEND_RESERVE_MB 512   /* 后端暂存/索引草稿的保守预留 */
+#define SERVER_V41_MEM_FLOOR_MB 3024         /* 外部看门狗 2500 MB + 后端 512 MB */
 long server_mem_available_mb(void);
+uint64_t ds4_runtime_mem_available_bytes(void);   /* /proc MemAvailable kB×1024; UINT64_MAX = 不判 */
 bool server_v41_mem_admit(server *s, job *j, char *err, size_t errn);
 /* 内存不够时落一张归属读数(server_buf.c): 主机 /proc/meminfo + 主机进程 VmHWM/VmRSS 前几名 +
  * GPU compute-app 显存(NVML; GB10 统一内存的真占用不在 ps RSS 里)。只在准入失败那一次调用。 */

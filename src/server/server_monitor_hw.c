@@ -273,9 +273,15 @@ void mon_hw_sample(mon_hw_now *h, const mon_hw_static *st) {
 
 static void *sampler_main(void *arg) {
     struct server_monitor *m = arg;
+    static bool low_diagged = false;
     for (;;) {
         mon_hw_now now;
         mon_hw_sample(&now, &m->hw_static);
+        /* 内存低到地板以下时记一次占用者(谁在吃内存/显存): 只在进入低区记一次, 回升后清零, 不每秒刷屏 */
+        const long avail_mb = server_mem_available_mb();
+        if (avail_mb >= 0 && avail_mb < 5000) {
+            if (!low_diagged) { low_diagged = true; server_mem_diag(); }
+        } else low_diagged = false;
         double tok_s, tok_s_mean, prefill;
         mon_live_rates(m, &tok_s, &tok_s_mean, &prefill);
         pthread_mutex_lock(&m->mu);

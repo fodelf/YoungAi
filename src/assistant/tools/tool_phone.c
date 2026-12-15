@@ -129,7 +129,7 @@ char *asst_phone_texts(const char *xml) {
 static char *wx_tree(const char *focus, const char *shot_rel, char *note, size_t nn) {
     if (strncmp(focus, "com.tencent.mm/", 15) && strncmp(focus, "PopupWindow:", 12)) return NULL;   /* 弹出窗口: 底下是谁由 tool_phone_wx.c 看 mFocusedApp 定 */
     char err[256]; char *dump = asst_phone_shell(asst_phone_wx_cmd(), 20000, err, sizeof err);
-    if (!dump) { snprintf(note, nn, "could not read WeChat's view tree: %s", err); return NULL; }
+    if (!dump) { snprintf(note, nn, "could not read WeChat's view tree: %.160s", err); return NULL; }
     ds4_img im = {0}; char ie[128];
     if (shot_rel[0]) { char path[ASST_PATH + 96]; snprintf(path, sizeof path, "%s/%s", asst_ws, shot_rel); if (!img_load(path, &im, ie, sizeof ie)) im.rgb = NULL; }
     char *x = asst_phone_wx_xml(dump, focus, im.rgb, im.w, im.h, note, nn);
@@ -140,7 +140,7 @@ static char *wx_tree(const char *focus, const char *shot_rel, char *note, size_t
 /* ---- 看一眼: 截图落工作区 + 元素表 + 键盘 ---- */
 /* 截图可以没有(登录/支付这类 FLAG_SECURE 窗口系统禁止截屏, screencap 回 0 字节, 10-13 淘宝闪购登录页实撞), 控件树不受它限制 —— 两样各自尽力, 有一样就算成功 */
 static char *look(int *ok) {
-    char err[256] = "", err2[256] = ""; ds4_buf png = {0};
+    char err[256] = "", err2[256] = ""; ds4_buf png = {0}; asst_phone_st st; asst_phone_status(&st);   /* 宽高/键盘范围按真机状态(1080x2400), 不再写死 720x1280 */
     const bool shot = asst_phone_screencap(&png, err, sizeof err);
     char rel[64] = ""; bool saved = false;
     if (shot) {
@@ -162,11 +162,12 @@ static char *look(int *ok) {
     if (wx) ds4_buf_puts(&b, "elements below are WeChat's built-in layout table (exact positions; WeChat hides its UI tree). Names, messages and search results are not in it: read them from the screenshot.\n");
     else if (wnote[0]) ds4_buf_printf(&b, "note: %s\n", wnote);
     if (tree) { char *t = asst_phone_ui_text(xml); ds4_buf_puts(&b, t); free(t); }
-    else ds4_buf_printf(&b, "elements: none (%s)\n", xml ? "this screen exposes no UI tree; work from the screenshot: 720x1280, origin top-left, y grows downward" : err2);
+    else if (xml) ds4_buf_printf(&b, "elements: none (this screen exposes no UI tree; work from the screenshot: %dx%d, origin top-left, y grows downward)\n", st.width, st.height);
+    else ds4_buf_printf(&b, "elements: none (%s)\n", err2);
     frame_set(tree ? xml : NULL, have ? k.focus : "");
     if (saved) { snprintf(g_frame.shot, sizeof g_frame.shot, "%s", rel); snprintf(g_frame.shot_focus, sizeof g_frame.shot_focus, "%s", have ? k.focus : ""); g_frame.shot_t = g_frame.t; }
     free(xml);
-    if (have && k.ime_shown) ds4_buf_printf(&b, "keyboard: shown, covering y %d..1280. Its keys only type; its enter key inserts a newline or confirms the field. To send/submit, tap the app's own button, which sits above y %d.\n", k.ime_top, k.ime_top);
+    if (have && k.ime_shown) ds4_buf_printf(&b, "keyboard: shown, covering y %d..%d. Its keys only type; its enter key inserts a newline or confirms the field. To send/submit, tap the app's own button, which sits above y %d.\n", k.ime_top, st.height, k.ime_top);
     else ds4_buf_puts(&b, "keyboard: hidden\n");
     *ok = saved || tree;
     return ds4_buf_take(&b);
@@ -218,8 +219,10 @@ char *asst_phone_type_cmd(const char *text) {
 bool asst_phone_build_open(const asst_tctx *c, ds4_buf *b) {
     (void)c;
     const char *apps = asst_phone_apps(); if (!apps[0]) return false;
+    asst_phone_st st; asst_phone_status(&st);
+    const int w = st.width > 0 ? st.width : ASST_PHONE_W_DEFAULT, h = st.height > 0 ? st.height : ASST_PHONE_H_DEFAULT;
     /* 枚举只有包名: 桌面上的显示名读不到(应用信息页给的是 manifest 的 application label, 饿了么那里写的是 "rpsdk", 10-13 实撞), 所以描述里教模型按标签走抽屉 */
-    ds4_buf_puts(b, "{\"type\":\"function\",\"function\":{\"name\":\"phone_open\",\"description\":\"Open an app on the virtual phone by package name (the enum is exactly what is installed right now). The name shown on the phone's screen can differ from the package name (apps get renamed, e.g. a package named after an old brand). If the user asks for an app by its displayed name and no package obviously matches, do not conclude it is missing: press home, open the app drawer with phone_swipe from 360,1150 to 360,300, read the labels in the element list and phone_tap the icon. Only one app runs at a time on this phone: opening one closes every other app (their unsaved state is lost), so finish what you are doing in the current app first. Returns the screen after it opened.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"package\":{\"type\":\"string\",\"enum\":[");
+    ds4_buf_printf(b, "{\"type\":\"function\",\"function\":{\"name\":\"phone_open\",\"description\":\"Open an app on the real connected Android phone (%dx%d) by package name (the enum is exactly what is installed right now). The name shown on the phone's screen can differ from the package name (apps get renamed, e.g. a package named after an old brand). If the user asks for an app by its displayed name and no package obviously matches, do not conclude it is missing: press home, open the app drawer with phone_swipe from %d,%d to %d,%d, read the labels in the element list and phone_tap the icon. Only one app runs at a time on this phone: opening one closes every other app (their unsaved state is lost), so finish what you are doing in the current app first. Returns the screen after it opened.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"package\":{\"type\":\"string\",\"enum\":[", w, h, w / 2, (int)(h * 9 / 10), w / 2, (int)(h / 4));
     char tmp[4096]; snprintf(tmp, sizeof tmp, "%s", apps); int k = 0;
     for (char *p = strtok(tmp, ","); p; p = strtok(NULL, ",")) { if (k++) ds4_buf_putc(b, ','); ds4_json_escape(b, p); }
     ds4_buf_puts(b, "]}},\"required\":[\"package\"]}}}");
@@ -237,7 +240,8 @@ char *asst_phone_tool_exec(const char *sid, const char *tool, const char *args, 
         if (!strcmp(tool, "phone_tap")) { if (x < 0 || y < 0) return strdup("error: phone_tap needs x and y\n"); snprintf(cmd, sizeof cmd, "input tap %ld %ld", x, y); tx = x; ty = y; }
         else { asst_jint(args, "x1", &x); asst_jint(args, "y1", &y); asst_jint(args, "x2", &x2); asst_jint(args, "y2", &y2); asst_jint(args, "ms", &ms);
                if (x < 0 || y < 0 || x2 < 0 || y2 < 0) return strdup("error: phone_swipe needs x1,y1,x2,y2\n");
-               if (ms < 50) ms = 50; if (ms > 5000) ms = 5000;
+               if (ms < 50) ms = 50;
+               if (ms > 5000) ms = 5000;
                snprintf(cmd, sizeof cmd, "input swipe %ld %ld %ld %ld %ld", x, y, x2, y2, ms); }
     } else if (!strcmp(tool, "phone_key")) {
         char *k = NULL; asst_jstr(args, "key", &k); const int code = k ? asst_phone_keycode(k) : -1; free(k);

@@ -164,6 +164,8 @@ static void page_remit(ds4_buf *b, const wview *v, int n) {
 
 char *asst_phone_wx_xml(const char *dump, const char *focus, const uint8_t *rgb, int w, int h, char *note, size_t nn) {
     note[0] = 0;
+    /* 真机(11-30): 这张表抄在 redroid 云手机 720x1280、微信 8.0.79 上; 真机是 1080x2400 / 版本不同 —— 坐标和混淆 id 都不对, 整张不用, 退回 uiautomator+截图 */
+    if (w != 720 || h != 1280) { snprintf(note, nn, "real phone %dx%d: WeChat's built-in layout table was copied on the virtual phone 720x1280 (version and pixels differ); fall back to uiautomator + screenshot", w, h); return NULL; }
     if (!dump || !focus) return NULL;
     /* 弹出菜单开着时焦点窗口是 "PopupWindow:…"(10-16 真机门实撞: 右上菜单那一帧整张表没出来), 页面看它底下的 mFocusedApp */
     char app[192] = "";

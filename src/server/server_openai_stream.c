@@ -476,11 +476,11 @@ bool openai_sse_stream_update(int fd, server *s, const request *r, const char *i
 
         if (tool) {
             st->emit_pos = (size_t)(tool - raw);
-            if (openai_tool_stream_init(&st->tool, raw, raw_len, st->emit_pos)) {
-                st->mode = OPENAI_STREAM_TOOL;
-            } else {
-                st->mode = OPENAI_STREAM_SUPPRESS;
-            }
+            /* 工具块在生成期一律扣住: DSML 块可能先被流式认出调用头,
+             * 最终解析却判整块无效(写坏的闭标签/参数)。 OpenAI 流没法撤回
+             * 已露出的调用头, 因此结构化调用只在收尾解析通过后再发, 坏块
+             * 退回正文而不是 error 事件(客户端不把正文当可重试的 API 错误)。 */
+            st->mode = OPENAI_STREAM_SUPPRESS;
         } else if (final) {
             st->mode = OPENAI_STREAM_SUPPRESS;
         }

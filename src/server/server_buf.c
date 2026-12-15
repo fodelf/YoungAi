@@ -28,25 +28,37 @@ void die(const char *msg) {
     exit(1);
 }
 
-/* ★单 worker 内存准入(2026-11-12)★: 与 --batch 调度器同一规则 —— 开一条请求的预填要 MemAvailable ≥ 2 × 预填峰值字节。
- * 单 worker 以前没有这条: 588715/406879 token 的提示直接把请求态与持久检查点推进 2500 MB 看门狗线。
- * 不够就回 503 + 标准 error, 不进 ds4_engine_v41_generate_argmax 分配状态 —— 拒绝请求好过把服务杀掉。 */
+/* ★单 worker 内存准入(2026-12-12 改)★: 与 --batch 调度器同一规则 —— 开一条请求的预填要看真实
+ * /proc MemAvailable 字节(不截成 MB, 避免 6301 MB 这种差一截就判死的边界)与预填峰值字节。
+ * 原 2×peak 硬门槛把 6316/6297/6301 MB 余量 vs 6318 MB 公式挡死; 2× 其实是后端瞬态余量账,
+ * 真正的安全线是预填后仍能剩看门狗 2500 MB + 后端 512 MB。公式改成两条任一满足即准入:
+ *   (a) MemAvailable ≥ 2 × peak(全余量账)
+ *   (b) MemAvailable ≥ peak 且 (MemAvailable - peak) ≥ SERVER_V41_MEM_FLOOR_MB(3024 MB)
+ * 单 worker 以前没有这条: 588715/406879 token 提示把请求态与持久检查点推进 2500 MB 看门狗线。
+ * 不够就回 503 + 标准 error, 不进引擎分配状态 —— 拒绝请求好过把服务杀掉。 */
 long server_mem_available_mb(void) {
-    FILE *f = fopen("/proc/meminfo", "r");
-    if (!f) return -1;   /* 读不到 = 不拦(Mac 编译路没有 /proc) */
-    char line[256]; long kb = -1;
-    while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %ld kB", &kb) == 1) break;
-    fclose(f);
-    return kb < 0 ? -1 : kb / 1024;
+    const uint64_t avail_bytes = ds4_runtime_mem_available_bytes();
+    if (avail_bytes == UINT64_MAX) return -1;   /* 读不到 = 不拦(Apple 路没有 /proc) */
+    return (long)(avail_bytes >> 20);           /* 仍是截断 MB, 给 diag/监控/启动闸的旧口径 */
 }
 bool server_v41_mem_admit(server *s, job *j, char *err, size_t errn) {
-    const long avail = server_mem_available_mb();
-    const uint64_t peak_mb = (ds4_v41_req_prefill_bytes(j->req.prompt.len) + ds4_v41_images_bytes(j->req.images)) >> 20;
-    if (avail >= 0 && (uint64_t)avail < 2u * peak_mb) {
-        server_mem_diag();   /* ★先落归属读数★: 拒绝的原因不能只剩一个公式, 必须指出哪个进程占着内存 */
-        snprintf(err, errn, "server memory insufficient: prefill peak %llu MB, MemAvailable %ld MB (admission = 2x peak)",
-                 (unsigned long long)peak_mb, avail);
-        return false;
+    const uint64_t avail_bytes = ds4_runtime_mem_available_bytes();
+    const uint64_t peak_bytes = ds4_v41_req_prefill_bytes(j->req.prompt.len) + ds4_v41_images_bytes(j->req.images);
+    if (avail_bytes != UINT64_MAX) {
+        const uint64_t need_bytes = 2ull * peak_bytes;
+        const uint64_t floor_bytes = (uint64_t)SERVER_V41_MEM_FLOOR_MB * 1024ull * 1024ull;
+        const bool enough_full = avail_bytes >= need_bytes;
+        const bool enough_floor = avail_bytes >= peak_bytes && avail_bytes - peak_bytes >= floor_bytes;
+        if (!enough_full && !enough_floor) {
+            server_mem_diag();   /* ★先落归属读数★: 拒绝的原因不能只剩一个公式, 必须指出哪个进程占着内存 */
+            const uint64_t after_peak = avail_bytes >= peak_bytes ? avail_bytes - peak_bytes : 0;
+            snprintf(err, errn, "server memory insufficient: prefill peak %llu MiB, MemAvailable %llu MiB; admission needs 2x peak (%llu MiB) or prefill must leave floor %u MiB (watchdog %u + backend %u), post-peak %llu MiB",
+                     (unsigned long long)(peak_bytes >> 20), (unsigned long long)(avail_bytes >> 20),
+                     (unsigned long long)(need_bytes >> 20), SERVER_V41_MEM_FLOOR_MB,
+                     SERVER_V41_MEM_FLOOR_MB - SERVER_V41_BACKEND_RESERVE_MB,
+                     SERVER_V41_BACKEND_RESERVE_MB, (unsigned long long)(after_peak >> 20));
+            return false;
+        }
     }
     (void)s;   /* 准入是纯内存判据, 不依赖 server 状态 */
     return true;

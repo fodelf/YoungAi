@@ -501,6 +501,7 @@
   .phkeys { display: flex; gap: 8px; } .phkeys button { flex: 1; font-size: 15px; }
   .phtype { display: flex; gap: 8px; } .phtype input { flex: 1; }
   .phapps { display: flex; flex-wrap: wrap; gap: 6px; } .phapps button { font-size: 12px; padding: 4px 9px; }
+  .phwifi { display: flex; flex-direction: column; gap: 10px; } .phwifi .sgrid { grid-template-columns: 1fr 1fr; }
   [data-shell=app] .sgrid { grid-template-columns: 1fr 96px; } [data-shell=app] .sgrid.two { grid-template-columns: 1fr; }
   [data-shell=app] #settings { padding: 0; align-items: stretch; } [data-shell=app] .sbox { max-width: none; border-radius: 0; border: 0; padding-bottom: env(safe-area-inset-bottom); }
   [data-shell=app] .shead { padding-top: calc(14px + env(safe-area-inset-top)); }
@@ -688,7 +689,7 @@
   <nav>
     <a data-tab="chat"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span data-i18n="tab_chat">助理</span></a>
     <a data-tab="tasks"><svg class="i" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg><span data-i18n="tab_tasks">任务</span></a>
-    <a data-tab="phone" id="nav-phone" hidden><svg class="i" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></svg><span data-i18n="tab_phone">云手机</span></a>
+    <a data-tab="phone" id="nav-phone" hidden><svg class="i" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></svg><span data-i18n="tab_phone">手机</span></a>
     <a data-tab="mem"><svg class="i" viewBox="0 0 24 24"><path d="M12 4a4 4 0 0 1 4 4c0 1.5-.8 2.7-2 3.4V13h-4v-1.6A4 4 0 0 1 12 4z"/><path d="M10 17h4M10.5 20h3"/></svg><span data-i18n="tab_mem">记忆</span></a>
     <a data-tab="skills"><svg class="i" viewBox="0 0 24 24"><path d="M10 4h4v3a2 2 0 1 0 4 0h2v4h-3a2 2 0 1 0 0 4h3v5h-5v-2a2 2 0 1 0-4 0v2H6v-5H4a2 2 0 1 0 0-4h2V7h4z"/></svg><span data-i18n="tab_skills">技能</span></a>
     <a data-tab="conns"><svg class="i" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg><span data-i18n="tab_conns">连接器</span></a>
@@ -980,15 +981,26 @@
   </section>
 
   <!-- ============ 更多(app 外壳底栏最后一格: 记忆/技能/活动/模型/训练/语料/记录/API/监控 + 语言/安装/退出; 列表由 renderMore 按 MORE 生成) ============ -->
-  <!-- ============ 云手机(危险模式开着且手机 ready 才显示; 视频流 WebCodecs 解, 不支持就退回每秒一张截图; 脚本见 "云手机" 段) ============ -->
+  <!-- ============ 真机手机(危险模式开着且手机 ready 才显示; 视频流 WebCodecs 解, 不支持就退回每秒一张截图; 脚本见 "真机手机" 段) ============ -->
   <section class="view" id="v-phone">
-    <div class="empty" id="ph-empty"><h2 data-i18n="ph_off_t">云手机没开</h2><div data-i18n="ph_off"></div></div>
+    <div class="empty" id="ph-empty"><h2 data-i18n="ph_off_t">手机没开</h2><div data-i18n="ph_off"></div></div>
     <div class="phwrap" id="ph-body" style="display:none">
       <div class="phscreen" id="ph-screen"><canvas id="ph-canvas" width="720" height="1280"></canvas><img id="ph-img" alt="" hidden><button id="ph-exit" title="exit">✕</button></div>
       <div class="phside">
         <div class="phkeys"><button data-key="back" title="back">◀</button><button data-key="home" title="home">●</button><button data-key="recents" title="recents">■</button><button data-key="enter" title="enter">⏎</button><button data-key="delete" title="delete">⌫</button><button id="ph-full" title="fullscreen">⛶</button></div>
         <div class="phtype"><input id="ph-text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="ASCII"><button id="ph-send" data-i18n="ph_type">输入</button></div>
         <div class="phapps" id="ph-apps"></div>
+        <div class="phwifi">
+          <div class="card-title" data-i18n="ph_wifi">无线调试</div>
+          <div class="sgrid">
+            <label class="f"><span data-i18n="ph_host">主机</span><input id="ph-host" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="10.100.102.74" maxlength="64"></label>
+            <label class="f"><span data-i18n="ph_pairport">配对端口</span><input id="ph-pairport" inputmode="numeric" placeholder="44983" maxlength="5"></label>
+            <label class="f"><span data-i18n="ph_code">配对码</span><input id="ph-code" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64"></label>
+            <label class="f"><span data-i18n="ph_connectport">连接端口</span><input id="ph-connectport" inputmode="numeric" placeholder="35131" maxlength="5"></label>
+          </div>
+          <div class="muted" data-i18n="ph_hint"></div>
+          <div class="srow"><button id="ph-session" data-i18n="ph_session">配对 + 连接</button><button id="ph-wake" data-i18n="ph_wake">唤醒</button></div>
+        </div>
         <div class="srow"><button id="ph-apk" data-i18n="ph_install">安装 APK</button><input type="file" id="ph-apk-file" accept=".apk,application/vnd.android.package-archive" hidden><span class="muted" id="ph-info"></span></div>
         <div class="muted" id="ph-note"></div>
         <div class="serr" id="ph-err"></div>
@@ -1010,7 +1022,7 @@
   <a data-tab="chat"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span data-i18n="tab_chat">助理</span></a>
   <a data-tab="tasks"><svg class="i" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg><span data-i18n="tab_tasks">任务</span></a>
   <a data-tab="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span data-i18n="tab_search">搜索</span></a>
-  <a data-tab="phone" id="tab-phone" hidden><svg class="i" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></svg><span data-i18n="tab_phone">云手机</span></a>
+  <a data-tab="phone" id="tab-phone" hidden><svg class="i" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></svg><span data-i18n="tab_phone">手机</span></a>
   <a data-tab="more"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span data-i18n="tab_more">更多</span><span class="tpct" id="tab-dl"></span><span class="tdot" id="tab-train-dot" hidden></span></a>
 </div>
 <div id="scrim"></div>
@@ -1073,9 +1085,9 @@
     <div class="serr" id="amap-err"></div>
     <div class="srow"><div class="spacer"></div><button class="danger" id="amap-del" data-i18n="set_amap_del">删除</button><button class="primary" id="amap-save" data-i18n="set_save">保存</button></div>
   </div>
-  <!-- 危险模式 = 云手机(服务端 src/studio/studio_phone.c + src/assistant/asst_phone.c; 方案稿 docs/assistant_phone.md) -->
+  <!-- 危险模式 = 真手机(Pixel 6a 无线调试, 服务端 src/studio/studio_phone.c + src/sandbox/sbx_phone.c/sbx_realadb.c; 方案稿 docs/assistant_phone.md) -->
   <div class="ssec" id="danger-sec">
-    <div class="srow"><div class="card-title" style="color:#fca5a5" data-i18n="set_danger">危险模式(云手机)</div><div class="spacer"></div><label class="switch"><input type="checkbox" id="set-danger" disabled><span class="knob"></span></label></div>
+    <div class="srow"><div class="card-title" style="color:#fca5a5" data-i18n="set_danger">危险模式(真机手机)</div><div class="spacer"></div><label class="switch"><input type="checkbox" id="set-danger" disabled><span class="knob"></span></label></div>
     <div class="muted" data-i18n="set_danger_sub"></div>
     <div class="tunst" id="danger-st"></div>
     <div class="serr" id="danger-err"></div>
@@ -1258,11 +1270,11 @@ const I18N = {
     set_cert: "HTTPS 证书", set_cert_sub: "传域名证书的 zip(阿里云 / 腾讯云下载的证书包直接传, 选 Nginx 版也行)。装上后公网地址变成 https, 手机就能装成 App。域名要解析到上面那台云服务器。",
     set_cert_up: "上传证书压缩包", set_cert_del: "删除证书", set_cert_none: "还没有证书: 现在公网地址是 http, 能打开但装不了 App", set_cert_del_q: "删除证书? 公网地址会退回 http。",
     set_amap: "地图(高德 Web 服务 Key)", set_amap_sub: "助理回答\"附近有什么\"用的。到 lbs.amap.com 注册, 建一个\"Web 服务\"类型的 Key 填进来; 只存在本机助理目录(0600), 发请求时由程序填进去, 模型看不到它。不填也能把坐标翻成\"××区××路附近\", 但列不出附近的店。",
-    tab_phone: "云手机", hint_phone: "模型在这部虚拟安卓手机上干活, 你看到的是实况; 你自己也能点、滑、打字、装 app",
-    set_danger: "危险模式(云手机)", set_danger_sub: "打开后起一部虚拟安卓手机(Android 13, 没有 SIM、没有账号、没有应用商店), 模型可以自主在上面点击、滑动、输入、安装和打开 app, 没有人逐步确认。你在手机里登录的账号、装的 app 它都能用 —— 可能发消息、下单、付款、删东西, 后果由打开开关的人承担。只在 Linux 主机上有。",
-    ph_confirm: "确定打开危险模式? 模型将自主操作一部虚拟手机, 可能发消息、下单、付款。", ph_on: "打开", ph_st_off: "已关", ph_st_starting: "启动中…", ph_st_ready: "运行中", ph_st_stopping: "停止中…", ph_st_error: "出错",
-    ph_mem: "内存 {0} / {1} MB", ph_off_t: "云手机没开", ph_off: "在设置里打开危险模式, 手机起来后这里就是它的屏幕", ph_type: "输入", ph_install: "安装 APK", ph_installing: "安装中…", ph_installed: "已装: {0}",
-    ph_info: "内存 {0}/{1} MB · {2} 人在看", ph_novideo: "这个浏览器不支持视频流(WebCodecs), 退回每秒一张截图", ph_apps: "打开 app:", phone_busy: "手机忙, 稍后再试", ph_secure: "这个页面禁止截屏(登录/支付类页面), 系统不给画面; 控件和点击照常",
+    tab_phone: "手机", hint_phone: "模型在这台真机 Pixel 6a 上干活(无线调试连着它), 你看到的是实况; 你自己也能点、滑、打字、装 app",
+    set_danger: "危险模式(真机手机)", set_danger_sub: "打开后模型在这台已连接的真机安卓手机上自主点击、滑动、输入、安装和打开 app, 没有人逐步确认。手机里登录的账号、装的 app 它都能用 —— 可能发消息、下单、付款、删东西, 后果由打开开关的人承担。真机不在本机内存里; 没连接时先在手机开发者选项开无线调试。",
+    ph_confirm: "确定打开危险模式? 模型将自主操作这台真机手机, 可能发消息、下单、付款。", ph_on: "打开", ph_st_off: "已关", ph_st_starting: "启动中…", ph_st_disconnected: "没连上", ph_st_sleeping: "屏幕睡着了", ph_st_locked: "锁着", ph_st_ready: "就绪", ph_st_stopping: "停止中…", ph_st_error: "出错",
+    ph_mem: "内存 {0} / {1} MB", ph_off_t: "手机没开", ph_off: "在设置里打开危险模式; 连着的真机醒着、没锁时这里就是它的屏幕", ph_type: "输入", ph_install: "安装 APK", ph_installing: "安装中…", ph_installed: "已装: {0}",
+    ph_info: "{0} · {1}×{2} · {3} 人在看", ph_wifi: "无线调试", ph_host: "主机", ph_pairport: "配对端口", ph_code: "配对码", ph_connectport: "连接端口", ph_session: "配对 + 连接", ph_wake: "唤醒", ph_conn_miss: "主机、配对端口和连接端口都要填", ph_session_ok: "连上了: {0}", ph_wake_ok: "唤醒了屏幕", ph_locked_self: "还锁着: 在手机上解一下锁", ph_hint: "手机开发者选项里开无线调试: 配对码和配对端口在配对页, 连接端口在主页。手机不插电, 屏幕几秒就睡, 每次录屏/截图前先唤醒", ph_novideo: "这个浏览器不支持视频流(WebCodecs), 退回每秒一张截图", ph_apps: "打开 app:", phone_busy: "手机忙, 稍后再试", ph_secure: "这个页面禁止截屏(登录/支付类页面), 系统不给画面; 控件和点击照常",
     set_amap_key: "Key", set_amap_del: "删除", set_amap_on: "已保存: 附近搜索与门牌级地址反查已开", set_amap_off: "没有 Key: 地址反查走高德网页版接口(免 Key, 到路名), 附近店铺搜索要 Key", set_amap_nobrowser: "这台机器没有火狐(请求经火狐走 https): 地址反查与附近搜索都用不了",
     set_cert_ok: "证书已装上", set_cert_info: "{0} · {1} 到期 · {2} 张证书链", set_cert_files: "来自压缩包里的 {0} 与 {1}", set_cert_expired: "已过期",
     tun_off: "未开启", tun_busy: "部署中", tun_up: "已连通", tun_reconn: "连接断了, frpc 正在重连", tun_err: "出错了", tun_open: "打开", tun_http_note: "现在是 http: 能访问, 但浏览器只在 https 下给装 App —— 下面传一个证书",
@@ -1432,11 +1444,11 @@ const I18N = {
     set_cert: "HTTPS certificate", set_cert_sub: "Upload your domain certificate as a zip (the bundle downloaded from your CA / cloud console; the Nginx variant works). The public address then becomes https and phones can install the app. The domain must point to the cloud server above.",
     set_cert_up: "Upload certificate zip", set_cert_del: "Delete certificate", set_cert_none: "No certificate: the public address is http, it opens but cannot be installed as an app", set_cert_del_q: "Delete the certificate? The public address falls back to http.",
     set_amap: "Maps (Amap web-service key)", set_amap_sub: "Used for \"what's nearby\". Register at lbs.amap.com, create a \"Web Service\" key and paste it here; it is stored only in the assistant folder on this machine (0600), inserted by the program at request time, never shown to the model. Without it coordinates still become \"district, street\", but nearby places cannot be listed.",
-    tab_phone: "Phone", hint_phone: "The model works on this virtual Android phone; what you see is live. You can tap, swipe, type and install apps yourself too",
-    set_danger: "Danger mode (virtual phone)", set_danger_sub: "Starts a virtual Android phone (Android 13, no SIM, no accounts, no app store). The model can tap, swipe, type, install and open apps on it on its own, with nobody confirming each step. Any account you sign into and any app you install there, it can use: it may send messages, place orders, pay or delete things. Whoever turns this on bears the consequences. Linux hosts only.",
-    ph_confirm: "Turn on danger mode? The model will operate a virtual phone on its own and may send messages, order or pay.", ph_on: "Turn on", ph_st_off: "off", ph_st_starting: "starting…", ph_st_ready: "running", ph_st_stopping: "stopping…", ph_st_error: "error",
-    ph_mem: "memory {0} / {1} MB", ph_off_t: "The phone is off", ph_off: "Turn on danger mode in Settings; once the phone is up, its screen shows here", ph_type: "Type", ph_install: "Install APK", ph_installing: "Installing…", ph_installed: "Installed: {0}",
-    ph_info: "memory {0}/{1} MB · {2} watching", ph_novideo: "This browser has no WebCodecs; falling back to one screenshot per second", ph_apps: "Open app:", phone_busy: "The phone is busy, try again", ph_secure: "This screen forbids capture (login/payment pages); no picture, but elements and taps still work",
+    tab_phone: "Phone", hint_phone: "The model works on this real Pixel 6a (connected over wireless debugging); what you see is live. You can tap, swipe, type and install apps yourself too",
+    set_danger: "Danger mode (real phone)", set_danger_sub: "The model taps, swipes, types, installs and opens apps on this already-connected real Android phone, with nobody confirming each step. Any account you sign into and any app you install there, it can use: it may send messages, place orders, pay or delete things. Whoever turns this on bears the consequences. The phone is not in this machine's memory; enable wireless debugging on the phone first if it is not connected.",
+    ph_confirm: "Turn on danger mode? The model will operate this real phone on its own and may send messages, order or pay.", ph_on: "Turn on", ph_st_off: "off", ph_st_starting: "starting…", ph_st_disconnected: "disconnected", ph_st_sleeping: "screen asleep", ph_st_locked: "locked", ph_st_ready: "ready", ph_st_stopping: "stopping…", ph_st_error: "error",
+    ph_mem: "memory {0} / {1} MB", ph_off_t: "The phone is off", ph_off: "Turn on danger mode in Settings; a connected phone that is awake and unlocked shows its screen here", ph_type: "Type", ph_install: "Install APK", ph_installing: "Installing…", ph_installed: "Installed: {0}",
+    ph_info: "{0} · {1}×{2} · {3} watching", ph_wifi: "Wireless debugging", ph_host: "Host", ph_pairport: "Pair port", ph_code: "Pairing code", ph_connectport: "Connect port", ph_session: "Pair + connect", ph_wake: "Wake", ph_conn_miss: "Host, pair port and connect port are all required", ph_session_ok: "Connected: {0}", ph_wake_ok: "Screen woken", ph_locked_self: "still locked: unlock it on the phone", ph_hint: "Enable wireless debugging in the phone's developer options: the pairing code and pair port are on the pairing page, the connect port on the main page. The phone is not plugged in, so its screen sleeps within seconds — wake it before every screen/record", ph_novideo: "This browser has no WebCodecs; falling back to one screenshot per second", ph_apps: "Open app:", phone_busy: "The phone is busy, try again", ph_secure: "This screen forbids capture (login/payment pages); no picture, but elements and taps still work",
     set_amap_key: "Key", set_amap_del: "Delete", set_amap_on: "Saved: nearby search and street-number address lookup are on", set_amap_off: "No key: address lookup uses Amap's web endpoint (free, to street level); nearby place search needs a key", set_amap_nobrowser: "No Firefox on this machine (requests go through it for https): neither address lookup nor nearby search works",
     set_cert_ok: "Certificate installed", set_cert_info: "{0} · expires {1} · chain of {2}", set_cert_files: "from {0} and {1} in the zip", set_cert_expired: "expired",
     tun_off: "Off", tun_busy: "Setting up", tun_up: "Connected", tun_reconn: "Connection lost, frpc is reconnecting", tun_err: "Error", tun_open: "Open", tun_http_note: "This is http: reachable, but browsers only install apps over https — upload a certificate below",
@@ -3823,6 +3835,7 @@ window.addEventListener("keydown", e => { if (e.key === "Escape" && netT) closeS
    点一下 = tap, 按住拖 = swipe(坐标按 720×1280 换算); 三键 / 输入 / 打开 app / 装 apk 都是同一张 REST 表, 模型的工具也只走它。 */
 let ph = null, phOn = false, phAbort = null, phDec = null, phPollT = 0, phApps = null;
 function phReady() { return !!(ph && ph.enabled && ph.state === "ready"); }
+function phDims() { return { w: ph && ph.width > 0 ? ph.width : 1080, h: ph && ph.height > 0 ? ph.height : 2400 }; }   /* 真机 1080x2400; 没报 wm size 前用缺省 */
 async function phFetch(op, body, raw) {
   const opt = body === undefined ? { cache: "no-store" } : raw ? { method: "POST", headers: { "Content-Type": "application/vnd.android.package-archive" }, body }
     : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -3831,19 +3844,22 @@ async function phFetch(op, body, raw) {
 }
 function renderPhone() {
   const ready = phReady();
-  $("nav-phone").hidden = $("tab-phone").hidden = !ready;
-  const sw = $("set-danger"); sw.disabled = !ph || !ph.supported || ph.state === "starting" || ph.state === "stopping";
+  const show = !!(ph && ph.supported && ph.prepared);   /* 真手机 tab 在支持时可见: 开关关着/没连也能配对/唤醒 */
+  $("nav-phone").hidden = $("tab-phone").hidden = !show;
+  const sw = $("set-danger"); sw.disabled = !ph || !ph.supported || ph.state === "error";
   if (document.activeElement !== sw) sw.checked = !!(ph && ph.enabled);
   const st = $("danger-st"); st.replaceChildren();
   if (ph) {
     const s = ph.enabled ? ph.state : "off";
-    st.appendChild(node("span", "dot " + { off: "", starting: "switching", stopping: "switching", ready: "serving", error: "error" }[s]));
+    st.appendChild(node("span", "dot " + { off: "", disconnected: "error", sleeping: "switching", locked: "warn", ready: "serving", error: "error" }[s]));
     st.appendChild(node("span", null, t("ph_st_" + s)));
-    if (ready) st.appendChild(node("span", "muted", t("ph_mem", ph.mem_mb, ph.cap_mb)));
-    $("danger-err").textContent = ph.err && (!ph.supported || !ph.prepared || ph.state === "error") ? ph.err : "";
+    if (ph.connected) st.appendChild(node("span", "muted", t("ph_info", ph.serial, ph.width, ph.height, ph.viewers)));
+    $("danger-err").textContent = ph.err && (!ph.supported || !ph.prepared || ["error", "disconnected", "locked", "sleeping"].includes(s)) ? ph.err : "";
   }
-  $("ph-empty").style.display = ready ? "none" : ""; $("ph-body").style.display = ready ? "" : "none";
-  if (ready) { $("ph-info").textContent = t("ph_info", ph.mem_mb, ph.cap_mb, ph.viewers); if (phOn) phLayout(); }
+  $("ph-empty").style.display = show ? "none" : ""; $("ph-body").style.display = show ? "" : "none";
+  if (phOn) phLayout();   /* 没 ready 也摆出状态/session/wake 面板, 不放视频 */
+  if (!ph || !ph.connected) $("ph-info").textContent = "";
+  else $("ph-info").textContent = t("ph_info", ph.serial, ph.width, ph.height, ph.viewers);
 }
 async function loadPhone() {
   const j = await phFetch("status");
@@ -3855,17 +3871,19 @@ async function loadPhone() {
 }
 /* 盒子尺寸: 全屏 = 按屏幕高; 手机壳 = 按容器宽; 桌面 = 不超过容器宽、也不超过窗口高减去顶栏和边距, 取小的那个; 高 = 宽 × 16/9 */
 function phLayout() {
-  const scr = $("ph-screen"), wrap = $("ph-body");
+  const scr = $("ph-screen"), wrap = $("ph-body"), c = $("ph-canvas");
+  const d = phDims(), pw = d.w, phh = d.h;   /* 真机宽高按状态; 比例 phh/pw(1080x2400 = 0.45, 不再是 16/9) */
   let w;
   /* 页面宽高用 pageW/pageH: 手机横放整页转着时 innerWidth/innerHeight 是横的(见 <head> 锁竖屏); 真全屏不转, 两者相同 */
-  if (document.fullscreenElement === scr) w = Math.min(document.documentElement.clientWidth, innerHeight * 9 / 16);   /* clientWidth 不含滚动条 */
-  else if (document.documentElement.dataset.immersive) w = Math.min(document.documentElement.dataset.rot ? pageW() : document.documentElement.clientWidth, pageH() * 9 / 16);
-  else if (isApp()) {   /* 手机上: 画面吃满顶栏到底栏之间的整个高度(10-13 用户: "手机端还不是全屏"), 宽按 9:16 算, 比容器还宽就按容器宽 */
+  if (document.fullscreenElement === scr) w = Math.min(document.documentElement.clientWidth, innerHeight * pw / phh);   /* clientWidth 不含滚动条 */
+  else if (document.documentElement.dataset.immersive) w = Math.min(document.documentElement.dataset.rot ? pageW() : document.documentElement.clientWidth, pageH() * pw / phh);
+  else if (isApp()) {   /* 手机上: 画面吃满顶栏到底栏之间的整个高度(10-13 用户: "手机端还不是全屏"), 宽按屏幕比例算, 比容器还宽就按容器宽 */
     const tb = document.querySelector(".tabbar"), tbh = tb && getComputedStyle(tb).display !== "none" ? pageRect(tb).height : 0;
     const top = pageRect(wrap).top, avail = pageH() - top - tbh - 8;
-    w = Math.max(100, Math.min(wrap.clientWidth - 2, avail * 9 / 16));
-  } else w = Math.max(160, Math.min(wrap.clientWidth - 2, (innerHeight - 150) * 9 / 16));
-  scr.style.width = Math.round(w) + "px"; scr.style.height = Math.round(w * 16 / 9) + "px";
+    w = Math.max(100, Math.min(wrap.clientWidth - 2, avail * pw / phh));
+  } else w = Math.max(160, Math.min(wrap.clientWidth - 2, (innerHeight - 150) * pw / phh));
+  scr.style.width = Math.round(w) + "px"; scr.style.height = Math.round(w * phh / pw) + "px";
+  c.width = pw; c.height = phh;   /* 画面按真机像素走, WebCodecs 解码和截图垫底都对齐 */
 }
 window.addEventListener("resize", () => { if (phOn) phLayout(); });
 document.addEventListener("fullscreenchange", () => { if (phOn) phLayout(); });
@@ -3876,6 +3894,24 @@ $("set-danger").onchange = async e => {
   const j = await phFetch(on ? "enable" : "disable", {});
   if (j.error) { $("danger-err").textContent = j.error; e.target.checked = !on; } else ph = j;
   renderPhone();
+};
+/* ---- 无线调试 session(11-30): 配对 + 连接; wake 唤醒一次(真机不插电, stayon 不持久, 每次录屏/截图前再唤) ---- */
+$("ph-session").onclick = async () => {
+  const host = $("ph-host").value.trim(), code = $("ph-code").value.trim();
+  const pp = $("ph-pairport").value.trim(), cp = $("ph-connectport").value.trim();
+  if (!host || !pp || !cp) { $("ph-err").textContent = t("ph_conn_miss"); return; }
+  $("ph-session").disabled = true; $("ph-err").textContent = "";
+  const j = await phFetch("session", { host, pairport: pp, connectport: cp, code });
+  $("ph-session").disabled = false;
+  if (j.error) { $("ph-err").textContent = j.error; return; }
+  ph = j; renderPhone(); toast(t("ph_session_ok", j.serial || host + ":" + cp));
+};
+$("ph-wake").onclick = async () => {
+  $("ph-wake").disabled = true; $("ph-err").textContent = "";
+  const j = await phFetch("wake", {});
+  $("ph-wake").disabled = false;
+  if (j.error) { $("ph-err").textContent = j.error; return; }
+  ph = j; renderPhone(); toast(t("ph_wake_ok") + (ph.keyguard ? " " + t("ph_locked_self") : ""));
 };
 /* ---- 视频流: fetch 读流 → 切 NAL → VideoDecoder; SPS/PPS 记着, 关键帧前面带上 ---- */
 function nalStarts(b) { const s = []; for (let i = 0; i + 3 < b.length; i++) if (!b[i] && !b[i + 1] && (b[i + 2] === 1 || (!b[i + 2] && b[i + 3] === 1))) { s.push(i); i += b[i + 2] === 1 ? 2 : 3; } return s; }
@@ -3934,7 +3970,7 @@ function phPollStart() {   /* 退路: 每秒一张 PNG */
 {
   const scr = $("ph-screen"); let down = null;
   /* 页面坐标(pageRect/toPage): 手机横放整页转着时直接用屏幕坐标, 点左边会落到云手机的上边 */
-  const pos = e => { const r = pageRect(scr), p = toPage(e.clientX, e.clientY); return { x: Math.round((p.x - r.left) * 720 / r.width), y: Math.round((p.y - r.top) * 1280 / r.height), t: performance.now() }; };
+  const pos = e => { const r = pageRect(scr), p = toPage(e.clientX, e.clientY), d = phDims(); return { x: Math.round((p.x - r.left) * d.w / r.width), y: Math.round((p.y - r.top) * d.h / r.height), t: performance.now() }; };   /* 换算到真机像素 1080x2400 */
   scr.onpointerdown = e => { down = pos(e); scr.setPointerCapture(e.pointerId); e.preventDefault(); };
   scr.onpointerup = async e => {
     if (!down) return; const up = pos(e), d = down; down = null;

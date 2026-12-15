@@ -102,8 +102,26 @@ void ds4_engine_v41_kv_disk_conversation_set(const char *conv) {
 }
 int ds4_engine_v41_kv_disk_erase_conversation(const char *conv) { return v41_ckpt_disk_erase_conversation(conv); }
 void ds4_engine_v41_kv_offload(void) { v41_kvreuse_offload(); }
+/* ★<3GB: N=2 常驻检查点先整份写盘再放显存(2026-12-02 用户令)★:
+ * 余量低于 3GB 时两槽(CK_PROMPT/CK_END)先按各自 slot 写到 --kv-disk-dir, 成功才 ckpt_free_all;
+ * 磁盘不开/写失败才退回旧行为(直接回收). 这样低内存杀服后同 conv 还能从盘接, 不丢当前 KB.
+ * 仍只在余量==0 时触发(低于 5GB 地板), 因为 3GB 以下必然也在 5GB 以下; 3-5GB 不主动丢, 复用优先. */
 void v41_kvreuse_trim(void) {
-    if (ds4_runtime_mem_headroom_bytes() != 0) return;   /* 余量还有就不主动丢: 复用优先 */
+    if (ds4_runtime_mem_headroom_bytes() != 0) return;
+    const uint64_t avail = ds4_runtime_mem_available_bytes();
+    const bool low3 = avail != UINT64_MAX && avail < 3000ull * 1024ull * 1024ull;
+    if (low3 && v41_ckpt_disk_enabled()) {
+        int dumped = 0, failed = 0; char err[256];
+        for (int s = 0; s < CK_SLOTS; s++) {
+            const ckpt *k = &K[s];
+            if (!k->valid || !k->n) continue;
+            err[0] = '\0';
+            if (v41_ckpt_disk_store(k, (uint32_t)s, err, sizeof err)) dumped++;
+            else { failed++; if (err[0]) fprintf(stderr, "ds4: [v41] 槽 %d 低余量写盘失败(%s)\n", s, err); }
+        }
+        fprintf(stderr, "ds4: [v41] MemAvailable %.2f MB < 3 GB, N-2 检查点写盘 %d/%d 槽%s, 放显存 —— 下一条同 conv 从盘接\n",
+                (double)avail / 1048576.0, dumped, CK_SLOTS, failed ? " (有失败)" : "");
+    }
     for (int s = 0; s < CK_SLOTS; s++) ckpt_free_all(&K[s]);
     fprintf(stderr, "ds4: [v41] 运行余量为 0(低于 5000 MB 地板), 回收两个 KV 检查点槽 —— 下一条请求走冷预填\n");
 }

@@ -223,6 +223,22 @@ uint64_t ds4_runtime_mem_budget_bytes(void) {
     return g_mem_budget_bytes;
 }
 
+/* ★真实 MemAvailable 字节(2026-12-02 低内存 KB 离载)★: 与 /proc 看门狗/准入同一口径。
+ * 不用 budget/phys 那条(Apple 用 phys_footprint 预算线, Linux 上 phys=0)。
+ * 读不到 /proc(Apple/异常) = UINT64_MAX, 表示"不判低内存", 免得把读失败当成低余量误丢检查点。 */
+uint64_t ds4_runtime_mem_available_bytes(void) {
+#if defined(__APPLE__)
+    return UINT64_MAX;
+#else
+    FILE *f = fopen("/proc/meminfo", "r");
+    if (!f) return UINT64_MAX;
+    char line[256]; unsigned long long kb = 0;
+    while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %llu kB", &kb) == 1) break;
+    fclose(f);
+    return kb ? (uint64_t)kb * 1024ull : UINT64_MAX;
+#endif
+}
+
 /* 离看门狗红线还有多少字节: 运行期要再分一块大的(KV 检查点那种按上下文长的)先问它, 超了就不分 ——
  * 不然分下去的是看门狗 200 ms 后 _exit(137)。没设预算 = 不限(护栏没武装, 与启动闸同一语义)。 */
 uint64_t ds4_runtime_mem_headroom_bytes(void) {
