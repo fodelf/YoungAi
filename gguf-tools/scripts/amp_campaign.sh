@@ -691,7 +691,9 @@ stage_sidecar(){
         grep -q "^# 完成" "$d/manifest.txt" 2>/dev/null && CMP+=("engine:$GG:$d")
     done
     # 现役部署的 ②(serve_pick 第 2 行, 名字带 .1018 这类后缀, 上面的 glob 够不着)也进对照: 还原侧车要赢的就是它
-    local DEP; DEP=$(sed -n 2p "$ROOT/gguf/serve_pick.txt" 2>/dev/null); DEP="${DEP:-}"
+    local DEP; DEP=$(sed -n 2p "$ROOT/gguf/serve_pick.txt" 2>/dev/null || true); DEP="${DEP:-}"
+    local GBASE; GBASE="$(basename "$GG" .gguf)"
+    if [ -n "$DEP" ]; then case "$(basename "$DEP")" in "$GBASE"-*) ;; *) DEP="";; esac; fi
     [ -n "$DEP" ] && [ "$DEP" != "$ARM" ] && grep -q "^# 完成" "$DEP/manifest.txt" 2>/dev/null && CMP+=("engine:$GG:$DEP")
     LOG "② 对照 ${#CMP[@]} 档(裸基座 + 其他领域侧车 + 现役 ②), 同一判决份"
     "$J" "$JUD" "$SPLIT_N" "${HFARG[@]}" "${CMP[@]}" || DIE "② 对照失败"

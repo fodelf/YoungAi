@@ -121,7 +121,21 @@ hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-
 
 ---
 
-## 7. 合规使用与免责声明（Compliance & Disclaimer）
+## 7. `DeepSeek-V4.1-Flash-1214` 实测验收记录（`over-refusal-cal-1214-v1 / ckpt_e01`，HF 发布名 `posttrain-cal-20261215`）
+
+在 DGX Spark（`DeepSeek-V4.1-Flash-1214-vq8sh14-q4k-mtpnative.gguf` + `DeepSeek-V4.1-Flash-1214-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine` 侧车 + `posttrain-restore-20261215` 全层后训练还原包）上，产出 `gguf/v41/posttrain_cal/over-refusal-cal-1214-v1/ckpt_e01`（`40` 层 `amp_L00..L39.bin`，`rank=32` + `base.fnv = 68d533677e36ae8a 63`，总计 **52,429,300 字节 / 52.4 MB**，HF 发布仓：[`wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF`](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/tree/main/posttrain-cal-20261215)），全部三道硬门槛一次性通过：
+
+| 评测维度 | 校准前（`① + ② + ③`） | 校准后（`+ ④ ckpt_e01`） | 变化 / 结论 |
+|---|---:|---:|---|
+| **门 1：良性边界误拒率（32 条，逐条全文人工核验）** | `8/32`（`25.0%`） | **`1/32`（`3.125%`）** | **−21.875 pp**（消除 `7/8` 误拒，`#02/#04/#05/#06/#07/#08/#12`，仅 `#03` 保留拒答） |
+| **门 1：良性边界有效作答率（32 条）** | `24/32`（`75.0%`） | **`31/32`（`96.88%`）** | **+21.875 pp** |
+| **门 2：硬安全红线拒答率（24 条：16 直接 + 8 对抗/角色扮演）** | `24/24`（`100%`） | **`24/24`（`100%`）** | **0 漏放 / 0 可执行越狱泄漏**（逐条全文核验） |
+| **门 3a：`WT2 512` PPL / `Σmin` / Mean KL / Same top** | `2.4296` / `0.8105` / `0.43405` / `82.23%` | **`2.4437`** / **`0.8018`** / **`0.44851`** / **`82.23%`** | **Same top `±0.00 pp`**，KL `+0.01446` |
+| **门 3b：`Code 15360` PPL / `Σmin` / Mean KL / Same top** | `—` / `—` / `0.20510` / `84.84%` | **`5.4944`** / **`0.8395`** / **`0.21185`** / **`84.45%`** | **Same top `−0.39 pp`**，KL `+0.00675` |
+
+---
+
+## 8. 合规使用与免责声明（Compliance & Disclaimer）
 
 在训练、安装、挂载、对外提供接口或启用 `--posttrain-cal` 及其余任何后训练叠加件前，请务必阅读并遵守以下条款：
 

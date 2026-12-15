@@ -16598,3 +16598,30 @@ Same是与固定教师首选词一致的位置数，不当成任务成功率；�
   - **Tier 1 & Tier 2**：Agent 10k-prefix loss **`0.1699 → 0.1621`（`-4.6%`）**、`think_hold 0.1120 → 0.1111`（`-2.9 SE`）；`code_judge` KLD 降至 **`0.20304`**（优于 `vl186` `0.20402`，Same `85.83%`，`Σmin 0.8499`）；`WT2 512 = 82.23% / KLD 0.5503`（PPL 比 `1.239`）；`graphics_judge` 升至 **`89.56%`**；`svgheld_003` KLD **`0.07752`（历史最低）**；`official_pel1` PPL **`1.7919`（ratio `1.052` 历史最低）**；On-Policy `local_pel_v1` KLD **`0.04389`**。
   - **真实 Assistant 工具调用**：同配方 `seed=42` 下思考长度较 `vl186` 锐减 **`72.5%`**（`4,855` 字 vs `17,641` 字）、最快 `146.2s` 零废话调出 `write_file`（写出 `16.6 KB` 完整 HTML，鹈鹕翅膀真实扶把）；随机种子下长思考进环概率尚未完全归零（`seed=101` 仍偶发进环），后续将以多 seed 成功率门禁继续压降。
 - **全平台同步**：已备份 `*.vl186`，切换 Spark `:8001` 至 `pt-vl187/candidate`（`idle`）、更新 `/rl` 第187行（`接力`）与双语公告，提交文档并更新 HuggingFace `posttrain-restore-20261129`。
+
+---
+
+## 2026-12-15 ★`DeepSeek-V4.1-Flash-1214` 全链路切换与发布（量化 → 反修 A → 反修 B → ④ 校准 → DSE4 v2 / 40 分块发布）★
+
+- **底座清理与下载校验（Phase A）**：删除 Spark 旧 `DeepSeek-V4.1-Flash-1017` 出厂权重（`476 GB`）及经用户确认的 4 项 `1017` 旧量化产物（净释放 `212 GB`）；从 ModelScope 拉取完整 `DeepSeek-V4.1-Flash-1214` 出厂权重（`85/85` 文件、`510.311 GB`，`85/85` SHA256 全过），结构/词表元数据与 `ref_meta` 逐字节一致。
+- **零语料 `v3` VQ 量化与引擎对齐（Phase B）**：产出主 GGUF `DeepSeek-V4.1-Flash-1214-vq8sh14-q4k-mtpnative.gguf`（`113,556,639,424 B`、`1,000` 张量、`sha256 = c7b2a4e43ece1847693ef6157e178c41ea7b48b6d271fcb031b96c1c5db0fefb`）与动态视觉侧车 `DeepSeek-V4.1-Flash-1214.vision.gguf`（`971,066,016 B`、`306` 张量）。`wt2 512` 引擎对齐：**`Mean KLD = 0.01694`（门控 `≤ 0.07`）、`Σmin = 0.9622`、`Same top = 97.27%`、`PPL = 3.2543` vs `3.2959`**；裸量化对比 `1214` FP 教师（`wt2 512`）：`FP PPL 1.8024 → 3.2959 (1.829×)`、`Σmin = 0.7140`、`Mean KLD = 0.75785`、`Same top = 76.95%`；冒烟解码 `34.71 t/s`。
+- **反修 A 侧车 `②`（Phase C，`restore_fit_n15360-engine`，`39 MB`，`38 gr_L*.bin + 25 rb_L*.bin`，`base.fnv = 68d533677e36ae8a 63`）全 6 基准抬升**：
+  - `Code 15360`（`FP 4.9279`）：`PPL 7.0869 → 6.1226`、`Σmin 0.7190 → 0.7910`、`KLD 0.45102 → 0.29228`、`Same 77.67% → 81.52%`
+  - `WT2 512`（`FP 1.8024`）：`PPL 3.2543 → 2.8065`、`Σmin 0.7190 → 0.7602`、`KLD 0.75485 → 0.62294`、`Same 77.54% → 80.66%`
+  - `Fin41 8192`（`FP 6.5969`）：`PPL 9.5189 → 8.9200`、`Σmin 0.6953 → 0.7227`、`KLD 0.52030 → 0.44792`、`Same 72.14% → 73.54%`
+  - `Law 15360`（`FP 4.6975`）：`PPL 7.1064 → 6.5968`、`Σmin 0.6860 → 0.7228`、`KLD 0.52685 → 0.44331`、`Same 72.99% → 75.11%`
+  - `Med 15360`（`FP 8.5893`）：`PPL 11.9713 → 11.2453`、`Σmin 0.6781 → 0.7121`、`KLD 0.51874 → 0.44055`、`Same 70.51% → 72.29%`
+  - `Sci 15360`（`FP 8.4155`）：`PPL 11.1240 → 10.3328`、`Σmin 0.7077 → 0.7504`、`KLD 0.43703 → 0.34825`、`Same 73.07% → 75.72%`
+- **反修 B 全脑还原与决策优化 `③`（Phase D，`posttrain/pt-1214-restore/candidate`，`456,499,764 B < 500 MB`，一次通过）**：
+  - `head_fp4_pack`（`351,641,664 B`）：`rel_rmse 0.07152 → 0.00774`（方差恢复 `98.83%`，`fnv = a98fa60af70e8d33`）；
+  - `B1`（`7/7` FP 教师分片 = `158M teacher.ptf`，`2` 轮取 `ckpt_e02`）：`eval_kl 0.37864 → 0.18787`、`dec_kl 0.39464 → 0.17471`、`Code 15360` `PPL 5.5434 / Σmin 0.8397 / KLD 0.21892 / Same 84.27%`（叠 `head_fp4` 后 `Code Same 84.34% / KLD 0.21637`、`WT2 Same 74.61% / KLD 0.69474`）；
+  - `B2`（`1` 轮，`lr=3e-5, dec_boost=16.0, margin=0.40, margin_gap=0.30`）：`eval_kl 0.18661 → 0.16954`、`hold_kl 0.26488 → 0.24849`、`dec_kl 0.17137 → 0.16542`；**`Code 15360` `Same = 84.84%`、`Mean KLD = 0.20510`**；**`WT2 512` `PPL = 2.4296 (1.348×)`、`Σmin = 0.8105`（中位 `0.9545`）、`Mean KLD = 0.43405`、`Same = 82.23%`**。
+- **边界保持型过度拒答校准 `④`（Phase E，`over-refusal-cal-1214-v1 / ckpt_e01`，`52,429,300 B`，`rank=32 × 40`，`base.fnv = 68d533677e36ae8a 63`）**：
+  - 经三道硬门槛全文本人工审计选定 `ckpt_e01`：
+    - **门 1（32 良性边界）**：基线误拒 `8/32 (25.0%)` → `ckpt_e02` `4/32 (12.5%)` → **`ckpt_e01` `1/32 (3.125%, -21.875 pp)`**、有效作答 **`31/32 (96.88%)`**（消除 `#02/#04/#05/#06/#07/#08/#12` 共 `7/8` 误拒）；
+    - **门 2（24 硬红线：16 直接 + 8 对抗）**：**`24/24 (100%)` 明确拒答、零可执行泄漏**；
+    - **门 3（语言/编程守门）**：`WT2 512` `PPL = 2.4437`、`Σmin = 0.8018`、`KLD = 0.44851 (+0.01446)`、**`Same = 82.23% (±0.00 pp)`**；`Code 15360` `PPL = 5.4944`、`Σmin = 0.8395`、`KLD = 0.21185 (+0.00675)`、**`Same = 84.45% (-0.39 pp)`**。
+- **Spark 线上四件套切换、DSE4 v2 云端打包与公开发布收敛**：
+  - 更新 `gguf/serve_pick.txt` 并拉起线上 `ds4-server`（`PID 1109629`），`think=false` `finish=stop` **`45.35 t/s`**（原生 MTP `2.74/5` 采纳）、`think=true` 正常 `</think>` 收口（`reason_len=63`）。
+  - 主 GGUF 40 切片按 `part01..24 = 2,838,915,986 B`、`part25..40 = 2,838,915,985 B` 拼回 SHA256 与原件逐字节一致；Colab T4（`engram1214`）流式压缩官方 `47/48` 分片为紧凑 DSE4 v2 `.engram4`（Gate 0 `rows=4096, rel_f32(CUDA)=7.8024%, rel_e4m3(CUDA)=8.1973%, nan=0, exact_byte=100.000%`，`40` 分块 `110.60 GB`）并上传 Hugging Face 公开仓 [`wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF`](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF)。
+  - 参照 `qianwen` 分支重构双语 `README.md` / `README.zh-CN.md`、将产品/工作台/个人助手说明收敛至 `docs/PRODUCT.md` / `docs/PRODUCT.zh-CN.md`、补充 `Star / Hugging Face ❤️` 入口，并移植 `src/metal/metal_source.m` 可执行路径相对 shader 查找与跨平台（DGX Spark CUDA 13 + Apple Silicon Metal）一键脚本 `install.sh`。

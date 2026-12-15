@@ -22,7 +22,6 @@ while [ $# -gt 0 ]; do case "$1" in
   --from) FROM="${2:?--from 要段名}"; shift 2;;
   --judge-set) JSET="${2:?--judge-set 要 fin|eight|wt2|all}"; shift 2;;   # 10-17 用户令"删除八域": 续跑只补缺的尺; C 段只要 wt2 那份学生
   --no-restore) RESTORE=0; shift;;
-  --no-restore) RESTORE=0; shift;;
   *) echo "★不认识的参数 $1★"; exit 2;;
 esac; done
 [ -n "$HF" ] || { echo "★要 --hf <出厂权重目录>★"; exit 2; }
@@ -41,8 +40,9 @@ done
 # 48 片必须齐: 量化器按 index.json 找张量, 缺一片是在某一层中途才报错(白跑前面的层)
 nsh=$(ls "$HF"/model-000*-of-00048.safetensors 2>/dev/null | wc -l); [ "$nsh" = 48 ] || die "$HF 只有 $nsh/48 片"
 # 常量复用的前提: 新旧 config/tokenizer 逐字节同(engram 哈希常量只从 tokenizer 与 inference/config.json 算, 词表只从 tokenizer.json 算)
+REF_META="gguf/v41/consts/ref_meta"; [ -d "$REF_META" ] || REF_META="hf/DeepSeek-V4.1-Flash"
 for f in config.json tokenizer.json inference/config.json; do
-    cmp -s "$HF/$f" "hf/DeepSeek-V4.1-Flash/$f" || die "$f 与旧底座不同, gguf/v41/consts 不能复用, 先用 v41_engram_consts.py / v41_tokenizer_consts.py 重算"
+    cmp -s "$HF/$f" "$REF_META/$f" || die "$f 与参考底座($REF_META)不同, gguf/v41/consts 不能复用, 先用 v41_engram_consts.py / v41_tokenizer_consts.py 重算"
 done
 avail_gb(){ free -g | awk '/^内存|^Mem/{print $7}'; }
 
