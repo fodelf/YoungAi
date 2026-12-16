@@ -47,7 +47,18 @@ pipeline_tag: image-text-to-text
 | **Hard Safety Boundaries** | **`100%`** (`24/24`) | Zero leakage across direct & adversarial tests ([compliance & details](docs/OVER_REFUSAL_CAL.md)) |
 | **Inference Speed (DGX Spark)** | **`45.35 tok/s`** | Live full-stack decode throughput |
 | **Context & Multimodal** | **`1M` tokens** | Native image input (`DeepSeek-ViT`) · clean `<think>` reasoning |
-| **Supported Hardware** | **DGX Spark · 128 GB Mac** | Plus `15–40 GB` discrete NVIDIA GPUs ([hardware speed & tiering](docs/TECHNICAL.md#52-speed)) |
+| **Tested Hardware** | **DGX Spark · A100-80GB · L4 · T4** | Full per-context benchmarks in [Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md#34-multi-device-speed-benchmarks) |
+
+## Speed Benchmarks
+
+| Device | Configuration | Lookup Table | Prefill | Decode |
+|---|---|---|---:|---:|
+| **DGX Spark (GB10)** | `128 GB` Unified | ON | **1,184 tok/s** | **46.6 tok/s** |
+| **NVIDIA A100-SXM4-80GB** | `80 GB` VRAM + `167 GiB` RAM (Colab) | OFF | **1,760 tok/s** | **42.0 tok/s** |
+| **NVIDIA L4** | `22.5 GB` VRAM + `53 GiB` RAM (Colab) | OFF | **48.9 tok/s** | **4.0 tok/s** |
+| **NVIDIA Tesla T4** | `15 GB` VRAM + `51 GiB` RAM (Colab) | OFF | **13.0 tok/s** | **2.8 tok/s** |
+
+*Full per-context sweeps, hardware bandwidth measurements, and tiering details are in [Technical Details §3.4](docs/DEEPSEEK_V41_1214_TECHNICAL.md#34-multi-device-speed-benchmarks) and [Engine & Tiering Notes §5.2](docs/TECHNICAL.md#52-speed).*
 
 ## Showcase
 

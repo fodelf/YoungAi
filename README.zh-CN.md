@@ -25,7 +25,18 @@
 | **硬安全红线拦截率** | **`100%`**（`24/24`） | 直接与对抗红线测试零泄漏（[合规说明与详细评测](docs/OVER_REFUSAL_CAL.md)） |
 | **DGX Spark 推理速度** | **`45.35 tok/s`** | 完整栈线上解码实测吞吐 |
 | **上下文与多模态** | **`1M` tokens** | 原生图像输入（`DeepSeek-ViT`）· 清晰闭合的 `<think>` 推理 |
-| **支持硬件** | **DGX Spark · 128 GB Mac** | 同时支持下探 `15–40 GB` NVIDIA 独显（[各硬件速度与分层说明](docs/TECHNICAL.zh-CN.md#52-速度)） |
+| **已实测硬件** | **DGX Spark · A100-80GB · L4 · T4** | 各长度完整数据见 [技术细节 §3.4](docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md#34-多机型速度实测明细) |
+
+## 速度实测
+
+| 设备型号 | 配置 | 字典表 | 预填 (Prefill) | 解码 (Decode) |
+|---|---|---|---:|---:|
+| **DGX Spark (GB10)** | `128 GB` 统一内存 | 开启 | **1,184 tok/s** | **46.6 tok/s** |
+| **NVIDIA A100-SXM4-80GB** | `80 GB` 显存 + `167 GiB` 内存（Colab） | 关闭 | **1,760 tok/s** | **42.0 tok/s** |
+| **NVIDIA L4** | `22.5 GB` 显存 + `53 GiB` 内存（Colab） | 关闭 | **48.9 tok/s** | **4.0 tok/s** |
+| **NVIDIA Tesla T4** | `15 GB` 显存 + `51 GiB` 内存（Colab） | 关闭 | **13.0 tok/s** | **2.8 tok/s** |
+
+*各提示长度完整实测曲线、硬件带宽探测、显存/内存分层参数及云端 PCIe/磁盘限速说明见 [技术细节 §3.4](docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md#34-多机型速度实测明细) 与 [通用引擎技术细节 §5.2](docs/TECHNICAL.zh-CN.md#52-速度)。*
 
 ## 实测效果展示
 

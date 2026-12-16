@@ -797,6 +797,55 @@ Discrete GPUs via Strata v6 dynamic expert-tiering (`--tier-mode auto`) and DSE4
 | **NVIDIA L4**<br>(Colab, Strata v6) | 22.5 GB VRAM (`sm_89`) · 53.0 GiB RAM · 12 vCPU · measured PCIe Gen3×16 · disk 0.30 GiB/s | Strata 3-tier cache (58.1% L1+L2 coverage, 43.3 GiB cold experts on disk), speculative OFF | **18.18 t/s**<br>(1,271-token prompt; 4.54 t/s on 48-token) | **6.06 t/s**<br>(warm) | `ssd=217.4 s` accounted for 86.8% of total wall time; `sync=0.0 ms`; decode Engram true-wait 9.91 ms/step |
 | **NVIDIA Tesla T4**<br>(Colab Standard) | 15 GB VRAM (`sm_75`) · 12.7 GiB RAM · 2 vCPU · disk 0.26 GiB/s | Strata 3-tier cache (15.9% L1+L2 coverage, 94.6 GiB cold experts on disk), speculative OFF | **0.50 t/s**<br>(54-token cold pass) | **0.85 t/s**<br>(64 tokens) | `ssd=151.9 s` accounted for 86.6% of wall time; Engram wait (3.73 ms) hidden behind slow cloud-disk expert reads |
 
+#### `DeepSeek-V4.1-Flash-1214` Live Multi-Device Runs (`reused = 0`, `temperature = 0`)
+
+Measured directly on `DeepSeek-V4.1-Flash-1214` (`113.56 GB` base GGUF; `H100`, `G4`, and `A100` Standard returned Colab `HTTP 503 Service Unavailable` at test time):
+
+- **DGX Spark (GB10)** (Local host, `128 GB` Unified CUDA, `UNIFIED-FULL` `100%` resident + full `1214` stack including Engram ON, DSpark ON):
+
+  | Workload / Context (`prompt_tokens`) | Output | Prefill (`TTFT`) | Decode (`ms/tok`) | MTP Accepted |
+  |---|---:|---:|---:|---:|
+  | `139` (`reused=0`, prose, `temp=0`) | `128` | `272.07 t/s` (`510.9 ms`) | **`30.7 t/s`** (`32.52 ms`) | `60/114` (`52.63%`) |
+  | `1,642` (`reused=0`, prose, `temp=0`) | `128` | **`963.11 t/s`** (`1.705 s`) | **`40.5 t/s`** (`24.69 ms`) | `87/114` (`76.32%`) |
+  | `5,208` (`reused=0`, prose, `temp=0`) | `128` | **`1,125.64 t/s`** (`4.627 s`) | **`33.0 t/s`** (`30.27 ms`) | `71/117` (`60.68%`) |
+  | `10,383` (`reused=0`, prose, `temp=0`) | `128` | **`1,184.34 t/s`** (`8.767 s`) | **`33.1 t/s`** (`30.19 ms`) | `71/116` (`61.21%`) |
+  | Pelican SVG HTML codegen (`pel-1214-full-2255`) | `17,731` | `TTFT 0.613 s` | **`46.6 t/s`** (overall `45.35 t/s`) | `12,642/15,966` (`79.18%`) |
+
+- **NVIDIA A100-SXM4-80GB** (Colab High-RAM, `--v41-no-engram --tier-mode auto --no-kv-reuse`: `81,920 MiB` VRAM `sm_80`, `167 GiB` RAM, `12 vCPU`; measured `HBM2e D2D = 1,761.28 GB/s`, `PCIe H2D/D2H = 12.32 / 13.19 GB/s`):
+  - **Strata layout (`TIERED-VRAM+RAM`, 0 SSD reads, DSpark ON)**: L1 VRAM hot pool `68.06 GiB` (`10,068 / 15,360` experts = `65.55%` + `64` bounce slots + `7.78 GiB` backbone + `2.69 GiB` KV); L2 pinned RAM `15,360 / 15,360` (`103.17 GiB`); startup preload `374.15s` / server ready `423.0s`.
+
+  | Context (`prompt_tokens`) | Output | Prefill (`TTFT`) | Decode (`ms/tok`) | MTP Accepted | L1 VRAM Hit Rate |
+  |---:|---:|---:|---:|---:|---:|
+  | `129` | `256` | `220.7 t/s` (`584.5 ms`) | **`40.3 t/s`** (`24.84 ms`) | `103/184` (`56.0%`) | `98.78%` (`70,439 / 71,308`) |
+  | `1,636` | `128` | **`1,307.3 t/s`** (`1.251 s`) | **`41.3 t/s`** (`24.21 ms`) | `61/111` (`55.0%`) | `96.47%` (`41,003 / 42,504`) |
+  | `2,436` | `128` | **`1,326.0 t/s`** (`1.837 s`) | **`42.8 t/s`** (`23.35 ms`) | `63/104` (`60.6%`) | `95.45%` (`43,009 / 45,058`) |
+  | `5,200` | `128` | **`1,590.6 t/s`** (`3.269 s`) | **`42.4 t/s`** (`23.59 ms`) | `63/102` (`61.8%`) | `92.40%` (`48,116 / 52,075`) |
+  | `10,373` | `128` | **`1,760.4 t/s`** (`5.893 s`, 2k-chunk peak `1,972.9 t/s`) | **`42.0 t/s`** (`23.84 ms`) | `59/91` (`64.8%`) | `89.98%` (`60,677 / 67,435`) |
+
+  *(During initial L1 warm-up `0 → 6,606` slots at `129` tok: prefill `60.9 t/s`, decode `30.8 t/s`; peak decode hit **`44.0 t/s`** at `10,374` tok with `74.4%` MTP acceptance. Compared to Colab A100-40GB `--v41-no-engram`, raising VRAM from `40 GB` to `80 GB` lifts L1 residency so steady-state prefill improves `1.6–2.2×` and decode improves `1.45–1.55×` even on the same `12.3 GB/s` PCIe 3.0 host.)*
+
+- **NVIDIA L4** (Colab Standard, `--v41-no-engram --tier-mode auto --no-kv-reuse --vram-budget-mb 20974`: `23,034 MiB` VRAM `sm_89`, `52.96 GiB` RAM, `12 vCPU`; measured `MEM_D2D = 230.98 GB/s`, `PCIe H2D/D2H = 12.35 / 13.17 GB/s`):
+  - **Strata layout (`TIERED-3LEVEL`, DSpark OFF)**: L1 VRAM `1,910 / 15,360` hot slots (`13.05 GiB` + `32` bounce + `4.74 GiB` backbone + `2.69 GiB` KV), L2 RAM `6,943` slots (`46.64 GiB`), L3 SSD `6,507 / 15,360` (`43.71 GiB`, `57.6%` L1+L2 coverage); pool ready `45.12s` / server ready `95.3s`.
+
+  | Context (`prompt_tokens`) | Output | Prefill (`TTFT`) | Decode (`ms/tok`) | L1 / L2 / SSD Expert Hits |
+  |---:|---:|---:|---:|---|
+  | `57` *(cold warmup)* | `16` | `0.71 t/s` (`80.043 s`) | `1.3 t/s` (`754.34 ms`) | `L1 34.46%` (`2,640 / 703 / 4,317`) |
+  | `129` | `64` | **`3.39 t/s`** (`38.092 s`) | **`3.0 t/s`** (`330.68 ms`) | `L1 59.45%` (`12,562 / 6,012 / 2,556`) |
+  | `588` | `64` | **`10.89 t/s`** (`53.978 s`) | **`5.7 t/s`** (`174.57 ms`) | `L1 53.96%` (`12,574 / 7,917 / 2,811`) |
+  | `1,636` | `64` | **`34.07 t/s`** (`48.013 s`) | **`7.9 t/s`** (`126.67 ms`) | `L1 54.67%` (`13,300 / 8,635 / 2,393`) |
+  | `2,436` | `64` | **`48.85 t/s`** (`49.870 s`; chunk1 `73.99` / chunk2 `17.49`) | **`4.0 t/s`** (`247.98 ms`) | `L1 44.05%` (`12,523 / 13,164 / 2,745`) |
+
+- **NVIDIA Tesla T4** (Colab High-RAM, `--v41-no-engram --tier-mode auto --no-kv-reuse --vram-budget-mb 13300`: `15,360 MiB` VRAM `sm_75`, `50.99 GiB` RAM, `8 vCPU`; measured `GDDR6 D2D = 241.12 GB/s`, `PCIe H2D/D2H = 12.34 / 13.11 GB/s`):
+  - **Strata layout (`TIERED-3LEVEL`, DSpark OFF)**: L1 VRAM `923 / 15,360` hot slots (`6.31 GiB` + `16` bounce + `4.74 GiB` backbone + `1.94 GiB` KV), L2 RAM `6,680` slots (`44.87 GiB`), L3 SSD `7,757 / 15,360` (`52.10 GiB`, `49.5%` L1+L2 coverage); pool ready `40.42s` / server ready `93.4s`. *(Capping `--vram-budget-mb 13300` leaves `~1.6 GiB` headroom for `sm_75` fp32 fused-prefill scratch; an earlier uncapped `1,099`-slot run hit `[vq-prefill] g32` allocation failure `104.3 MB` at `1,636` tok.)*
+
+  | Context (`prompt_tokens`) | Output | Prefill (`TTFT`) | Decode (`ms/tok`) | L1 / L2 / SSD Expert Hits |
+  |---:|---:|---:|---:|---|
+  | `57` *(cold warmup)* | `16` | `0.6 t/s` (`95.561 s`) | `0.9 t/s` (`1,054.03 ms`) | `L1 27.10%` (`2,078 / 1,231 / 4,359`) |
+  | `129` | `64` | **`2.53 t/s`** (`51.080 s`) | **`2.3 t/s`** (`437.62 ms`) | `L1 45.35%` (`9,589 / 9,012 / 2,542`) |
+  | `588` | `64` | **`6.91 t/s`** (`85.115 s`) | **`2.5 t/s`** (`397.61 ms`) | `L1 38.33%` (`8,936 / 11,243 / 3,136`) |
+  | `1,636` | `64` | **`11.45 t/s`** (`142.904 s`) | **`3.2 t/s`** (`312.48 ms`) | `L1 39.72%` (`9,663 / 11,065 / 3,598`) |
+  | `2,436` | `64` | **`12.98 t/s`** (`187.618 s`; chunk1 `15.74` / chunk2 `6.75`) | **`2.8 t/s`** (`362.08 ms`) | `L1 32.85%` (`9,329 / 14,709 / 4,359`) |
+
 #### Colab Bus & Storage Audit (Why Cloud VM Numbers Are Strictly Lower Bounds)
 
 Direct microbenchmarks on the active Colab runtimes revealed dual bottlenecks on both **PCIe** and **virtual cloud storage**:
