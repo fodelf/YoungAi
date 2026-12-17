@@ -11,6 +11,10 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <tlhelp32.h>
+static long g_win_dl_pid = 0;
+#endif
 
 char tr_root[TR_PATH], tr_ftd[TR_PATH], tr_datad[TR_PATH];
 
@@ -58,6 +62,22 @@ static bool proc_each(void (*fn)(pid_t, const char *, void *), void *ud) {
     }
     pclose(f);
     return true;
+#elif defined(_WIN32)
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return false;
+    DWORD me = GetCurrentProcessId();
+    PROCESSENTRY32W pe;
+    pe.dwSize = sizeof pe;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (pe.th32ProcessID == 0 || pe.th32ProcessID == me) continue;
+            char name[512];
+            int n = WideCharToMultiByte(CP_UTF8, 0, pe.szExeFile, -1, name, (int)sizeof name, NULL, NULL);
+            if (n > 0) fn((pid_t)pe.th32ProcessID, name, ud);
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return true;
 #else
     (void)fn; (void)ud;
     return false;
@@ -72,7 +92,14 @@ static void word_base(const char *cmd, int i, char *out, size_t n) {
     char w[512]; const size_t L = strcspn(p, " ");
     snprintf(w, sizeof w, "%.*s", (int)(L < sizeof w - 1 ? L : sizeof w - 1), p);
     const char *b = strrchr(w, '/');
+#ifdef _WIN32
+    const char *b2 = strrchr(w, '\\');
+    if (b2 && (!b || b2 > b)) b = b2;
+#endif
     snprintf(out, n, "%s", b ? b + 1 : w);
+#ifdef _WIN32
+    { size_t on = strlen(out); if (on > 4 && !strcasecmp(out + on - 4, ".exe")) out[on - 4] = 0; }
+#endif
 }
 static bool prog_is(const char *cmd, const char *name) {
     char w0[256], w1[256];
@@ -92,10 +119,26 @@ static void scan_fn(pid_t pid, const char *cmd, void *ud) {
 void tr_proc_scan(tr_procs *p) {
     memset(p, 0, sizeof *p);
     p->scanned = proc_each(scan_fn, p);
+#ifdef _WIN32
+    if (g_win_dl_pid > 0) {
+        if (ds4_win_pid_alive(g_win_dl_pid)) p->dl = true;
+        else g_win_dl_pid = 0;
+    }
+#endif
 }
 
 typedef struct { const char *prog; int sig, n; } kill_arg;
-static void kill_fn(pid_t pid, const char *cmd, void *ud) { kill_arg *k = ud; if (prog_is(cmd, k->prog)) { if (k->sig) kill(pid, k->sig); k->n++; } }
+static void kill_fn(pid_t pid, const char *cmd, void *ud) {
+    kill_arg *k = ud;
+    if (prog_is(cmd, k->prog)) {
+#ifdef _WIN32
+        if (k->sig) ds4_win_kill_pid((long)pid);
+#else
+        if (k->sig) kill(pid, k->sig);
+#endif
+        k->n++;
+    }
+}
 int tr_proc_kill(const char *prog, int sig) { kill_arg k = { prog, sig, 0 }; proc_each(kill_fn, &k); return k.n; }
 
 /* 正在跑的 ds4-server 用的模型与侧车(cmdline 里 -m / --zchain / --posttrain 后的那一项; 起服传的都是不含空格的路径) */
@@ -137,27 +180,51 @@ bool tr_spawn_download(const char *const args[], char *err, size_t errn) {
     tr_procs p; tr_proc_scan(&p);
     if (p.dl) { snprintf(err, errn, "已经在下载"); return false; }
     char script[TR_PATH + 64], logp[TR_PATH + 96];
+    tr_ui_log_path("hub", logp, sizeof logp);
+#ifdef _WIN32
+    snprintf(script, sizeof script, "%.900s/gguf-tools/scripts/hf_install.ps1", tr_root);
+    const char *argv[28] = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "download" };
+    int na = 7;
+    for (int i = 0; args[i] && na < 27; i++) argv[na++] = args[i];
+    argv[na] = NULL;
+    long pid = ds4_win_spawn_log(argv, tr_root, logp, false, true, NULL);
+    if (pid <= 0) { snprintf(err, errn, "启动下载失败"); return false; }
+    g_win_dl_pid = pid;
+    return true;
+#else
     snprintf(script, sizeof script, "%.900s/gguf-tools/scripts/hf_install.sh", tr_root);
     const char *argv[24] = { "bash", script, "download" };
     int na = 3;
     for (int i = 0; args[i] && na < 23; i++) argv[na++] = args[i];
     argv[na] = NULL;
-    tr_ui_log_path("hub", logp, sizeof logp);
     if (!tr_child_spawn_detached(argv, logp)) { snprintf(err, errn, "fork 失败"); return false; }
     return true;   /* 归 init, 不等它: 在不在由 /proc 扫判断 */
+#endif
 }
 /* 取消下载: 杀 hf_install.sh 和它拉起的 hf download(只认 --local-dir 在 hub 目录下的, 别人手敲的 hf download 不碰)。半截文件留着, 下次从断点接着下。 */
+#ifndef _WIN32
 typedef struct { const char *hub; int sig, n; } dl_kill;
 static void dl_kill_fn(pid_t pid, const char *cmd, void *ud) {
     dl_kill *k = ud;
     char w1[64]; word_base(cmd, 1, w1, sizeof w1);   /* hf 命令行是 python3 …/bin/hf download …: 第 2 个词是 hf */
     if (prog_is(cmd, "hf_install.sh") || (!strcmp(w1, "hf") && strstr(cmd, " download ") && strstr(cmd, k->hub))) { kill(pid, k->sig); k->n++; }
 }
+#endif
 bool tr_cancel_download(const char *hub, char *err, size_t errn) {
+#ifdef _WIN32
+    (void)hub;
+    if (g_win_dl_pid <= 0 || !ds4_win_pid_alive(g_win_dl_pid)) { g_win_dl_pid = 0; snprintf(err, errn, "没有在下载"); return false; }
+    char pstr[32]; snprintf(pstr, sizeof pstr, "%ld", g_win_dl_pid);
+    const char *argv[] = { "taskkill.exe", "/PID", pstr, "/T", "/F", NULL };
+    ds4_win_exec_capture(argv, NULL, NULL, 0, NULL, NULL, 0, 10, NULL);
+    g_win_dl_pid = 0;
+    return true;
+#else
     dl_kill k = { hub, SIGTERM, 0 };
     proc_each(dl_kill_fn, &k);
     if (!k.n) { snprintf(err, errn, "没有在下载"); return false; }
     sleep(2);
     k.sig = SIGKILL; proc_each(dl_kill_fn, &k);
     return true;
+#endif
 }

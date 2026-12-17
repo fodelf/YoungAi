@@ -144,6 +144,21 @@ bool asst_push_op(const char *body, char *err, size_t errn) {
 
 /* 不经 shell 跑 curl, 收 stdout(-w 打的状态码); 返回 -1 = 起不来 */
 static int run_curl(const char *const argv[], char *out, size_t on) {
+#ifdef _WIN32
+    const char *av[64]; int n = 0;
+    av[n++] = "curl.exe";
+    for (int i = 1; argv[i] && n < 63; i++) av[n++] = argv[i];
+    av[n] = NULL;
+    char *buf = NULL; size_t len = 0;
+    const int rc = ds4_win_exec_capture(av, NULL, NULL, 0, &buf, &len, on > 0 ? on - 1 : 0, 20, NULL);
+    if (out && on > 0) {
+        size_t cp = len < on - 1 ? len : on - 1;
+        if (buf && cp > 0) memcpy(out, buf, cp);
+        out[cp] = 0;
+    }
+    free(buf);
+    return rc;
+#else
     int pfd[2]; if (pipe(pfd)) return -1;
     const pid_t pid = fork();
     if (pid < 0) { close(pfd[0]); close(pfd[1]); return -1; }
@@ -158,6 +173,7 @@ static int run_curl(const char *const argv[], char *out, size_t on) {
     out[k] = 0; close(pfd[0]);
     int st = 0; waitpid(pid, &st, 0);
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+#endif
 }
 
 static void origin_of(const char *url, char *out, size_t n) {   /* scheme://host[:port] */

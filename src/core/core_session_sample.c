@@ -49,8 +49,12 @@ void ds4_session_set_spec_greedy(ds4_session *s, int greedy_ok) {
 /* 调用方声明"下一 token 取 argmax 时排除这个 id"(ds4-bench 排除 EOS 保持续写)。图末尾的设备
  * argmax 与主机 ds4_session_argmax_excluding 必须同一排除, 预发射对账才成立。 */
 void ds4_session_set_argmax_exclude(ds4_session *s, int excluded_id) {
+#ifndef DS4_NO_GPU
     if (!s) return;
     s->graph.argmax_exclude = excluded_id;
+#else
+    (void)s; (void)excluded_id;
+#endif
 }
 
 int ds4_session_spec_greedy_ok(const ds4_session *s) {

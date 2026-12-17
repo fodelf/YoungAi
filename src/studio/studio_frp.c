@@ -119,10 +119,18 @@ static void frp_path(char *out, size_t n, const char *leaf) { snprintf(out, n, "
 
 static void *reaper(void *a) {
     const pid_t p = (pid_t)(intptr_t)a;
+#ifdef _WIN32
+    bool exited = false;
+    int st = ds4_win_wait_pid((long)p, -1, &exited);
+    (void)exited;
+    pthread_mutex_lock(&g_mu);
+    if (g_pid == p) { g_pid = 0; g_exit = st; }
+#else
     int st = 0;
     while (waitpid(p, &st, 0) < 0 && errno == EINTR) {}
     pthread_mutex_lock(&g_mu);
     if (g_pid == p) { g_pid = 0; g_exit = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st); }
+#endif
     pthread_mutex_unlock(&g_mu);
     return NULL;
 }
@@ -130,7 +138,9 @@ static void *reaper(void *a) {
 /* pid 文件里那个进程还是 frpc 吗(pid 会被别的进程复用, 只按程序名认, 不能见 pid 就杀) */
 static bool is_frpc(pid_t p) {
     char exe[TR_PATH] = "";
-#ifdef __APPLE__
+#ifdef _WIN32
+    (void)p; (void)exe; return false;
+#elif defined(__APPLE__)
     if (proc_pidpath(p, exe, sizeof exe) <= 0) return false;
 #else
     char link[64]; snprintf(link, sizeof link, "/proc/%d/exe", (int)p);
@@ -141,9 +151,13 @@ static bool is_frpc(pid_t p) {
 }
 
 static void kill_wait(pid_t p) {
+#ifdef _WIN32
+    ds4_win_kill_pid((long)p);
+#else
     kill(p, SIGTERM);
     for (int i = 0; i < 30 && !kill(p, 0); i++) usleep(100000);
     if (!kill(p, 0)) kill(p, SIGKILL);
+#endif
 }
 
 void tr_frpc_stop(void) {

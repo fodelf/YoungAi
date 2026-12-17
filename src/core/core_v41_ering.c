@@ -143,7 +143,7 @@ bool v41_ering_wait(v41_ering *r) {
     }
     return r->err == 0;
 }
-#else
+#elif !defined(DS4_NO_GPU)
 v41_ering *v41_ering_open(uint32_t cap) { (void)cap; return NULL; }
 void v41_ering_close(v41_ering *r) { (void)r; }
 uint32_t v41_ering_cap(const v41_ering *r) { (void)r; return 0u; }

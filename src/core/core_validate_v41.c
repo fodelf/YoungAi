@@ -179,7 +179,7 @@ void v41_load_metadata(const ds4_model *m) {
         }
         /* 表到第一次前向才打开; 加载要 2 分钟, 不在这里先说一声, 人要等到第一个请求失败才知道。
          * 只警告不停: --v41-no-engram 或 --score-ids 的 no-engram 对拍口径本来就不读表。 */
-        if (!g_ds4_v41_no_engram && access(v->engram_table_path[i], R_OK) != 0)
+        if (!ds4_engine_v41_no_engram() && access(v->engram_table_path[i], R_OK) != 0)
             fprintf(stderr, "ds4: ★engram 表打不开 %s, 第一个请求会失败 —— 用 --engram-dir 指向分片目录或加 --v41-no-engram★\n", v->engram_table_path[i]);
         snprintf(key, sizeof key, "deepseek4.engram.%u.weight_offset", i); v->engram_weight_off[i] = v41_req_u64(m, key);
         snprintf(key, sizeof key, "deepseek4.engram.%u.scale_offset", i);  v->engram_scale_off[i]  = v41_req_u64(m, key);

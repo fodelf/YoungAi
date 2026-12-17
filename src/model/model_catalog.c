@@ -30,7 +30,9 @@
 tr_live_t tr_live;
 
 static long mem_total_mb(void) {
-#ifdef __APPLE__
+#ifdef _WIN32
+    return ds4_win_mem_total_mb();
+#elif defined(__APPLE__)
     uint64_t b = 0; size_t l = sizeof b;
     return sysctlbyname("hw.memsize", &b, &l, NULL, 0) == 0 ? (long)(b >> 20) : -1;
 #else
@@ -142,7 +144,9 @@ static void scan_models(mscan *s, const char *dir, int depth) {
     while ((de = readdir(d))) {
         if (de->d_name[0] == '.') continue;
         const bool gg = ends_with(de->d_name, ".gguf");
+#ifndef _WIN32
         if (!gg && (de->d_type != DT_DIR && de->d_type != DT_UNKNOWN)) continue;   /* 产物目录里成千上万的 .bin 不逐个 stat */
+#endif
         char p[TR_PATH + 600]; snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
         struct stat st; if (lstat(p, &st)) continue;
         if (S_ISDIR(st.st_mode)) { if (depth > 0 && !ends_with(de->d_name, "-engine")) scan_models(s, p, depth - 1); }
@@ -175,12 +179,31 @@ static time_t log_tail(ds4_buf *b, const char *const prefixes[]) {
 
 /* hf_install.sh probe → hub 对象。shard0 = 第一片 n-gram 分片的文件名, base = 底座仓库(两个都给"本机已有分片"的提示用) */
 static void emit_hub(ds4_buf *b) {
-    char cmd[TR_PATH * 2 + 128], ln[1024], shard0[256] = "", base[256] = "";
-    snprintf(cmd, sizeof cmd, "bash '%s/gguf-tools/scripts/hf_install.sh' probe --dir '%s/gguf/hub' 2>/dev/null", tr_root, tr_root);
+    char ln[1024], shard0[256] = "", base[256] = "";
     ds4_buf_puts(b, "{\"dir\":\"gguf/hub\",\"sidecars\":[");
-    FILE *f = popen(cmd, "r"); int nsc = 0;
     ds4_buf tail = {0};
+    int nsc = 0;
+#ifdef _WIN32
+    char script[TR_PATH + 64], hubdir[TR_PATH + 32];
+    snprintf(script, sizeof script, "%s/gguf-tools/scripts/hf_install.ps1", tr_root);
+    snprintf(hubdir, sizeof hubdir, "%s/gguf/hub", tr_root);
+    const char *argv[] = {"powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "probe", "--dir", hubdir, NULL};
+    char *out = NULL; size_t out_len = 0;
+    ds4_win_exec_capture(argv, tr_root, NULL, 0, &out, &out_len, 128 * 1024, 15, NULL);
+    const char *p = out ? out : "";
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        if (len >= sizeof(ln)) len = sizeof(ln) - 1;
+        memcpy(ln, p, len); ln[len] = 0;
+        if (len > 0 && ln[len - 1] == '\r') ln[len - 1] = 0;
+        p = nl ? nl + 1 : p + len;
+#else
+    char cmd[TR_PATH * 2 + 128];
+    snprintf(cmd, sizeof cmd, "bash '%s/gguf-tools/scripts/hf_install.sh' probe --dir '%s/gguf/hub' 2>/dev/null", tr_root, tr_root);
+    FILE *f = popen(cmd, "r");
     while (f && fgets(ln, sizeof ln, f)) {
+#endif
         char a[512] = "", c[512] = ""; long long x = 0, y = 0;
         if (sscanf(ln, "repo %511s", a) == 1) { ds4_buf_puts(&tail, ",\"repo\":"); ds4_json_escape(&tail, a); }
         else if (sscanf(ln, "shards %255s", shard0) == 1) {}
@@ -193,7 +216,11 @@ static void emit_hub(ds4_buf *b) {
             ds4_buf_puts(b, ",\"dir\":"); ds4_json_escape(b, c); ds4_buf_printf(b, ",\"have\":%s}", x ? "true" : "false");
         }
     }
+#ifdef _WIN32
+    free(out);
+#else
     if (f) pclose(f);
+#endif
     ds4_buf_putc(b, ']');
     if (tail.len) ds4_buf_append(b, tail.ptr, tail.len);
     ds4_buf_free(&tail);

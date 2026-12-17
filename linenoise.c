@@ -2486,6 +2486,9 @@ static char *linenoiseNoTTY(void) {
  * editing function or uses a simple line reader so that you will be able
  * to type something even in the most desperate of the conditions. */
 char *linenoise(const char *prompt) {
+#ifdef _WIN32
+    return linenoiseNoTTY();
+#endif
     if (!isatty(STDIN_FILENO) && !getenv("LINENOISE_ASSUME_TTY")) {
         /* Not a tty: read from file / pipe. In this mode we don't want any
          * limit to the line size, so we call a function to handle that. */

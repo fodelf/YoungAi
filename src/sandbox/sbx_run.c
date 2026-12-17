@@ -6,13 +6,15 @@
 #include "../assistant/asst_internal.h"
 #include <dirent.h>
 #include <errno.h>
-#include <execinfo.h>
 #include <fcntl.h>
 #include <limits.h>
+#ifndef _WIN32
+#include <execinfo.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 #ifdef __APPLE__
@@ -26,6 +28,65 @@ bool asst_sbx_add(asst_sbx_spec *sp, bool rw, const char *path) {
     else    { if (sp->nro >= ASST_SBX_MAX_ROOTS) return false; memcpy(sp->ro[sp->nro++], real, strlen(real) + 1); }
     return true;
 }
+
+#ifdef _WIN32
+typedef struct {
+    asst_sbx_fn fn;
+    void *ud;
+    char *res;
+    LONG abandoned;
+} win_sbx_ctx;
+
+static DWORD WINAPI win_sbx_thread(LPVOID p) {
+    win_sbx_ctx *c = (win_sbx_ctx *)p;
+    char *r = c->fn(c->ud);
+    if (InterlockedCompareExchange(&c->abandoned, 0, 0) != 0) {
+        free(r);
+        free(c);
+        return 0;
+    }
+    c->res = r;
+    return 0;
+}
+
+asst_sbx_rc asst_sbx_run(const asst_sbx_spec *sp, asst_sbx_fn fn, void *ud, char **out) {
+    *out = NULL;
+    char err[512] = "";
+    if (!asst_sbx_lock(sp, err, sizeof err)) {
+        ds4_buf b = {0};
+        ds4_buf_printf(&b, "sandbox lock failed (%s): %s", asst_sbx_kind(), err);
+        *out = ds4_buf_take(&b);
+        return ASST_SBX_LOCK_FAILED;
+    }
+    win_sbx_ctx *ctx = calloc(1, sizeof *ctx);
+    if (!ctx) { *out = strdup("sandbox: out of memory"); return ASST_SBX_SPAWN_FAILED; }
+    ctx->fn = fn;
+    ctx->ud = ud;
+    HANDLE th = CreateThread(NULL, 0, win_sbx_thread, ctx, 0, NULL);
+    if (!th) { free(ctx); *out = strdup("sandbox: CreateThread failed"); return ASST_SBX_SPAWN_FAILED; }
+    DWORD tmo = sp->timeout_s > 0 ? (DWORD)sp->timeout_s * 1000u : 60000u;
+    DWORD wr = WaitForSingleObject(th, tmo);
+    if (wr == WAIT_TIMEOUT) {
+        InterlockedExchange(&ctx->abandoned, 1);
+        CloseHandle(th);
+        ds4_buf r = {0};
+        ds4_buf_printf(&r, "[timeout after %d s; killed]\n", sp->timeout_s > 0 ? sp->timeout_s : 60);
+        *out = ds4_buf_take(&r);
+        return ASST_SBX_TIMEOUT;
+    }
+    CloseHandle(th);
+    char *r = ctx->res;
+    free(ctx);
+    if (r) {
+        size_t n = strlen(r);
+        if (n > ASST_SBX_OUT_MAX) r[ASST_SBX_OUT_MAX] = '\0';
+        *out = r;
+    } else {
+        *out = strdup("");
+    }
+    return ASST_SBX_OK;
+}
+#else
 
 /* 本用户现在有多少个任务: RLIMIT_NPROC 按真实 uid 的总数算, 不是"这个沙盒开了几个", 所以得在现有数上加余量。
  * ★Linux 数的是线程不是进程★(10-11 spark 实撞: 按进程数 +64 设, 桌面会话与 ds4-train 的线程一算就已超, bash 一个都 fork 不出来); macOS 数的是进程。 */
@@ -173,3 +234,4 @@ asst_sbx_rc asst_sbx_run(const asst_sbx_spec *sp, asst_sbx_fn fn, void *ud, char
     *out = ds4_buf_take(&r);
     return rc;
 }
+#endif /* _WIN32 */

@@ -7,14 +7,20 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#ifndef _WIN32
 #include <spawn.h>
+#endif
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 extern char **environ;
+#ifdef _WIN32
+#define SEG_BIN "./ds4-seg.exe"
+#else
 #define SEG_BIN "./ds4-seg"             /* 相对 ds4-train 的工作目录(仓库根 / 发布包解压目录) */
+#endif
 #define SEG_WEIGHTS "mobile_sam.pt"     /* 找的地方见 seg_weights(); 模型页下载放 gguf/hub/model/seg/, 不进发布包 */
 #define SEG_TIMEOUT_S 90
 
@@ -49,6 +55,20 @@ static bool run_seg(const char *img, const int *pos, int npos, const int *neg, i
     ds4_buf p = {0}, nb = {0};
     for (int i = 0; i < npos; i++) ds4_buf_printf(&p, "%s%d,%d", i ? "," : "", pos[2 * i], pos[2 * i + 1]);
     for (int i = 0; i < nneg; i++) ds4_buf_printf(&nb, "%s%d,%d", i ? "," : "", neg[2 * i], neg[2 * i + 1]);
+#ifdef _WIN32
+    char *argv[14]; int k = 0; argv[k++] = SEG_BIN; argv[k++] = "-m"; argv[k++] = (char *)wt; argv[k++] = "-i"; argv[k++] = (char *)img; argv[k++] = "-o"; argv[k++] = o->mask; argv[k++] = "-p"; argv[k++] = p.ptr;
+    if (nneg) { argv[k++] = "-n"; argv[k++] = nb.ptr; }
+    argv[k] = NULL;
+    char jpath[ASST_PATH + 56]; snprintf(jpath, sizeof jpath, "%.*s.json", (int)(strlen(o->mask) - 4), o->mask);
+    char *out = NULL; size_t olen = 0;
+    const int rc = ds4_win_exec_capture((const char *const *)argv, NULL, NULL, 0, &out, &olen, 4096, SEG_TIMEOUT_S, NULL);
+    ds4_buf_free(&p); ds4_buf_free(&nb);
+    if (rc != 0) { free(out); snprintf(o->why, sizeof o->why, " (segmenter exited with status %d)", rc); return false; }
+    struct stat sb; if (stat(o->mask, &sb) || sb.st_size < 100) { free(out); snprintf(o->why, sizeof o->why, " (segmenter wrote no mask)"); return false; }
+    if (out && out[0]) { dropped(out, "dropped_pos", o->dpos, sizeof o->dpos); dropped(out, "dropped_neg", o->dneg, sizeof o->dneg); }
+    free(out);
+    return true;
+#else
     char *argv[14]; int k = 0; argv[k++] = SEG_BIN; argv[k++] = "-m"; argv[k++] = (char *)wt; argv[k++] = "-i"; argv[k++] = (char *)img; argv[k++] = "-o"; argv[k++] = o->mask; argv[k++] = "-p"; argv[k++] = p.ptr;
     if (nneg) { argv[k++] = "-n"; argv[k++] = nb.ptr; }
     argv[k] = NULL;
@@ -68,6 +88,7 @@ static bool run_seg(const char *img, const int *pos, int npos, const int *neg, i
     FILE *jf = fopen(jpath, "r");
     if (jf) { char line[1024]; if (fgets(line, sizeof line, jf)) { dropped(line, "dropped_pos", o->dpos, sizeof o->dpos); dropped(line, "dropped_neg", o->dneg, sizeof o->dneg); } fclose(jf); }
     return true;
+#endif
 }
 
 static bool seg_op(const char *nm) {

@@ -159,5 +159,9 @@ bool ds4_v41_gen_run(ds4_engine *e, const ds4_v41_gen_job *jobs, uint32_t n, uin
                 (double)A.lanes / (double)A.steps, (unsigned long long)A.toks, A.t_step > 0 ? (double)A.toks / A.t_step : 0.0, tw - A.t_admit - A.t_step);
     return ok;
 }
+#else
+bool ds4_v41_gen_run(ds4_engine *e, const ds4_v41_gen_job *jobs, uint32_t n, uint32_t bcap, int refill, ds4_v41_gen_done_fn done, void *ud) {
+    (void)e; (void)jobs; (void)n; (void)bcap; (void)refill; (void)done; (void)ud; return false;
+}
 #endif /* !DS4_NO_GPU */
 typedef int ds4_core_v41_gen_nonempty_tu;

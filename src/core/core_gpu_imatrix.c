@@ -395,8 +395,5 @@ bool imatrix_collector_save(
     return true;
 }
 
-#else
-void metal_graph_token_pending_discard(ds4_gpu_graph *g) { (void)g; }   /* CPU 构建无 token 图 */
-void metal_graph_token_pending_forget(ds4_gpu_graph *g) { (void)g; }
 #endif /* !DS4_NO_GPU */
 typedef int ds4_core_gpu_imatrix_nonempty_tu; /* 空TU防御(CPU构建) */

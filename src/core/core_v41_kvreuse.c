@@ -37,6 +37,9 @@ void ds4_engine_v41_set_kv_reuse(int on) { g_ds4_v41_kv_reuse = on; }
 static int g_last_reused;
 int ds4_engine_v41_last_reused(void) { return g_last_reused; }
 
+#ifdef DS4_NO_GPU
+int32_t *ds4_engine_v41_kv_stale_prompt(uint32_t *n) { if (n) *n = 0; return NULL; }
+#else
 typedef struct {
     int valid;
     uint32_t n;                 /* 检查点位置 = 到这里为止的 token 数 */
@@ -208,3 +211,4 @@ uint32_t v41_kvreuse_restore(ds4_v41_state *st, const int32_t *prompt, uint32_t 
             (double)k->bytes / 1048576.0, np - k->n);
     return k->n;
 }
+#endif

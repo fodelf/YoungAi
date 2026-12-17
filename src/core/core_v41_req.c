@@ -314,5 +314,23 @@ uint64_t ds4_v41_req_resident_bytes(void) {
     const uint32_t rc = DS4_MTP_MAX_BLOCK + 1u;
     return v41_bytes_rows(rc, 0u, 1) - v41_bytes_rows(rc, 0u, 0) + v41_bytes_kv(g_ds4_v41.ctx, rc);
 }
+#else
+struct ds4_v41_batch *ds4_v41_batch_open(ds4_engine *e, int cap) { (void)e; (void)cap; return NULL; }
+void ds4_v41_batch_close(struct ds4_v41_batch *b) { (void)b; }
+struct ds4_v41_req *ds4_v41_req_open(ds4_engine *e, const int *prompt, int n_prompt, int n_predict, const ds4_decode_sampling *sp) {
+    (void)e; (void)prompt; (void)n_prompt; (void)n_predict; (void)sp; return NULL;
+}
+int ds4_v41_req_prefill_step(struct ds4_v41_req *r) { (void)r; return -1; }
+int ds4_v41_req_set_images(struct ds4_v41_req *r, struct ds4_v41_images *imgs) { (void)r; (void)imgs; return 0; }
+void ds4_v41_req_progress(const struct ds4_v41_req *r, int *c0, int *np) { (void)r; if (c0) *c0 = 0; if (np) *np = 0; }
+int ds4_v41_req_next(const struct ds4_v41_req *r) { (void)r; return -1; }
+int ds4_v41_req_room(const struct ds4_v41_req *r) { (void)r; return 0; }
+uint64_t ds4_v41_req_prefill_bytes(int n_prompt) { (void)n_prompt; return 0u; }
+uint64_t ds4_v41_req_resident_bytes(void) { return 0u; }
+int ds4_v41_req_take(struct ds4_v41_req *r, int *out, int max) { (void)r; (void)out; (void)max; return 0; }
+void ds4_v41_req_spec_stats(const struct ds4_v41_req *r, int *rounds, int *offered, int *accepted) {
+    (void)r; if (rounds) *rounds = 0; if (offered) *offered = 0; if (accepted) *accepted = 0;
+}
+void ds4_v41_req_close(struct ds4_v41_req *r) { (void)r; }
 #endif /* !DS4_NO_GPU */
 typedef int ds4_core_v41_req_nonempty_tu;

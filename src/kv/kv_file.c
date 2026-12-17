@@ -14,7 +14,7 @@ static bool kv_trailer_write(const ds4_kvstore_trailer_hooks *hooks,
                              uint64_t *written_bytes) {
     if (written_bytes) *written_bytes = 0;
     if (!hooks || !hooks->write) return true;
-    return hooks->write(hooks->ud, fp, text, written_bytes);
+    return (hooks->write)(hooks->ud, fp, text, written_bytes);
 }
 
 static void kv_cache_rewrite_trailer(ds4_kvstore *kc, const char *path,

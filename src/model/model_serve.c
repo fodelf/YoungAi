@@ -61,10 +61,17 @@ static bool has_gr(const char *dir) {
 
 /* 看门狗线程: 与子进程同生共死; 它退了就把状态放回 IDLE */
 static void *watchdog(void *arg) {
-    const pid_t pid = (pid_t)(intptr_t)arg; int bad = 0, st = 0;
+    const pid_t pid = (pid_t)(intptr_t)arg; int bad = 0;
+#ifndef _WIN32
+    int st = 0;
+#endif
     for (;;) {
         sleep(5);
+#ifdef _WIN32
+        if (!ds4_win_pid_alive((long)pid)) break;
+#else
         if (waitpid(pid, &st, WNOHANG) == pid) break;
+#endif
         const long a = tr_mem_avail_mb();
         if (a >= 0 && a < TR_WD_KILL_MB) bad++; else bad = 0;
         if (bad >= 2) {
@@ -114,6 +121,17 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     snprintf(trace, sizeof trace, "%s/serve_%04d%02d%02d_%02d%02d%02d.txt", td, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
     { char cp[TR_PATH + 48]; snprintf(cp, sizeof cp, "%s/current", td); FILE *cf = fopen(cp, "w"); if (cf) { fprintf(cf, "%s\n", trace); fclose(cf); } }
     char srv_bin[TR_PATH + 128], root_srv[TR_PATH + 32];
+#ifdef _WIN32
+    snprintf(root_srv, sizeof root_srv, "%s/ds4-server.exe", tr_root);
+    if (access(root_srv, F_OK) == 0) {
+        snprintf(srv_bin, sizeof srv_bin, "%s", root_srv);
+    } else if (access("./ds4-server.exe", F_OK) == 0) {
+        snprintf(srv_bin, sizeof srv_bin, "./ds4-server.exe");
+    } else {
+        snprintf(srv_bin, sizeof srv_bin, "%s/gguf/hub/model/bin/ds4-server.exe", tr_root);
+        if (access(srv_bin, F_OK) != 0) snprintf(srv_bin, sizeof srv_bin, "./ds4-server.exe");
+    }
+#else
     snprintf(root_srv, sizeof root_srv, "%s/ds4-server", tr_root);
     if (access(root_srv, X_OK) == 0) {
         snprintf(srv_bin, sizeof srv_bin, "%s", root_srv);
@@ -127,6 +145,7 @@ bool tr_model_start_sync(int model_port, FILE *log) {
 #endif
         if (access(srv_bin, X_OK) != 0) snprintf(srv_bin, sizeof srv_bin, "./ds4-server");
     }
+#endif
     const char *argv[64]; int na = tr_ds4_base_argv(argv, 40, mdl, zch, NULL, 0);
     argv[0] = srv_bin;
     snprintf(ps, sizeof ps, "%d", model_port); snprintf(bud, sizeof bud, "%d", TR_SERVE_BUDGET_MB);
@@ -142,10 +161,17 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     pid = tr_child_spawn(argv, slog, false);
     if (pid < 0) { tr_logf(log, "★fork 失败★"); goto out; }
     pthread_mutex_lock(&g.mu); g.pid = pid; g.port = model_port; pthread_mutex_unlock(&g.mu);
-    int st2 = 0; bool up = false;
+    bool up = false;
+#ifndef _WIN32
+    int st2 = 0;
+#endif
     for (int i = 0; i < TR_UP_TRIES; i++) {
         if (tr_http_local(model_port, "GET", "/v1/models", NULL, NULL, 3) == 200) { up = true; break; }
+#ifdef _WIN32
+        if (!ds4_win_pid_alive((long)pid)) { pid = -1; break; }
+#else
         if (waitpid(pid, &st2, WNOHANG) == pid) { pid = -1; break; }
+#endif
         sleep(5);
     }
     if (!up) { tr_logf(log, "★没起来(%s), 看 %s★", pid < 0 ? "进程已退" : "10 分钟 /v1/models 还不可达", slog); goto out; }

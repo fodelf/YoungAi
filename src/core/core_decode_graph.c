@@ -323,5 +323,7 @@ bool v41_graph_batch_launch(ds4_engine *e, ds4_v41_state *st, const int32_t *ids
     return true;
 }
 bool v41_graph_batch_wait(ds4_engine *e, ds4_v41_state *st, int32_t *next) { return dg_wait(e, st, next); }
+#else
+void ds4_engine_v41_set_graph(int on) { (void)on; }
 #endif /* !DS4_NO_GPU */
 typedef int ds4_core_decode_graph_nonempty_tu;

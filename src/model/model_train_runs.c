@@ -24,7 +24,9 @@ char *tr_slurp(const char *path, size_t *len) {
 }
 
 long tr_mem_avail_mb(void) {
-#ifdef __APPLE__
+#ifdef _WIN32
+    return ds4_win_mem_avail_mb();
+#elif defined(__APPLE__)
     /* Mac 没有 /proc: 按 free + inactive 页算(与 Activity Monitor 的"可用"口径接近); 看门狗/起跑清单在 Mac 上照样有数 */
     vm_size_t pg = 0; vm_statistics64_data_t vs; mach_msg_type_number_t cnt = HOST_VM_INFO64_COUNT;
     if (host_page_size(mach_host_self(), &pg) != KERN_SUCCESS || host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vs, &cnt) != KERN_SUCCESS) return -1;

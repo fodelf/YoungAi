@@ -26,6 +26,31 @@ void tr_logf(FILE *f, const char *fmt, ...) {
 
 /* detach = 两次 fork 让孙子归 init(父不等它, 也不留僵尸): 只给下载这种"起了就不管"的用。模型/训练子进程是直接子进程, 各自的线程 waitpid 盯着;
  * ★全进程禁止 waitpid(-1)★ —— 会把别的线程正盯着的子进程退出状态抢走, 那边就永远等不到 */
+#ifdef _WIN32
+pid_t tr_child_spawn(const char *const argv[], const char *log_path, bool append) {
+    return (pid_t)ds4_win_spawn_log(argv, tr_root, log_path, append, false, NULL);
+}
+bool tr_child_spawn_detached(const char *const argv[], const char *log_path) {
+    return ds4_win_spawn_log(argv, tr_root, log_path, false, true, NULL) > 0;
+}
+void tr_child_kill(pid_t pid) {
+    ds4_win_kill_pid((long)pid);
+}
+int tr_child_wait(pid_t pid, tr_cancel_fn cancel, void *ud, FILE *log) {
+    int bad = 0, tick = 0;
+    for (;;) {
+        bool exited = false;
+        int ec = ds4_win_wait_pid((long)pid, 1000, &exited);
+        if (exited) return ec;
+        if (cancel && cancel(ud)) { tr_logf(log, "收到停止, 杀子进程 %d", (int)pid); tr_child_kill(pid); return 128 + SIGTERM; }
+        if (++tick % 5 == 0) {
+            const long a = tr_mem_avail_mb();
+            if (a >= 0 && a < TR_WD_KILL_MB) bad++; else bad = 0;
+            if (bad >= 2) { tr_logf(log, "★看门狗: MemAvailable %ld MB < %d 连续两次, 杀子进程 %d★", a, TR_WD_KILL_MB, (int)pid); tr_child_kill(pid); return -2; }
+        }
+    }
+}
+#else
 static pid_t spawn(const char *const argv[], const char *log_path, bool append, bool detach) {
     const pid_t pid = fork();
     if (pid < 0) return -1;
@@ -79,6 +104,7 @@ int tr_child_wait(pid_t pid, tr_cancel_fn cancel, void *ud, FILE *log) {
         sleep(1);
     }
 }
+#endif
 
 bool tr_prog_wait_gone(const char *prog, int timeout_s) {
     for (int i = 0; i < timeout_s; i++) {

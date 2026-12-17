@@ -20,6 +20,26 @@ static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t
 
 char *asst_bash_exec(void *ap) {
     const asst_bash_args *a = ap;
+#ifdef _WIN32
+    const int tmo = a->timeout_s > 0 ? a->timeout_s : 60;
+    const char *argv[] = { "cmd.exe", "/C", a->command, NULL };
+    char *out = NULL; size_t out_len = 0;
+    const int rc = ds4_win_exec_capture(argv, a->cwd, NULL, 0, &out, &out_len, BASH_HEAD + BASH_TAIL + 4096, tmo, NULL);
+    ds4_buf r = {0};
+    if (rc == -2) ds4_buf_printf(&r, "[timed out after %d s; killed]\n", tmo);
+    else ds4_buf_printf(&r, "exit code %d\n", rc);
+    if (out && out_len > 0) {
+        if (out_len <= BASH_HEAD + BASH_TAIL) {
+            ds4_buf_append(&r, out, out_len);
+        } else {
+            ds4_buf_append(&r, out, BASH_HEAD);
+            ds4_buf_printf(&r, "\n…[%zu bytes cut]…\n", out_len - BASH_HEAD - BASH_TAIL);
+            ds4_buf_append(&r, out + out_len - BASH_TAIL, BASH_TAIL);
+        }
+    }
+    free(out);
+    return ds4_buf_take(&r);
+#else
     const char *home = a->home && a->home[0] ? a->home : a->cwd;
     char tmpdir[ASST_PATH + 16];
     if (a->tmpdir && a->tmpdir[0]) snprintf(tmpdir, sizeof tmpdir, "%s", a->tmpdir);
@@ -83,4 +103,5 @@ char *asst_bash_exec(void *ap) {
     ds4_buf_append(&r, tail, tail_n);
     ds4_buf_free(&head);
     return ds4_buf_take(&r);
+#endif
 }

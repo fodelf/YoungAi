@@ -201,7 +201,9 @@ int ds4_session_save_payload(ds4_session *s, FILE *fp, char *err, size_t errlen)
         payload_set_err(err, errlen, "session has no valid checkpoint to save");
         return 1;
     }
+#ifndef DS4_NO_GPU
     metal_graph_token_pending_discard(&s->graph);   /* 落盘的压缩行计数必须是真实态, 不含预捕获多推的一步 */
+#endif
     if (s->distributed) {
         return ds4_dist_session_save_payload(s->distributed, s, fp, err, errlen);
     }

@@ -43,6 +43,7 @@ static bool switch_write(bool on, char *err, size_t errn) {
 }
 
 /* sudo -n <bin> <cmd>: 退出码 + 输出(最后 ~4 KB) */
+#if !defined(__APPLE__) && !defined(_WIN32)
 static int run_bin(const char *cmd, char *out, size_t n) {
     out[0] = 0;
     int pfd[2]; if (pipe(pfd)) return -1;
@@ -67,6 +68,10 @@ static long mem_avail_mb(void) {
     while (fgets(line, sizeof line, f)) if (!strncmp(line, "MemAvailable:", 13)) { kb = strtol(line + 13, NULL, 10); break; }
     fclose(f); return kb < 0 ? -1 : kb / 1024;
 }
+#else
+static int run_bin(const char *cmd, char *out, size_t n) { (void)cmd; if (out && n) out[0] = 0; return -1; }
+static long mem_avail_mb(void) { return -1; }
+#endif
 
 static const char *last_line(char *s) { size_t n = strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) s[--n] = 0; const char *l = strrchr(s, '\n'); return l ? l + 1 : s; }
 
@@ -77,7 +82,7 @@ static void probe(asst_phone_st *st) {
     st->enabled = switch_on();
     st->mem_avail_mb = mem_avail_mb();
     st->viewers = asst_phone_video_viewers();
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     snprintf(st->err, sizeof st->err, "only on Linux hosts (the kernel needs binder)"); return;
 #endif
     st->supported = access(g_bin, X_OK) == 0;

@@ -78,5 +78,7 @@ bool v41_next_token(ds4_v41_state *st, ds4_gpu_tensor *am, uint32_t row, float *
     if (h && h->n < h->cap) h->tok[h->n++] = *out;
     return true;
 }
+#else
+int ds4_engine_v41_logit_sums(const double **out) { if (out) *out = NULL; return 0; }
 #endif /* !DS4_NO_GPU */
 typedef int ds4_core_v41_sample_nonempty_tu;

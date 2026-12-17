@@ -67,11 +67,22 @@ static void *guard(void *a) {
         pthread_mutex_lock(&g_mu); const pid_t p = g_gen == gen ? g_pid : 0; const int lp = g_lport; pthread_mutex_unlock(&g_mu);
         if (!p) return NULL;
         const time_t t0 = time(NULL);
+#ifdef _WIN32
+        bool exited = false;
+        int st = ds4_win_wait_pid((long)p, -1, &exited);
+        (void)exited;
+#else
         int st = 0; while (waitpid(p, &st, 0) < 0 && errno == EINTR) {}
+#endif
         pthread_mutex_lock(&g_mu); const bool live = g_gen == gen; if (live) g_pid = 0; pthread_mutex_unlock(&g_mu);
         if (!live) return NULL;   /* stop() 收的: 不重拉 */
         if (time(NULL) - t0 >= TR_FWD_STABLE_S) backoff = 2;
-        char m[96]; snprintf(m, sizeof m, "ssh exited (status %d), reconnect in %d s", WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st), backoff);
+        char m[96];
+#ifdef _WIN32
+        snprintf(m, sizeof m, "ssh exited (status %d), reconnect in %d s", st, backoff);
+#else
+        snprintf(m, sizeof m, "ssh exited (status %d), reconnect in %d s", WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st), backoff);
+#endif
         log_line(m);
         sleep((unsigned)backoff);
         backoff = backoff * 2 > TR_FWD_BACKOFF_MAX ? TR_FWD_BACKOFF_MAX : backoff * 2;
@@ -92,10 +103,16 @@ static bool is_ssh(pid_t p) {
 
 void tr_sshfwd_stop(void) {
     pthread_mutex_lock(&g_mu); g_gen++; const pid_t p = g_pid; g_pid = 0; g_lport = 0; pthread_mutex_unlock(&g_mu);
+#ifdef _WIN32
+    if (p > 0) ds4_win_kill_pid((long)p);
+    char pf[TR_PATH + 32]; fwd_path(pf, sizeof pf, "sshfwd.pid");
+    (void)is_ssh;
+#else
     if (p > 0) { kill(p, SIGTERM); for (int i = 0; i < 20 && !kill(p, 0); i++) usleep(100000); if (!kill(p, 0)) kill(p, SIGKILL); waitpid(p, NULL, WNOHANG); }
     char pf[TR_PATH + 32]; fwd_path(pf, sizeof pf, "sshfwd.pid");
     char *s = tr_slurp(pf, NULL);
     if (s) { const pid_t old = (pid_t)atoi(s); free(s); if (old > 0 && old != p && is_ssh(old)) kill(old, SIGTERM); }
+#endif
     unlink(pf);
 }
 

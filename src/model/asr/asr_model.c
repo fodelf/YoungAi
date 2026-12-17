@@ -32,7 +32,7 @@ static bool need(const char *js, const char *key, uint32_t *out, char *err, size
 }
 
 /* 找张量 + 核形状(rows, cols, k; 向量传 cols=k=1, 矩阵 k=1)。dtype 必须 F32。 */
-static bool bind(ds4_asr *m, const char *name, uint32_t rows, uint32_t cols, uint32_t k, asr_w *w, char *err, size_t errn) {
+static bool asr_bind(ds4_asr *m, const char *name, uint32_t rows, uint32_t cols, uint32_t k, asr_w *w, char *err, size_t errn) {
     v41_st *S = m->st;
     const v41_st_ent *e = v41_st_find(S, name);
     if (!e) { snprintf(err, errn, "safetensors 里没有 %s", name); return false; }
@@ -59,7 +59,7 @@ static uint32_t conv_k(ds4_asr *m, const char *name) {   /* 卷积核宽从盘�
 static bool bind_all(ds4_asr *m, char *err, size_t errn) {
     const uint32_t D = m->dim, I = m->inter, V = m->vocab;
     char n[128];
-#define B(name, rows, cols, k, w) if (!bind(m, name, rows, cols, k, w, err, errn)) return false
+#define B(name, rows, cols, k, w) if (!asr_bind(m, name, rows, cols, k, w, err, errn)) return false
     B("model.encoder.conv1.weight", D, 1, conv_k(m, "model.encoder.conv1.weight"), &m->conv1_w);
     B("model.encoder.groupnorm.weight", D, 1, 1, &m->gn_w);
     B("model.encoder.groupnorm.bias", D, 1, 1, &m->gn_b);

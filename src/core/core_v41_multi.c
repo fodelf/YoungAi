@@ -214,5 +214,9 @@ bool v41_multi_pick_rows(ds4_v41_batch *b, ds4_v41_state *m, uint32_t row0, uint
     B->dev_sample = m->dev_sample; B->samp = m->samp; B->psamp = m->psamp; B->spec_q = m->spec_q;
     return v41_device_next(B, b->am, row0, rows, batch, want);
 }
+#else
+void ds4_engine_v41_set_lanes(int on) { (void)on; }
+int ds4_v41_multi_step(struct ds4_v41_batch *b, struct ds4_v41_req **r, int n) { (void)b; (void)r; (void)n; return 1; }
+int ds4_v41_multi_round(struct ds4_v41_batch *b, struct ds4_v41_req **r, int n) { (void)b; (void)r; (void)n; return 1; }
 #endif /* !DS4_NO_GPU */
 typedef int ds4_core_v41_multi_nonempty_tu;

@@ -63,6 +63,67 @@ static void mac_ram(double *used, double *total) {
     *used = (double)mem - ((double)vm.free_count + (double)vm.inactive_count) * (double)page;
     if (*used < 0) *used = 0;
 }
+#elif defined(_WIN32)
+#include <winternl.h>
+typedef struct { unsigned gpu, memory; } nvml_util_t;
+typedef struct { unsigned long long total, free, used; } nvml_mem_t;
+static struct {
+    HMODULE lib; void *dev; int tried, ok; unsigned count; char name[128];
+    int (*util)(void *, nvml_util_t *); int (*mem)(void *, nvml_mem_t *);
+    int (*temp)(void *, unsigned, unsigned *); int (*pcie_tp)(void *, unsigned, unsigned *);
+    int (*power)(void *, unsigned *); int (*plimit)(void *, unsigned *);
+    int (*pcie_gen)(void *, unsigned *); int (*pcie_gen_max)(void *, unsigned *); int (*pcie_width)(void *, unsigned *);
+} g_nvml;
+#define NVML_SYM(field, name) do { void *p_ = (void *)GetProcAddress(g_nvml.lib, name); memcpy(&g_nvml.field, &p_, sizeof(p_)); } while (0)
+
+static int nvml_open(void) {
+    if (g_nvml.tried) return g_nvml.ok;
+    g_nvml.tried = 1;
+    g_nvml.lib = LoadLibraryA("nvml.dll");
+    if (!g_nvml.lib) return 0;
+    int (*init)(void) = NULL; int (*get)(unsigned, void **) = NULL; int (*cnt)(unsigned *) = NULL; int (*nm)(void *, char *, unsigned) = NULL;
+    void *p_init = (void *)GetProcAddress(g_nvml.lib, "nvmlInit_v2");
+    if (!p_init) p_init = (void *)GetProcAddress(g_nvml.lib, "nvmlInit");
+    void *p_get = (void *)GetProcAddress(g_nvml.lib, "nvmlDeviceGetHandleByIndex_v2");
+    if (!p_get) p_get = (void *)GetProcAddress(g_nvml.lib, "nvmlDeviceGetHandleByIndex");
+    if (p_init) memcpy(&init, &p_init, sizeof(p_init));
+    if (p_get) memcpy(&get, &p_get, sizeof(p_get));
+    if (!init || !get || init() != 0 || get(0, &g_nvml.dev) != 0) return 0;
+    void *p_cnt = (void *)GetProcAddress(g_nvml.lib, "nvmlDeviceGetCount_v2");
+    if (p_cnt) memcpy(&cnt, &p_cnt, sizeof(p_cnt));
+    g_nvml.count = 1; if (cnt) (void)cnt(&g_nvml.count);
+    void *p_nm = (void *)GetProcAddress(g_nvml.lib, "nvmlDeviceGetName");
+    if (p_nm) memcpy(&nm, &p_nm, sizeof(p_nm));
+    if (nm) (void)nm(g_nvml.dev, g_nvml.name, sizeof g_nvml.name);
+    NVML_SYM(util, "nvmlDeviceGetUtilizationRates"); NVML_SYM(mem, "nvmlDeviceGetMemoryInfo");
+    NVML_SYM(temp, "nvmlDeviceGetTemperature"); NVML_SYM(pcie_tp, "nvmlDeviceGetPcieThroughput");
+    NVML_SYM(power, "nvmlDeviceGetPowerUsage"); NVML_SYM(plimit, "nvmlDeviceGetEnforcedPowerLimit");
+    NVML_SYM(pcie_gen, "nvmlDeviceGetCurrPcieLinkGeneration"); NVML_SYM(pcie_gen_max, "nvmlDeviceGetMaxPcieLinkGeneration");
+    NVML_SYM(pcie_width, "nvmlDeviceGetCurrPcieLinkWidth");
+    g_nvml.ok = 1;
+    return 1;
+}
+static double nvml_u(int (*fn)(void *, unsigned *)) { unsigned v = 0; return fn && fn(g_nvml.dev, &v) == 0 ? (double)v : MON_NA; }
+static double nvml_u1(int (*fn)(void *, unsigned, unsigned *), unsigned arg) { unsigned v = 0; return fn && fn(g_nvml.dev, arg, &v) == 0 ? (double)v : MON_NA; }
+
+static void win_cpu_ticks(unsigned long long *idle, unsigned long long *total) {
+    FILETIME ft_i, ft_k, ft_u;
+    *idle = *total = 0;
+    if (!GetSystemTimes(&ft_i, &ft_k, &ft_u)) return;
+    ULARGE_INTEGER ui, uk, uu;
+    ui.LowPart = ft_i.dwLowDateTime; ui.HighPart = ft_i.dwHighDateTime;
+    uk.LowPart = ft_k.dwLowDateTime; uk.HighPart = ft_k.dwHighDateTime;
+    uu.LowPart = ft_u.dwLowDateTime; uu.HighPart = ft_u.dwHighDateTime;
+    *idle = ui.QuadPart;
+    *total = uk.QuadPart + uu.QuadPart;
+}
+static void win_ram(double *used, double *total, double *kernel_total) {
+    *used = *total = *kernel_total = MON_NA;
+    MEMORYSTATUSEX ms; ms.dwLength = sizeof ms;
+    if (!GlobalMemoryStatusEx(&ms)) return;
+    *total = *kernel_total = (double)ms.ullTotalPhys;
+    *used = (double)(ms.ullTotalPhys - ms.ullAvailPhys);
+}
 #else
 #include <dlfcn.h>
 typedef struct { unsigned gpu, memory; } nvml_util_t;
@@ -171,6 +232,22 @@ void mon_hw_static_read(mon_hw_static *st) {
     snprintf(st->gpu_name, sizeof st->gpu_name, "%s", ds4_gpu_device_name());
     if (st->gpu_name[0]) { st->gpu_count = 1; snprintf(st->gpu_mem_source, sizeof st->gpu_mem_source, "metal"); }
 #endif
+#elif defined(_WIN32)
+    SYSTEM_INFO si; GetSystemInfo(&si);
+    st->threads = si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1;
+    st->cores = st->threads;
+    { HKEY hk = NULL; DWORD sz = (DWORD)sizeof(st->cpu_name);
+      if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", 0, KEY_READ, &hk) == ERROR_SUCCESS) {
+          if (RegQueryValueExA(hk, "ProcessorNameString", NULL, NULL, (LPBYTE)st->cpu_name, &sz) != ERROR_SUCCESS) st->cpu_name[0] = 0;
+          RegCloseKey(hk);
+      }
+      if (!st->cpu_name[0]) snprintf(st->cpu_name, sizeof st->cpu_name, "x86_64");
+    }
+    if (nvml_open()) {
+        snprintf(st->gpu_name, sizeof st->gpu_name, "%s", g_nvml.name);
+        st->gpu_count = (int)g_nvml.count;
+        snprintf(st->gpu_mem_source, sizeof st->gpu_mem_source, "nvml");
+    }
 #else
     FILE *f = fopen("/proc/cpuinfo", "r"); char line[256];
     if (f) {
@@ -235,6 +312,20 @@ void mon_hw_sample(mon_hw_now *h, const mon_hw_static *st) {
         if (cap) h->gpu_mem_total = (double)cap;
     }
 #endif
+#elif defined(_WIN32)
+    win_cpu_ticks(&idle, &total);
+    win_ram(&h->ram_used, &h->ram_total, &h->ram_kernel_total);
+    if (nvml_open()) {
+        nvml_util_t u; nvml_mem_t mem;
+        if (g_nvml.util && g_nvml.util(g_nvml.dev, &u) == 0) h->gpu_util = (double)u.gpu;
+        if (g_nvml.mem && g_nvml.mem(g_nvml.dev, &mem) == 0 && mem.total) { h->gpu_mem_used = (double)mem.used; h->gpu_mem_total = (double)mem.total; }
+        h->gpu_temp = nvml_u1(g_nvml.temp, 0u);
+        const double mw = nvml_u(g_nvml.power); h->gpu_power = mon_known(mw) ? mw / 1000.0 : MON_NA;
+        const double lim = nvml_u(g_nvml.plimit); h->gpu_power_limit = mon_known(lim) ? lim / 1000.0 : MON_NA;
+        h->gpu_pcie_gen = nvml_u(g_nvml.pcie_gen); h->gpu_pcie_gen_max = nvml_u(g_nvml.pcie_gen_max); h->gpu_pcie_width = nvml_u(g_nvml.pcie_width);
+        const double rx = nvml_u1(g_nvml.pcie_tp, 1u), tx = nvml_u1(g_nvml.pcie_tp, 0u);
+        h->gpu_pcie_rx_mb = mon_known(rx) ? rx / 1024.0 : MON_NA; h->gpu_pcie_tx_mb = mon_known(tx) ? tx / 1024.0 : MON_NA;
+    }
 #else
     linux_cpu_ticks(&idle, &total);
     linux_ram(st->ram_online_bytes, &h->ram_used, &h->ram_total, &h->ram_kernel_total);

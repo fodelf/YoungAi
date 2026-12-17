@@ -78,7 +78,9 @@ static void walk(snap *s, const char *dir, const char *relbase) {
         if (de->d_name[0] == '.' || !S_ISREG(st.st_mode)) continue;
         if (s->n >= ASST_LEDGER_SCAN_MAX) { s->more = true; break; }
         if (s->n == s->cap) { s->cap = s->cap ? s->cap * 2 : 256; s->e = realloc(s->e, (size_t)s->cap * sizeof *s->e); }
-#ifdef __APPLE__
+#ifdef _WIN32
+        const long mt = (long)st.st_mtime * 1000L;
+#elif defined(__APPLE__)
         const long mt = (long)st.st_mtimespec.tv_sec * 1000 + st.st_mtimespec.tv_nsec / 1000000;
 #else
         const long mt = (long)st.st_mtim.tv_sec * 1000 + st.st_mtim.tv_nsec / 1000000;

@@ -24,6 +24,18 @@ static char *arg_json(const char *args, const char *key) {   /* 字符串 → �
 typedef struct { char file[ASST_PATH]; char sql[DB_SQL_MAX + 64]; } sq_args;
 static char *sqlite_fn(void *ud) {
     const sq_args *a = ud;
+#ifdef _WIN32
+    const char *argv[] = { "sqlite3.exe", "-readonly", "-batch", "-json", a->file, a->sql, NULL };
+    char *b = NULL; size_t len = 0;
+    const int rc = ds4_win_exec_capture(argv, NULL, NULL, 0, &b, &len, ASST_SBX_OUT_MAX, 30, NULL);
+    if (rc != 0) {
+        ds4_buf e = {0};
+        ds4_buf_printf(&e, "error: sqlite3: %s", (b && b[0]) ? b : "exited with an error\n");
+        free(b);
+        return ds4_buf_take(&e);
+    }
+    return b ? b : strdup("");
+#else
     int pf[2]; if (pipe(pf) < 0) return strdup("error: pipe failed\n");
     const pid_t pid = fork();
     if (pid < 0) return strdup("error: fork failed\n");
@@ -43,6 +55,7 @@ static char *sqlite_fn(void *ud) {
     int st = 0; waitpid(pid, &st, 0);
     if (!WIFEXITED(st) || WEXITSTATUS(st)) { ds4_buf e = {0}; ds4_buf_printf(&e, "error: sqlite3: %s", out.len ? out.ptr : "exited with an error\n"); ds4_buf_free(&out); return ds4_buf_take(&e); }
     return ds4_buf_take(&out);
+#endif
 }
 static char *sqlite_run(const char *file, const char *sql, char *err, size_t errn) {
     if (!asst_toolbox_has("sqlite3")) { snprintf(err, errn, "sqlite3 is not installed on this machine (the sandbox toolbox has no sqlite3)"); return NULL; }

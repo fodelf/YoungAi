@@ -47,7 +47,9 @@ int ds4_session_save_layer_payload(ds4_session *s, FILE *fp,
         payload_set_err(err, errlen, "invalid session layer payload save");
         return 1;
     }
+#ifndef DS4_NO_GPU
     metal_graph_token_pending_discard(&s->graph);   /* 计数器真实态(见 ds4_session_save_payload) */
+#endif
     if (ds4_session_is_cpu(s)) {
         payload_set_err(err, errlen, "distributed layer payloads require the graph backend");
         return 1;

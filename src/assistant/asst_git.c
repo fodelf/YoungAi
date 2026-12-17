@@ -34,7 +34,9 @@ static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &
 static long mtime_ms(const char *path) {
     struct stat st;
     if (!path || !path[0] || stat(path, &st)) return 0;
-#ifdef __APPLE__
+#ifdef _WIN32
+    return (long)st.st_mtime * 1000L;
+#elif defined(__APPLE__)
     return (long)st.st_mtimespec.tv_sec * 1000L + st.st_mtimespec.tv_nsec / 1000000L;
 #else
     return (long)st.st_mtim.tv_sec * 1000L + st.st_mtim.tv_nsec / 1000000L;
@@ -42,6 +44,16 @@ static long mtime_ms(const char *path) {
 }
 
 static int git_exec(const char *dir, const char *const argv[], ds4_buf *out, int tmo_ms) {
+#ifdef _WIN32
+    const char *av[64]; int n = 0;
+    av[n++] = "git";
+    for (int i = 1; argv[i] && n < 63; i++) av[n++] = argv[i];
+    av[n] = NULL;
+    char *buf = NULL; size_t len = 0;
+    const int rc = ds4_win_exec_capture(av, dir, NULL, 0, &buf, &len, GIT_OUT_MAX, tmo_ms > 0 ? (tmo_ms + 999) / 1000 : 10, NULL);
+    if (buf) { if (out && len > 0) ds4_buf_append(out, buf, len); free(buf); }
+    return rc;
+#else
     const char *bin = get_git_bin();
     char e_home[ASST_PATH + 16]; snprintf(e_home, sizeof e_home, "HOME=%.1000s", asst_home[0] ? asst_home : "/tmp");
     char *const envp[] = { "PATH=" ASST_SBX_PATH, e_home, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", NULL };
@@ -82,6 +94,7 @@ static int git_exec(const char *dir, const char *const argv[], ds4_buf *out, int
     kill(-pid, SIGKILL);
     if (!exited) { while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {} }
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+#endif
 }
 
 static bool resolve_gitdir(const char *dir, char *out, size_t n) {

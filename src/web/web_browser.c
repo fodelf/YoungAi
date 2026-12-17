@@ -102,6 +102,22 @@ bool web_spawn_chrome(ds4_web *web, char *err, size_t err_len) {
     char port_arg[64], profile_arg[PATH_MAX + 64];
     snprintf(port_arg, sizeof(port_arg), "--remote-debugging-port=%d", web->port);
     snprintf(profile_arg, sizeof(profile_arg), "--user-data-dir=%s", web->profile_dir);
+#ifdef _WIN32
+    const char *av[] = { exe, port_arg, "--remote-allow-origins=*", profile_arg, "--no-first-run", "--no-default-browser-check",
+                         "--disable-sync", "--password-store=basic", "--mute-audio", "about:blank", NULL };
+    pid_t pid = (pid_t)ds4_win_spawn_log(av, NULL, NULL, false, true, NULL);
+    free(exe);
+    if (pid <= 0) {
+        web_set_err(err, err_len, "failed to launch Chrome");
+        return false;
+    }
+    web->chrome_pid = pid;
+    for (int i = 0; i < 80; i++) {
+        if (web_cdp_alive(web)) { web_log(web, "Chrome browser session is ready"); return true; }
+        if (!ds4_win_pid_alive((long)pid)) { web->chrome_pid = 0; web_set_err(err, err_len, "Chrome exited before CDP became ready"); return false; }
+        usleep(250000);
+    }
+#else
     pid_t pid = fork();
     if (pid < 0) {
         web_set_err(err, err_len, "failed to fork Chrome: %s", strerror(errno));
@@ -162,13 +178,18 @@ bool web_spawn_chrome(ds4_web *web, char *err, size_t err_len) {
     }
     web_set_err(err, err_len, "Chrome did not expose CDP on port %d", web->port);
     return false;
+#endif
 }
 
 bool web_ensure_browser(ds4_web *web, char *err, size_t err_len) {
     if (web_cdp_alive(web)) return true;
     if (web->chrome_pid > 0) {
+#ifdef _WIN32
+        ds4_win_wait_pid((long)web->chrome_pid, 0, NULL);
+#else
         int status = 0;
         waitpid(web->chrome_pid, &status, WNOHANG);
+#endif
         web->chrome_pid = 0;
     }
     if (!web->browser_allowed) {

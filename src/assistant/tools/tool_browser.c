@@ -38,23 +38,38 @@ const char *asst_browser_kind(void) {
 }
 
 static long mem_avail_mb(void) {
+#ifdef _WIN32
+    return ds4_win_mem_avail_mb();
+#else
     FILE *f = fopen("/proc/meminfo", "r"); char line[256]; long kb = -1;
     if (!f) return -1;
     while (fgets(line, sizeof line, f)) if (!strncmp(line, "MemAvailable:", 13)) { kb = strtol(line + 13, NULL, 10); break; }
     fclose(f);
     return kb < 0 ? -1 : kb / 1024;
+#endif
 }
 
 static void ff_kill(void) {
     if (ff_ws.fd >= 0) { web_ws_close(&ff_ws); ff_ws.fd = -1; }
+#ifdef _WIN32
+    if (ff_pid > 0) ds4_win_kill_pid((long)ff_pid);
+#else
     if (ff_pid > 0) { kill(-ff_pid, SIGTERM); for (int i = 0; i < 30 && waitpid(ff_pid, NULL, WNOHANG) == 0; i++) usleep(100000); kill(-ff_pid, SIGKILL); waitpid(ff_pid, NULL, WNOHANG); }
+#endif
     ff_pid = 0; ff_ctx[0] = 0;
 }
 
-void asst_browser_shutdown(void) { if (ff_pid > 0) kill(-ff_pid, SIGKILL); }   /* 主进程收 SIGTERM 时在信号处理里调: 只许做 kill 这种异步信号安全的事 */
+void asst_browser_shutdown(void) {
+#ifdef _WIN32
+    if (ff_pid > 0) ds4_win_kill_pid((long)ff_pid);
+#else
+    if (ff_pid > 0) kill(-ff_pid, SIGKILL);
+#endif
+}   /* 主进程收 SIGTERM 时在信号处理里调: 只许做 kill 这种异步信号安全的事 */
 
 /* 上次主进程异常退出留下的火狐还占着配置目录(lock 软链 = "ip:+pid"): 杀掉, 不然新火狐起不来 */
 static void kill_stale(void) {
+#ifndef _WIN32
     char lk[ASST_PATH + 16], tgt[256]; snprintf(lk, sizeof lk, "%s/lock", ff_prof);
     const ssize_t n = readlink(lk, tgt, sizeof tgt - 1);
     if (n <= 0) return;
@@ -66,6 +81,7 @@ static void kill_stale(void) {
     if (f) { if (!fgets(comm, sizeof comm, f)) comm[0] = 0; fclose(f); }
     if (strstr(comm, "firefox")) kill(pid, SIGKILL);
     unlink(lk);
+#endif
 }
 
 static void write_prefs(void) {
@@ -142,6 +158,11 @@ static bool ff_start(char *err, size_t errn) {
     const int port = free_port();
     char portarg[16]; snprintf(portarg, sizeof portarg, "%d", port);
     char logp[ASST_PATH + 16]; snprintf(logp, sizeof logp, "%s/firefox.log", asst_root);
+#ifdef _WIN32
+    const char *ff_av[] = { ff_bin, "--headless", "--no-remote", "--profile", ff_prof, "--remote-debugging-port", portarg, NULL };
+    ff_pid = (pid_t)ds4_win_spawn_log(ff_av, NULL, logp, false, true, NULL);
+    if (ff_pid <= 0) { ff_pid = 0; snprintf(err, errn, "Firefox failed to start"); return false; }
+#else
     ff_pid = fork();
     if (ff_pid < 0) { ff_pid = 0; snprintf(err, errn, "fork failed"); return false; }
     if (ff_pid == 0) {
@@ -153,11 +174,16 @@ static bool ff_start(char *err, size_t errn) {
         execl(ff_bin, "firefox", "--headless", "--no-remote", "--profile", ff_prof, "--remote-debugging-port", portarg, (char *)NULL);
         _exit(127);
     }
+#endif
     char url[64]; snprintf(url, sizeof url, "ws://127.0.0.1:%d/session", port);
     char e2[256] = "";
     for (int i = 0; i < FF_START_TIMEOUT_S * 4; i++) {
         usleep(250000);
+#ifdef _WIN32
+        if (!ds4_win_pid_alive((long)ff_pid)) { ff_pid = 0; snprintf(err, errn, "Firefox exited at startup (see %s)", logp); return false; }
+#else
         if (waitpid(ff_pid, NULL, WNOHANG) == ff_pid) { ff_pid = 0; snprintf(err, errn, "Firefox exited at startup (see %s)", logp); return false; }
+#endif
         if (web_ws_connect(url, &ff_ws, e2, sizeof e2) == 0) break;
         ff_ws.fd = -1;
     }

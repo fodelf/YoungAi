@@ -471,6 +471,10 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
     return rc;
 }
 #else
+void ds4_engine_v41_set_chunk(int n) { (void)n; }
+void ds4_engine_v41_set_replay(int k) { (void)k; }
+void ds4_gpu_set_expert_fetch_client(const char *host, int port, int accept_port) { (void)host; (void)port; (void)accept_port; }
+void ds4_gpu_set_expert_stage(int on) { (void)on; }
 int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_prompt, struct ds4_v41_images *imgs, int n_predict, ds4_v41_emit_fn emit, void *ud) {
     (void)e; (void)prompt; (void)n_prompt; (void)imgs; (void)n_predict; (void)emit; (void)ud;
     fprintf(stderr, "ds4: V4.1 只有 GPU 路\n"); return 1;

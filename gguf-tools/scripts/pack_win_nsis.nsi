@@ -1,7 +1,8 @@
-; pack_win_nsis.nsi — 打包 Windows 原生安装向导 Young-<ver>-windows-x64-setup.exe
+; pack_win_nsis.nsi — 打包 Windows 原生完整安装包 Young-<ver>-windows-x64-setup.exe
 ; 运行: makensis -DVER=0.6.0 -DOUTFILE=dist\Young-v0.6.0-windows-x64-setup.exe gguf-tools\scripts\pack_win_nsis.nsi
 Unicode True
 ManifestDPIAware true
+SetCompressor /SOLID lzma
 
 !include "MUI2.nsh"
 
@@ -38,9 +39,28 @@ RequestExecutionLevel user
 Section "Young" SecMain
   SetOutPath "$INSTDIR"
   File "..\..\young.exe"
+  File "..\..\ds4-train.exe"
+  File "..\..\ds4-server.exe"
+  File "..\..\ds4.exe"
   File "..\..\LICENSE"
   File "..\..\LICENSE-DeepSeek"
 
+  SetOutPath "$INSTDIR\web"
+  File "..\..\web\*.html"
+  File "..\..\web\*.jpg"
+  File "..\..\web\*.png"
+  File "..\..\web\young.ico"
+  File "..\..\web\manifest.webmanifest"
+  File "..\..\web\sw.js"
+
+  SetOutPath "$INSTDIR\skills"
+  File /r "..\..\skills\*.*"
+
+  SetOutPath "$INSTDIR\gguf-tools\scripts"
+  File "..\..\gguf-tools\scripts\hf_install.ps1"
+  File "..\..\gguf-tools\scripts\hf_install.sh"
+
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\YoungAi"
@@ -65,9 +85,15 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\YoungAi"
 
   Delete "$INSTDIR\young.exe"
+  Delete "$INSTDIR\ds4-train.exe"
+  Delete "$INSTDIR\ds4-server.exe"
+  Delete "$INSTDIR\ds4.exe"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\LICENSE-DeepSeek"
   Delete "$INSTDIR\Uninstall.exe"
+  RMDir /r "$INSTDIR\web"
+  RMDir /r "$INSTDIR\skills"
+  RMDir /r "$INSTDIR\gguf-tools"
   RMDir "$INSTDIR"
 
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Young"

@@ -355,7 +355,11 @@ static void read_verify_meta(rl_round *r, vdir_ent *vd) {
     if (!r->kind[0]) snprintf(r->kind, sizeof r->kind, "%s", has_cfg ? "pt" : "diag");
     if (!r->verdict[0] && !res_mt) {
         snprintf(p, sizeof p, "%.990s/entry.pid", vd->path);
+#ifdef _WIN32
+        if ((t = tr_slurp(p, &n))) { const int pid = atoi(t); free(t); if (pid > 1 && ds4_win_pid_alive((long)pid)) vd->alive = true; }
+#else
         if ((t = tr_slurp(p, &n))) { const int pid = atoi(t); free(t); if (pid > 1 && kill((pid_t)pid, 0) == 0) vd->alive = true; }
+#endif
     }
 }
 

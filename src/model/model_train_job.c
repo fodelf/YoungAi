@@ -33,10 +33,14 @@ bool tr_job_owns(const char *run_dir_abs) {
 
 int tr_ds4_base_argv(const char *argv[], int max, const char *mdl, const char *zch, char *const extra[], int nextra) {
     int na = 0;
+#ifdef _WIN32
+    argv[na++] = "./ds4.exe";
+#else
     argv[na++] = "./ds4";
+#endif
 #ifdef __APPLE__
     argv[na++] = "--metal";
-#else
+#elif !defined(_WIN32)
     argv[na++] = "--cuda";
 #endif
     argv[na++] = "-m"; argv[na++] = mdl;

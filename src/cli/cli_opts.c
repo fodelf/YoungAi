@@ -249,7 +249,11 @@ cli_config parse_options(int argc, char **argv) {
             ds4_set_mem_budget_mb(parse_int(need_arg(&i, argc, argv, arg), arg));
         } else if (!strcmp(arg, "--weight-cache-mb")) {
             /* 设备权重缓存封顶(反修拟合/判决用, 见 ds4_gpu_core.h): 全局 setter(同 --mem-budget-mb), 不进 ds4_engine_opts */
+#ifndef DS4_NO_GPU
             ds4_gpu_set_model_cache_limit_mb((uint64_t)parse_int(need_arg(&i, argc, argv, arg), arg));
+#else
+            (void)parse_int(need_arg(&i, argc, argv, arg), arg);
+#endif
         } else if (!strcmp(arg, "--spec")) {
             c.engine.spec = true;
         } else if (!strcmp(arg, "--draft-gguf")) { c.engine.draft_gguf_path = need_arg(&i, argc, argv, arg);
@@ -364,7 +368,9 @@ cli_config parse_options(int argc, char **argv) {
         } else if (!strcmp(arg, "--no-lanes")) {
             c.gen.no_lanes = 1;
         } else if (!strcmp(arg, "--no-idx-mma")) {   /* indexer 打分退回标量核(张量核 10-20 起默认, 见 cuda_v41_indexer.inc.cu); 全局 setter 同 --weight-cache-mb */
+#ifndef DS4_NO_GPU
             ds4_gpu_v41_set_indexer_mma(0);
+#endif
         } else if (!strcmp(arg, "--decoder-replay")) { ds4_engine_v41_set_replay(atoi(need_arg(&i, argc, argv, arg)));   /* 0 = 整块; 语义见 ds4_v41_api.h */
         } else if (!strcmp(arg, "--score-out")) {
             c.gen.score_out_path = need_arg(&i, argc, argv, arg);

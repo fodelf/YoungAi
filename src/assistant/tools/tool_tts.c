@@ -14,7 +14,7 @@
 #include <time.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 #include <dlfcn.h>
 #endif
 
@@ -95,6 +95,14 @@ int16_t *asst_tts(const char *text, const char *tmpdir, size_t *n, char *voice, 
 
 const char *asst_tts_model(const char *name) { (void)name; return ""; }   /* macOS 用 say 的高品质语音, 不走小模型 */
 
+#elif defined(_WIN32)
+const char *asst_tts_kind(void) { return ""; }
+const char *asst_tts_model(const char *name) { (void)name; return ""; }
+int16_t *asst_tts(const char *text, const char *tmpdir, size_t *n, char *voice, size_t vn, char *err, size_t errn) {
+    (void)text; (void)tmpdir; (void)n; (void)voice; (void)vn;
+    snprintf(err, errn, "TTS not available on Windows");
+    return NULL;
+}
 #else   /* Linux: libespeak-ng 出音标; 有小模型(VITS: 中文 huayan / 英文 lessac)就由它出声, 没有才让 espeak 共振峰出声 */
 #include "../../tts/ds4_tts.h"
 static const char *const LIBDIRS[] = { "/usr/lib/aarch64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", NULL };

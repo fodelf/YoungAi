@@ -396,7 +396,9 @@ DS4_MAYBE_UNUSED void ds4_session_slice_commit_timeline(ds4_session *s, const in
 void ds4_session_invalidate(ds4_session *s) {
     s->checkpoint_valid = false;
     s->checkpoint.len = 0;
+#ifndef DS4_NO_GPU
     metal_graph_token_pending_forget(&s->graph);   /* 从头重放, 预捕获快照作废 */
+#endif
     /* Also drops lane/request-penalty/spec-greedy back to defaults (and
      * repeat_gen_start to -1): an invalidated checkpoint means the next
      * request re-renders and re-declares its policy from scratch. */
@@ -407,8 +409,8 @@ void ds4_session_invalidate(ds4_session *s) {
 void ds4_session_rewind(ds4_session *s, int pos) {
     if (pos < 0) pos = 0;
     if (pos > s->checkpoint.len) pos = s->checkpoint.len;
-    metal_graph_token_pending_discard(&s->graph);   /* 先把预捕获多推的一步回滚, 再冲刷/截断(09-07) */
 #ifndef DS4_NO_GPU
+    metal_graph_token_pending_discard(&s->graph);   /* 先把预捕获多推的一步回滚, 再冲刷/截断(09-07) */
     /* 部分回卷前把攒着的压缩器投影入 state(与逐 token 即时入 state 的老语义一致: 回卷掉的
      * token 行留在 state 里, 后续 token 覆盖同槽); 冷回卷下面整体清零, 不用冲。 */
     if (pos > 0 && pos < s->checkpoint.len)

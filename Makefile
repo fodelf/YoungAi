@@ -187,7 +187,7 @@ mm-ui: tools/mm_ui.swift
 mm-ocr: tools/mm_ocr.swift
 	swiftc -O tools/mm_ocr.swift -o $@
 
-cpu: $(CLI_CPU_OBJS) $(SERVER_CPU_OBJS) $(ASR_CPU_OBJS) $(BENCH_CPU_OBJS) $(EVAL_CPU_OBJS) $(AGENT_CPU_OBJS) $(WEB_OBJS) $(KV_OBJS) linenoise.o rax.o $(CPU_CORE_OBJS)
+cpu: $(CLI_CPU_OBJS) $(SERVER_CPU_OBJS) $(MODEL_OBJS) $(ASR_CPU_OBJS) $(BENCH_CPU_OBJS) $(EVAL_CPU_OBJS) $(AGENT_CPU_OBJS) $(WEB_OBJS) $(KV_OBJS) linenoise.o rax.o $(CPU_CORE_OBJS)
 	$(CC) $(CFLAGS) -o ds4 $(CLI_CPU_OBJS) linenoise.o $(CPU_CORE_OBJS) $(LDLIBS)
 	$(CC) $(CFLAGS) -o ds4-server $(SERVER_CPU_OBJS) $(KV_OBJS) rax.o $(MODEL_OBJS) $(ASR_CPU_OBJS) $(CPU_CORE_OBJS) $(LDLIBS)
 	$(CC) $(CFLAGS) -o ds4-bench $(BENCH_CPU_OBJS) $(CPU_CORE_OBJS) $(LDLIBS)
@@ -251,7 +251,7 @@ ds4-eval: $(EVAL_OBJS) $(CORE_OBJS)
 ds4-agent: $(AGENT_OBJS) $(WEB_OBJS) $(KV_OBJS) linenoise.o $(CORE_OBJS)
 	$(NVCC) $(NVCCFLAGS) -o $@ $^ $(CUDA_LDLIBS)
 
-cpu: $(CLI_CPU_OBJS) $(SERVER_CPU_OBJS) $(ASR_CPU_OBJS) $(BENCH_CPU_OBJS) $(EVAL_CPU_OBJS) $(AGENT_CPU_OBJS) $(WEB_OBJS) $(KV_OBJS) linenoise.o rax.o $(CPU_CORE_OBJS)
+cpu: $(CLI_CPU_OBJS) $(SERVER_CPU_OBJS) $(MODEL_OBJS) $(ASR_CPU_OBJS) $(BENCH_CPU_OBJS) $(EVAL_CPU_OBJS) $(AGENT_CPU_OBJS) $(WEB_OBJS) $(KV_OBJS) linenoise.o rax.o $(CPU_CORE_OBJS)
 	$(CC) $(CFLAGS) -o ds4 $(CLI_CPU_OBJS) linenoise.o $(CPU_CORE_OBJS) $(LDLIBS)
 	$(CC) $(CFLAGS) -o ds4-server $(SERVER_CPU_OBJS) $(KV_OBJS) rax.o $(MODEL_OBJS) $(ASR_CPU_OBJS) $(CPU_CORE_OBJS) $(LDLIBS)
 	$(CC) $(CFLAGS) -o ds4-bench $(BENCH_CPU_OBJS) $(CPU_CORE_OBJS) $(LDLIBS)
@@ -582,7 +582,7 @@ linecount:
 	if [ -n "$$viol" ]; then echo "linecount: 以下文件超 500 行(豁免走 .linecount-exempt, 要带理由):"; echo "$$viol"; exit 1; \
 	else echo "linecount: ok (≤500 行, 豁免清单外零超标)"; fi
 clean:
-	rm -f ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-phone ds4-seg young young.exe ds4-client ds4-client.exe ds4_cpu ds4_native ds4_server_test ds4_test ds4_unit ds4_asst_test ds4_office_test ds4_image_test ds4_seg_test ds4_video_test ds4_push_test ds4_client_test tests/video/vidcheck e0-pingpong mm-ui mm-ocr *.o src/assistant/*.o src/assistant/tools/*.o src/sandbox/*.o src/sandbox/phone/*.o src/skill/*.o src/db/*.o src/model/*.o src/studio/*.o src/client/*.o src/push/*.o src/office/*.o src/image/*.o src/seg/*.o src/video/*.o src/cli/*.o src/bench/*.o src/kv/*.o src/web/*.o src/eval/*.o src/agent/*.o src/dist/*.o src/server/*.o src/core/*.o src/common/*.o src/metal/*.o tests/server_tests_*.o tests/t_*.o tests/cuda_long_context_smoke tests/cuda_long_context_smoke.o
+	rm -f ds4 ds4.exe ds4-server ds4-server.exe ds4-bench ds4-eval ds4-agent ds4-phone ds4-seg ds4-train ds4-train.exe young young.exe ds4-client ds4-client.exe ds4_cpu ds4_native ds4_server_test ds4_test ds4_unit ds4_asst_test ds4_office_test ds4_image_test ds4_seg_test ds4_video_test ds4_push_test ds4_client_test tests/video/vidcheck e0-pingpong mm-ui mm-ocr *_win.o *.o src/assistant/*_win.o src/assistant/*.o src/assistant/tools/*_win.o src/assistant/tools/*.o src/sandbox/*_win.o src/sandbox/*.o src/sandbox/phone/*.o src/skill/*_win.o src/skill/*.o src/db/*_win.o src/db/*.o src/model/*_win.o src/model/*.o src/studio/*_win.o src/studio/*.o src/client/*.o src/push/*_win.o src/push/*.o src/office/*_win.o src/office/*.o src/image/*_win.o src/image/*.o src/seg/*.o src/video/*_win.o src/video/*.o src/tts/*_win.o src/tts/*.o src/cli/*_win.o src/cli/*.o src/bench/*.o src/kv/*_win.o src/kv/*.o src/web/*_win.o src/web/*.o src/eval/*.o src/agent/*.o src/dist/*_win.o src/dist/*.o src/server/*_win.o src/server/*.o src/core/*_win.o src/core/*.o src/common/*_win.o src/common/*.o src/metal/*.o tests/server_tests_*.o tests/t_*.o tests/cuda_long_context_smoke tests/cuda_long_context_smoke.o
 
 # 跨平台纯 C 内嵌 WebView 工作台客户端 (src/client/)
 DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.5.0)
@@ -603,8 +603,75 @@ young: $(CLIENT_COMMON_OBJS) src/client/client_wv_linux.o src/common/ds4_json.o 
 endif
 WIN_CC ?= x86_64-w64-mingw32-gcc
 WIN_WINDRES ?= x86_64-w64-mingw32-windres
+WIN_STATIC_RUNTIME := -static-libgcc -Wl,-Bstatic -lpthread -Wl,-Bdynamic
 WIN_CFLAGS ?= -O2 -Wall -Wextra -std=c99 -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DCOBJMACROS -I.
-WIN_LDLIBS ?= -mwindows -lole32 -lshlwapi -lshell32 -ldwmapi -luser32 -lgdi32 -ladvapi32 -lws2_32 -lwinhttp -luuid
+WIN_LDLIBS ?= -mwindows -lole32 -lshlwapi -lshell32 -ldwmapi -luser32 -lgdi32 -ladvapi32 -lws2_32 -lwinhttp -luuid $(WIN_STATIC_RUNTIME)
+WIN_COMPAT_FLAGS := -O3 -ffast-math -Wall -Wextra -std=c99 -D_WIN32_WINNT=0x0A00 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -Isrc/win32_inc -I. -include src/common/ds4_win32_compat.h
+WIN_SYS_LIBS := -lws2_32 -ladvapi32 -luser32 -lshlwapi -lpsapi -lm $(WIN_STATIC_RUNTIME)
+
+WIN_COMPAT_OBJS := src/common/ds4_win32_compat_win.o src/common/ds4_win32_proc_win.o
+src/common/%_win.o: src/common/%.c src/common/ds4_win32_compat.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/core/%_win.o: src/core/%.c $(wildcard src/core/*.h) ds4.h ds4_internal.h ds4_distributed.h ds4_multimodal.h ds4_spatial.h ds4_css.h ds4_zchain.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -DDS4_NO_GPU -c -o $@ $<
+src/dist/%_win.o: src/dist/%.c src/dist/dist_internal.h src/dist/dist_proto.h src/dist/dist_state.h ds4_distributed.h ds4.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/cli/%_win.o: src/cli/%.c src/cli/cli_internal.h ds4.h ds4_distributed.h linenoise.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -DDS4_NO_GPU -c -o $@ $<
+src/server/%_win.o: src/server/%.c $(SERVER_DEP_HDRS)
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -DDS4_NO_GPU -c -o $@ $<
+src/kv/%_win.o: src/kv/%.c src/kv/kv_internal.h ds4_kvstore.h ds4.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/model/asr/%_win.o: src/model/asr/%.c src/model/asr/ds4_asr.h src/model/asr/asr_internal.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -DDS4_NO_GPU -c -o $@ $<
+src/model/%_win.o: src/model/%.c src/model/model_internal.h src/common/ds4_json.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/studio/%_win.o: src/studio/%.c src/studio/studio_internal.h src/model/model_internal.h src/common/ds4_json.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/assistant/%_win.o: src/assistant/%.c src/assistant/asst_internal.h src/assistant/asst_project.h src/assistant/asst_verify.h src/common/ds4_json.h src/office/ds4_office.h src/video/ds4_video.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/assistant/tools/%_win.o: src/assistant/tools/%.c src/assistant/tools/tool_image.h src/image/ds4_image.h src/assistant/asst_internal.h src/assistant/asst_project.h src/assistant/asst_verify.h src/common/ds4_json.h src/office/ds4_office.h src/video/ds4_video.h src/tts/ds4_tts.h src/web/web_internal.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/sandbox/%_win.o: src/sandbox/%.c src/assistant/asst_internal.h src/assistant/asst_project.h src/common/ds4_json.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/skill/%_win.o: src/skill/%.c src/assistant/asst_internal.h src/common/ds4_json.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/push/%_win.o: src/push/%.c src/push/ds4_push.h src/common/ds4_sha256.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/db/%_win.o: src/db/%.c src/db/db.h src/db/bson.h src/db/mongo.h src/common/ds4_json.h src/common/ds4_sha256.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/office/%_win.o: src/office/%.c src/office/ds4_office.h src/office/office_internal.h src/office/office_pdf.h src/common/ds4_json.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/image/%_win.o: src/image/%.c src/image/ds4_image.h src/office/ds4_office.h stb_image.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/video/%_win.o: src/video/%.c src/video/ds4_video.h src/video/video_internal.h src/video/video_aac.h src/common/ds4_json.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/tts/%_win.o: src/tts/%.c src/tts/ds4_tts.h src/tts/tts_internal.h src/common/ds4_gguf.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+src/web/%_win.o: src/web/%.c src/web/web_internal.h ds4_web.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+%_win.o: %.c
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -c -o $@ $<
+ds4_corr_win.o: ds4_corr.c ds4_internal.h ds4.h
+	$(WIN_CC) $(WIN_COMPAT_FLAGS) -DDS4_NO_GPU -c -o $@ ds4_corr.c
+
+WIN_COMMON_FMT_OBJS := $(COMMON_FMT_OBJS:.o=_win.o)
+WIN_DIST_OBJS := $(DIST_OBJS:.o=_win.o)
+WIN_MM_OBJS := $(MM_OBJS:.o=_win.o)
+WIN_CORE_OBJS := $(CORE_ENGINE_SRCS:.c=_win.o) $(WIN_COMMON_FMT_OBJS) ds4_corr_win.o ds4_zchain_win.o ds4_zfinetune_win.o ds4_z_win.o ds4_loss_win.o $(WIN_MM_OBJS) $(WIN_DIST_OBJS)
+WIN_MODEL_OBJS := $(MODEL_OBJS:.o=_win.o)
+WIN_KV_OBJS := $(KV_OBJS:.o=_win.o)
+WIN_ASR_OBJS := $(ASR_OBJS:.o=_win.o)
+
+ds4.exe: $(CLI_SRCS:.c=_win.o) linenoise_win.o $(WIN_CORE_OBJS) $(WIN_COMPAT_OBJS)
+	$(WIN_CC) -o $@ $^ $(WIN_SYS_LIBS)
+ds4-server.exe: $(SERVER_SRCS:.c=_win.o) $(WIN_KV_OBJS) rax_win.o $(WIN_MODEL_OBJS) $(WIN_ASR_OBJS) $(WIN_CORE_OBJS) $(WIN_COMPAT_OBJS)
+	$(WIN_CC) -o $@ $^ $(WIN_SYS_LIBS)
+ds4-train.exe: src/studio/studio_main_win.o src/studio/studio_http_win.o src/studio/studio_proxy_win.o $(WIN_MODEL_OBJS) $(STUDIO_AUTH_OBJS:.o=_win.o) $(STUDIO_NET_OBJS:.o=_win.o) $(ASST_OBJS:.o=_win.o) $(SANDBOX_OBJS:.o=_win.o) $(SKILL_OBJS:.o=_win.o) $(MODEL_CLIENT_OBJS:.o=_win.o) $(PUSH_OBJS:.o=_win.o) $(DB_OBJS:.o=_win.o) $(OFFICE_OBJS:.o=_win.o) $(IMAGE_OBJS:.o=_win.o) $(VIDEO_OBJS:.o=_win.o) $(TTS_LINK:.o=_win.o) $(WEB_OBJS:.o=_win.o) src/common/ds4_json_win.o $(WIN_COMPAT_OBJS)
+	$(WIN_CC) -o $@ $^ $(WIN_SYS_LIBS)
+.PHONY: win-all
+win-all: young.exe ds4-train.exe ds4-server.exe ds4.exe
+
 src/client/young_res.o: src/client/young.rc web/young.ico
 	$(WIN_WINDRES) -i src/client/young.rc -o $@
 young.exe: $(CLIENT_COMMON_SRCS) src/client/client_wv_win.c src/client/client_wv_win_com.h src/client/young_res.o $(CLIENT_HDRS) src/common/ds4_json.c src/common/ds4_sha256.c

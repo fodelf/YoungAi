@@ -22,6 +22,7 @@
 static char g_askpass[TR_PATH + 32];
 void tr_exec_set_askpass(const char *path) { snprintf(g_askpass, sizeof g_askpass, "%s", path); }
 
+#ifndef _WIN32
 /* 子进程这一侧: 新会话(没有控制终端, ssh 才不会去开 /dev/tty 问密码)、fd 重定向、只关 fd ≥ 3 不动 0/1/2 */
 static void child_setup(int in_fd, int out_fd, unsigned flags) {
     setsid();
@@ -35,8 +36,19 @@ static void child_setup(int in_fd, int out_fd, unsigned flags) {
         for (size_t i = 0; i < sizeof pv / sizeof pv[0]; i++) unsetenv(pv[i]);
     }
 }
+#endif
 
 int tr_exec(const char *const argv[], const char *in, size_t in_len, ds4_buf *out, int timeout_s, unsigned flags) {
+#ifdef _WIN32
+    (void)flags;
+    char *buf = NULL; size_t len = 0;
+    const int rc = ds4_win_exec_capture(argv, NULL, in, in_len, &buf, &len, TR_EXEC_OUT_MAX, timeout_s > 0 ? timeout_s : 60, NULL);
+    if (buf) {
+        if (out && len > 0) ds4_buf_append(out, buf, len);
+        free(buf);
+    }
+    return rc == -2 ? TR_EXEC_TIMEOUT : rc;
+#else
     int po[2], pi[2] = { -1, -1 };
     if (pipe(po)) return -1;
     if (in && pipe(pi)) { close(po[0]); close(po[1]); return -1; }
@@ -76,9 +88,14 @@ int tr_exec(const char *const argv[], const char *in, size_t in_len, ds4_buf *ou
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
     if (timed_out) return TR_EXEC_TIMEOUT;
     return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
+#endif
 }
 
 pid_t tr_spawn_bg(const char *const argv[], const char *log_path, unsigned flags) {
+#ifdef _WIN32
+    (void)flags;
+    return (pid_t)ds4_win_spawn_log(argv, NULL, log_path, true, true, NULL);
+#else
     const int lf = log_path ? open(log_path, O_WRONLY | O_CREAT | O_APPEND, 0600) : -1;
     const pid_t pid = fork();
     if (pid == 0) {
@@ -89,6 +106,7 @@ pid_t tr_spawn_bg(const char *const argv[], const char *log_path, unsigned flags
     }
     if (lf >= 0) close(lf);
     return pid;
+#endif
 }
 
 /* 连得上 host:port 吗(非阻塞 connect + poll 等 timeout_s 秒)。只在部署线程里调: 解析域名可能卡几秒, 不能放进单线程的主循环 */

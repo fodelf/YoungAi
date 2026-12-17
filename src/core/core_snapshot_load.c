@@ -355,7 +355,9 @@ int ds4_session_save_snapshot(ds4_session *s, ds4_session_snapshot *snap, char *
         payload_set_err(err, errlen, "invalid session snapshot save");
         return 1;
     }
+#ifndef DS4_NO_GPU
     metal_graph_token_pending_discard(&s->graph);   /* 同 ds4_session_save_payload: 计数器真实态 */
+#endif
     if (s->distributed) {
         payload_set_err(err, errlen, "distributed session snapshots are not supported yet");
         return 1;
@@ -379,6 +381,23 @@ int ds4_session_save_snapshot(ds4_session *s, ds4_session_snapshot *snap, char *
         snap->cap = bytes;
     }
 
+#ifdef _WIN32
+    FILE *fp = tmpfile();
+    if (!fp) {
+        payload_set_err(err, errlen, "failed to open memory stream for session snapshot");
+        return 1;
+    }
+    const int rc = ds4_session_save_payload(s, fp, err, errlen);
+    if (rc == 0) {
+        rewind(fp);
+        size_t got = fread(snap->ptr, 1, (size_t)bytes, fp);
+        if (got != (size_t)bytes) { fclose(fp); payload_set_err(err, errlen, "failed to read back session snapshot"); return 1; }
+    }
+    if (fclose(fp) != 0 && rc == 0) {
+        payload_set_err(err, errlen, "failed to finalize memory session snapshot");
+        return 1;
+    }
+#else
     FILE *fp = fmemopen(snap->ptr, (size_t)bytes, "wb");
     if (!fp) {
         payload_set_err(err, errlen, "failed to open memory stream for session snapshot");
@@ -389,6 +408,7 @@ int ds4_session_save_snapshot(ds4_session *s, ds4_session_snapshot *snap, char *
         payload_set_err(err, errlen, "failed to finalize memory session snapshot");
         return 1;
     }
+#endif
     if (rc != 0) return 1;
     snap->len = bytes;
     return 0;
@@ -408,11 +428,21 @@ int ds4_session_load_snapshot(ds4_session *s, const ds4_session_snapshot *snap, 
         return 1;
     }
 
+#ifdef _WIN32
+    FILE *fp = tmpfile();
+    if (!fp || fwrite(snap->ptr, 1, (size_t)snap->len, fp) != (size_t)snap->len) {
+        if (fp) fclose(fp);
+        payload_set_err(err, errlen, "failed to open memory stream for session snapshot restore");
+        return 1;
+    }
+    rewind(fp);
+#else
     FILE *fp = fmemopen((void *)snap->ptr, (size_t)snap->len, "rb");
     if (!fp) {
         payload_set_err(err, errlen, "failed to open memory stream for session snapshot restore");
         return 1;
     }
+#endif
     const int rc = ds4_session_load_payload(s, fp, snap->len, err, errlen);
     if (fclose(fp) != 0 && rc == 0) {
         payload_set_err(err, errlen, "failed to close memory session snapshot");

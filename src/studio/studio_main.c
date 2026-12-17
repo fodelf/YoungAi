@@ -44,7 +44,10 @@ static void on_term(int sig) { asst_browser_shutdown(); tr_net_shutdown(); signa
 
 int main(int argc, char **argv) {
     /* ssh 问云服务器密码时执行的是 ~/.ds4/studio/ds4-askpass(指向本程序的符号链接, 见 studio_exec.c): 只答密码就退, 不起服务 */
-    { const char *b = strrchr(argv[0], '/'); if (!strcmp(b ? b + 1 : argv[0], "ds4-askpass")) return tr_askpass_main(argv[0], argc > 1 ? argv[1] : ""); }
+    { const char *b = strrchr(argv[0], '/'), *b2 = strrchr(argv[0], '\\');
+      if (b2 && (!b || b2 > b)) b = b2;
+      const char *bn = b ? b + 1 : argv[0];
+      if (!strcmp(bn, "ds4-askpass") || !strcmp(bn, "ds4-askpass.exe")) return tr_askpass_main(argv[0], argc > 1 ? argv[1] : ""); }
     const char *host = "0.0.0.0", *root = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc) g_port = atoi(argv[++i]);
@@ -56,10 +59,23 @@ int main(int argc, char **argv) {
     struct stat st;
     /* 没给 --root: 先认可执行文件所在目录(发布包解压后用全路径执行也能起, 不要求先 cd 进去), 那里没有页面再认当前目录(源码树里 ./ds4-train) */
     if (!root) {
+#ifdef _WIN32
+        wchar_t wexe[TR_PATH];
+        DWORD wn = GetModuleFileNameW(NULL, wexe, TR_PATH);
+        ssize_t n = 0;
+        if (wn > 0 && wn < TR_PATH) {
+            int un = WideCharToMultiByte(CP_UTF8, 0, wexe, (int)wn, exe, (int)sizeof(exe) - 1, NULL, NULL);
+            if (un > 0) {
+                for (int i = 0; i < un; i++) if (exe[i] == '\\') exe[i] = '/';
+                n = un;
+            }
+        }
+#else
         ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);   /* Linux */
 #ifdef __APPLE__
         { uint32_t sz = sizeof exe; char raw[TR_PATH]; uint32_t rs = sizeof raw;   /* Mac: 发布包解压到哪都能全路径执行, 不要求先 cd 进去 */
           if (_NSGetExecutablePath(raw, &rs) == 0 && realpath(raw, exe)) n = (ssize_t)strlen(exe); (void)sz; }
+#endif
 #endif
         if (n > 0) {
             exe[n] = 0;
