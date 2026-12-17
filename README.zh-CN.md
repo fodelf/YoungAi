@@ -2,7 +2,7 @@
 
 > **510.3 GB → 113.6 GB 模型 + 110.6 GB 字典表** · **1M 上下文** · DGX Spark **`45.35 tok/s`** · **原生视觉** · 零依赖纯 C 原生引擎（CUDA / Metal / CPU）
 
-[English](README.md) · **中文** · [技术细节](docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md) · [工作台与个人助手](docs/PRODUCT.zh-CN.md) · [GitHub 仓库](https://github.com/fodelf/YoungAi) · [ModelScope 魔搭仓库](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)
+[English](README.md) · **中文** · [技术细节](docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md) · [工作台与个人助手](docs/PRODUCT.zh-CN.md) · [GitHub 仓库](https://github.com/fodelf/YoungAi) · [Hugging Face 仓库](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF) · [ModelScope 魔搭仓库](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)
 
 ## 体积指标
 
@@ -57,7 +57,7 @@ bash install.sh chat     # 启动交互式命令行对话
 
 ## 支持项目
 
-如果本项目对你在本地运行 DeepSeek-V4.1-Flash-1214 有帮助，欢迎到 [GitHub 仓库](https://github.com/fodelf/YoungAi) 点一颗 **Star ⭐**，并在 [ModelScope 魔搭模型页](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF) 点一个 **赞 ❤️**！
+如果本项目对你在本地运行 DeepSeek-V4.1-Flash-1214 有帮助，欢迎到 [GitHub 仓库](https://github.com/fodelf/YoungAi) 点一颗 **Star ⭐**，并在 [Hugging Face 模型页](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF) 或 [ModelScope 魔搭模型页](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF) 点一个 **赞 ❤️**！
 
 ---
 

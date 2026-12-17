@@ -25,7 +25,7 @@ pipeline_tag: image-text-to-text
 
 > **510.3 GB → 113.6 GB model + 110.6 GB lookup table** · **1M context** · **`45.35 tok/s`** on DGX Spark · **Native vision** · Zero-dependency C engine (CUDA / Metal / CPU)
 
-**English** · [中文](README.zh-CN.md) · [Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Studio & Assistant](docs/PRODUCT.md) · [GitHub](https://github.com/fodelf/YoungAi) · [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)
+**English** · [中文](README.zh-CN.md) · [Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Studio & Assistant](docs/PRODUCT.md) · [GitHub](https://github.com/fodelf/YoungAi) · [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF) · [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)
 
 ## Size & Footprint
 
@@ -80,7 +80,7 @@ bash install.sh chat     # interactive CLI chat
 
 ## Support This Project
 
-If you find running DeepSeek-V4.1-Flash-1214 locally helpful, please consider giving a **Star ⭐** on [GitHub](https://github.com/fodelf/YoungAi) and a **Like ❤️** on [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)!
+If you find running DeepSeek-V4.1-Flash-1214 locally helpful, please consider giving a **Star ⭐** on [GitHub](https://github.com/fodelf/YoungAi) and a **Like ❤️** on [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF) / [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)!
 
 ---
 
