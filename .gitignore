@@ -124,6 +124,8 @@ tests/asst/fake/
 /ds4-seg
 /ds4_image_test
 /ds4_seg_test
+/young
+/young.exe
 /ds4-client
 /ds4-client.exe
 /ds4_client_test

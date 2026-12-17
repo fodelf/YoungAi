@@ -280,7 +280,7 @@ bool ds4_client_install_desktop(const ds4_client_opts *o, char *desktop_out, siz
 
     char exe[DS4_CLIENT_PATH] = "";
     if (!ds4_os_exe_path(exe, sizeof exe)) {
-        set_err(err, en, "无法解析 ds4-client 可执行文件路径");
+        set_err(err, en, "无法解析 young 可执行文件路径");
         return false;
     }
 
@@ -356,7 +356,7 @@ void ds4_client_maybe_install_desktop(const ds4_client_opts *o) {
 int ds4_client_run_install_desktop(const ds4_client_opts *o) {
     char dpath[DS4_CLIENT_PATH] = "", apath[DS4_CLIENT_PATH] = "", err[512] = "";
     if (!ds4_client_install_desktop(o, dpath, sizeof dpath, apath, sizeof apath, err, sizeof err)) {
-        fprintf(stderr, "ds4-client: %s\n", err[0] ? err : "安装桌面快捷方式失败");
+        fprintf(stderr, "young: %s\n", err[0] ? err : "安装桌面快捷方式失败");
         return 1;
     }
     if (dpath[0]) printf("桌面图标: %s\n", dpath);

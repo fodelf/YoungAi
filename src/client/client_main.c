@@ -1,4 +1,4 @@
-/* client_main.c — ds4-client 入口: 创建跨平台 WebView 窗口、异步托管/附着 ds4-train、
+/* client_main.c — young 入口: 创建跨平台 WebView 窗口、异步托管/附着 ds4-train、
  * 处理 JS↔C 消息(retry / quit / reload / devtools / open_external)并在退出时清理托管进程。 */
 #ifdef _WIN32
 #include <windows.h>
@@ -355,7 +355,7 @@ static void on_instance_activate(void *ud) {
 
 static void cli_upd_step(const char *msg, void *ud) {
     (void)ud;
-    printf("ds4-client: %s\n", msg);
+    printf("young: %s\n", msg);
     fflush(stdout);
 }
 
@@ -363,21 +363,21 @@ static int run_cli_update(const ds4_client_opts *opts) {
     ds4_update_info info;
     char err[512] = "";
     if (!ds4_update_check(opts, NULL, &info, err, sizeof err)) {
-        fprintf(stderr, "ds4-client: 检查更新失败: %s\n", err[0] ? err : "未知错误");
+        fprintf(stderr, "young: 检查更新失败: %s\n", err[0] ? err : "未知错误");
         return 1;
     }
     if (!info.has_update) {
-        printf("ds4-client %s 已是最新版本 (最新 Release: %s)\n", info.current_version, info.tag);
+        printf("young %s 已是最新版本 (最新 Release: %s)\n", info.current_version, info.tag);
         return 0;
     }
     printf("发现新版本: %s -> %s\n资产: %s\n发布页: %s\n",
            info.current_version, info.tag, info.asset_name, info.html_url);
     if (!opts->do_upgrade) return 0;
     if (!ds4_update_install(NULL, &info, allow_lo_url(opts), NULL, cli_upd_step, NULL, err, sizeof err)) {
-        fprintf(stderr, "ds4-client: 升级失败: %s\n", err[0] ? err : "未知错误");
+        fprintf(stderr, "young: 升级失败: %s\n", err[0] ? err : "未知错误");
         return 1;
     }
-    printf("升级完成: %s -> %s，请重新启动 ds4-client\n", info.current_version, info.tag);
+    printf("升级完成: %s -> %s，请重新启动 young\n", info.current_version, info.tag);
     return 0;
 }
 
@@ -393,7 +393,7 @@ int main(int argc, char **argv) {
 #endif
     char err[512] = "";
     if (!ds4_client_parse_args(argc, argv, &app.opts, err, sizeof err)) {
-        fprintf(stderr, "ds4-client: %s\n", err);
+        fprintf(stderr, "young: %s\n", err);
         ds4_client_usage(stderr);
         return 1;
     }
@@ -402,7 +402,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (app.opts.show_version) {
-        printf("ds4-client %s (%s/%s, %s, repo=%s, asset=%s)\n",
+        printf("young %s (%s/%s, %s, repo=%s, asset=%s)\n",
                ds4_client_version(), ds4_wv_platform(), ds4_client_arch(),
                ds4_wv_engine(), app.opts.update_repo, ds4_client_asset_name());
         return 0;
@@ -414,7 +414,7 @@ int main(int argc, char **argv) {
         app.data_dir[0] = '\0';
     }
     if (!ds4_instance_acquire(app.data_dir, &app.inst, err, sizeof err)) {
-        fprintf(stderr, "ds4-client: %s\n", err[0] ? err : "单实例检查失败");
+        fprintf(stderr, "young: %s\n", err[0] ? err : "单实例检查失败");
         return 1;
     }
     if (!app.inst) return 0;
@@ -442,7 +442,7 @@ int main(int argc, char **argv) {
 
     app.wv = ds4_wv_create(&cfg, err, sizeof err);
     if (!app.wv) {
-        fprintf(stderr, "ds4-client (%s/%s): %s\n", ds4_wv_platform(), ds4_wv_engine(), err);
+        fprintf(stderr, "young (%s/%s): %s\n", ds4_wv_platform(), ds4_wv_engine(), err);
         ds4_instance_release(app.inst);
         return 1;
     }

@@ -37,7 +37,7 @@ rsync -az --delete $DRYF \
     `# ★护住基线二进制★(2026-09-16 实撞): 判决前会 cp ds4 ds4.base 留一份改造前的, 而它只在 spark 上、` \
     `# Mac 这边没有 ⇒ --delete 一来就把它删了, 门跑起来只报"无基线", 白跑一趟六次装模型。` \
     --exclude '*.base' --exclude 'ds4.base*' \
-    --exclude 'ds4-agent' --exclude 'ds4-train' --exclude 'ds4-client' --exclude 'ds4-client.exe' --exclude 'ds4_client_test' --exclude 'ds4_test' --exclude 'ds4_unit' --exclude 'zsolve' \
+    --exclude 'ds4-agent' --exclude 'ds4-train' --exclude 'young' --exclude 'young.exe' --exclude 'ds4-client' --exclude 'ds4-client.exe' --exclude 'ds4_client_test' --exclude 'ds4_test' --exclude 'ds4_unit' --exclude 'zsolve' \
     `# 10-12 实撞: 助理单测与假模型二进制没排除, Mac 的 Mach-O 传过去把 spark 刚编的盖掉, 跑出"可执行文件格式错误"` \
     --exclude 'ds4_asst_test' --exclude 'ds4_office_test' --exclude 'tests/asst/fake' \
     `# 视频单测与 AVFoundation 判官(vidcheck 只有 Mac 能编)同理, 各机器自己 make` \

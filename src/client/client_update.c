@@ -58,21 +58,21 @@ const char *ds4_client_arch(void) {
 const char *ds4_client_asset_name(void) {
 #ifdef _WIN32
 #if defined(__aarch64__) || defined(_M_ARM64)
-    return "ds4-client-windows-arm64.exe";
+    return "young-windows-arm64.exe";
 #else
-    return "ds4-client-windows-amd64.exe";
+    return "young-windows-amd64.exe";
 #endif
 #elif defined(__APPLE__)
 #if defined(__aarch64__) || defined(_M_ARM64)
-    return "ds4-client-darwin-arm64";
+    return "young-darwin-arm64";
 #else
-    return "ds4-client-darwin-amd64";
+    return "young-darwin-amd64";
 #endif
 #else
 #if defined(__aarch64__) || defined(_M_ARM64)
-    return "ds4-client-linux-arm64";
+    return "young-linux-arm64";
 #else
-    return "ds4-client-linux-amd64";
+    return "young-linux-amd64";
 #endif
 #endif
 }
@@ -246,7 +246,7 @@ static bool parse_asset_obj(const char **p, const char *target_name, ds4_update_
             snprintf(out->asset_name, sizeof out->asset_name, "%s", name);
             snprintf(out->asset_url, sizeof out->asset_url, "%s", url);
             out->asset_size = sz;
-        } else if (!strcmp(name, "ds4-client-sha256sums.txt")) {
+        } else if (!strcmp(name, "young-sha256sums.txt")) {
             snprintf(out->sha256_url, sizeof out->sha256_url, "%s", url);
         }
     }

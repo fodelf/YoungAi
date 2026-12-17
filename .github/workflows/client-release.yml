@@ -1,4 +1,4 @@
-# 发布跨平台 ds4-client 到 GitHub Releases (macOS arm64/amd64, Linux amd64/arm64, Windows amd64)。
+# 发布跨平台桌面客户端 young 到 GitHub Releases (macOS arm64/amd64, Linux amd64/arm64, Windows amd64)。
 # 触发: git tag vX.Y.Z && git push origin vX.Y.Z，或手动 workflow_dispatch。
 name: client-release
 
@@ -27,16 +27,16 @@ jobs:
           VER: ${{ (github.ref_type == 'tag' && github.ref_name) || (inputs.tag != '' && inputs.tag) || 'v0.0.0-dev' }}
         run: |
           mkdir -p dist
-          make -B ds4-client ds4_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-arch arm64"
+          make -B young ds4_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-arch arm64"
           ./ds4_client_test
-          ./ds4-client --version
-          codesign --force --sign - ds4-client
-          cp ds4-client dist/ds4-client-darwin-arm64
+          ./young --version
+          codesign --force --sign - young
+          cp young dist/young-darwin-arm64
 
-          rm -f src/client/*.o src/common/ds4_json.o src/common/ds4_sha256.o ds4-client
-          make -B ds4-client DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-arch x86_64"
-          codesign --force --sign - ds4-client
-          cp ds4-client dist/ds4-client-darwin-amd64
+          rm -f src/client/*.o src/common/ds4_json.o src/common/ds4_sha256.o young
+          make -B young DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-arch x86_64"
+          codesign --force --sign - young
+          cp young dist/young-darwin-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: client-macos
@@ -53,17 +53,17 @@ jobs:
           VER: ${{ (github.ref_type == 'tag' && github.ref_name) || (inputs.tag != '' && inputs.tag) || 'v0.0.0-dev' }}
         run: |
           mkdir -p dist
-          make -B ds4-client ds4_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-march=x86-64"
+          make -B young ds4_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-march=x86-64"
           ./ds4_client_test
-          ./ds4-client --version
-          cp ds4-client dist/ds4-client-linux-amd64
+          ./young --version
+          cp young dist/young-linux-amd64
 
-          rm -f src/client/*.o src/common/ds4_json.o src/common/ds4_sha256.o ds4-client
-          make -B ds4-client CC=aarch64-linux-gnu-gcc DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG=""
-          cp ds4-client dist/ds4-client-linux-arm64
+          rm -f src/client/*.o src/common/ds4_json.o src/common/ds4_sha256.o young
+          make -B young CC=aarch64-linux-gnu-gcc DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG=""
+          cp young dist/young-linux-arm64
 
-          make -B ds4-client.exe WIN_CC=x86_64-w64-mingw32-gcc DS4_CLIENT_VERSION="$VER"
-          cp ds4-client.exe dist/ds4-client-windows-amd64.exe
+          make -B young.exe WIN_CC=x86_64-w64-mingw32-gcc DS4_CLIENT_VERSION="$VER"
+          cp young.exe dist/young-windows-amd64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: client-linux-win
@@ -84,15 +84,15 @@ jobs:
         run: |
           cd dist
           sha256sum \
-            ds4-client-darwin-arm64 \
-            ds4-client-darwin-amd64 \
-            ds4-client-linux-amd64 \
-            ds4-client-linux-arm64 \
-            ds4-client-windows-amd64.exe > ds4-client-sha256sums.txt
-          cat ds4-client-sha256sums.txt
+            young-darwin-arm64 \
+            young-darwin-amd64 \
+            young-linux-amd64 \
+            young-linux-arm64 \
+            young-windows-amd64.exe > young-sha256sums.txt
+          cat young-sha256sums.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ds4-client-dist
+          name: young-dist
           path: dist/*
       - name: Create or update GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release

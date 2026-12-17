@@ -152,14 +152,14 @@ AGENT_HDRS = src/agent/agent_internal.h src/agent/agent_types.h ds4.h ds4_distri
 .PHONY: all help clean test linecount cpu cuda cuda-spark cuda-generic cuda-fatbin cuda-regression e0
 
 ifeq ($(UNAME_S),Darwin)
-all: ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-train ds4-seg ds4-client modules
+all: ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-train ds4-seg young modules
 
 help:
 	@echo "DS4 build targets:"
-	@echo "  make              Build Metal ./ds4, ./ds4-server, ./ds4-bench, ./ds4-eval, ./ds4-agent, and ./ds4-client"
+	@echo "  make              Build Metal ./ds4, ./ds4-server, ./ds4-bench, ./ds4-eval, ./ds4-agent, and ./young"
 	@echo "  make cpu          Build CPU-only ./ds4, ./ds4-server, ./ds4-bench, ./ds4-eval, and ./ds4-agent"
-	@echo "  make ds4-client   Build native WebView desktop client"
-	@echo "  make ds4-client.exe  Cross-compile Windows WebView2 client"
+	@echo "  make young        Build native WebView desktop client"
+	@echo "  make young.exe    Cross-compile Windows WebView2 client"
 	@echo "  make test         Build and run tests"
 	@echo "  make clean        Remove build outputs"
 
@@ -205,8 +205,8 @@ help:
 	@echo "  make cuda-spark          Alias of cuda-generic (kept for scripts; no Spark-specific flags since 2026-10-07)"
 	@echo "  make cuda CUDA_ARCH=sm_N Build CUDA with an explicit nvcc -arch value"
 	@echo "  make cpu                 Build CPU-only ./ds4, ./ds4-server, ./ds4-bench, ./ds4-eval, and ./ds4-agent"
-	@echo "  make ds4-client          Build native WebKitGTK desktop client (pure C + dlopen)"
-	@echo "  make ds4-client.exe      Cross-compile Windows WebView2 client"
+	@echo "  make young               Build native WebKitGTK desktop client (pure C + dlopen)"
+	@echo "  make young.exe           Cross-compile Windows WebView2 client"
 	@echo "  make test                Build and run tests"
 	@echo "  make clean               Remove build outputs"
 
@@ -214,7 +214,7 @@ help:
 # 编译期是 750, sm_80+ 才有的指令(mma.m16n8k16 / ldmatrix / cp.async)一律编不进去 —— indexer 打分核的 #if >= 800 分支
 # 被整个吃掉, 发出去的是空核(剖面 9.8 µs/发), 静默失效。改 native = 直出 sm_121 SASS。
 cuda-generic:
-	$(MAKE) -B ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-train ds4-seg ds4-phone ds4-client CUDA_ARCH=native
+	$(MAKE) -B ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-train ds4-seg ds4-phone young CUDA_ARCH=native
 
 # 2026-10-07: cuda-spark 不再是独立配方。原来它比 cuda-generic 多带 -DDS4_CUDA_SPARK_HBM_CACHE(启动权重缓存 / 专家收编 /
 # 预算公式)和 -default-stream per-thread, cuda-generic 编出来的二进制放到 GB10 上会退化成"只缓骨架、每次专家读跨 C2C"。
@@ -582,7 +582,7 @@ linecount:
 	if [ -n "$$viol" ]; then echo "linecount: 以下文件超 500 行(豁免走 .linecount-exempt, 要带理由):"; echo "$$viol"; exit 1; \
 	else echo "linecount: ok (≤500 行, 豁免清单外零超标)"; fi
 clean:
-	rm -f ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-phone ds4-seg ds4-client ds4-client.exe ds4_cpu ds4_native ds4_server_test ds4_test ds4_unit ds4_asst_test ds4_office_test ds4_image_test ds4_seg_test ds4_video_test ds4_push_test ds4_client_test tests/video/vidcheck e0-pingpong mm-ui mm-ocr *.o src/assistant/*.o src/assistant/tools/*.o src/sandbox/*.o src/sandbox/phone/*.o src/skill/*.o src/db/*.o src/model/*.o src/studio/*.o src/client/*.o src/push/*.o src/office/*.o src/image/*.o src/seg/*.o src/video/*.o src/cli/*.o src/bench/*.o src/kv/*.o src/web/*.o src/eval/*.o src/agent/*.o src/dist/*.o src/server/*.o src/core/*.o src/common/*.o src/metal/*.o tests/server_tests_*.o tests/t_*.o tests/cuda_long_context_smoke tests/cuda_long_context_smoke.o
+	rm -f ds4 ds4-server ds4-bench ds4-eval ds4-agent ds4-phone ds4-seg young young.exe ds4-client ds4-client.exe ds4_cpu ds4_native ds4_server_test ds4_test ds4_unit ds4_asst_test ds4_office_test ds4_image_test ds4_seg_test ds4_video_test ds4_push_test ds4_client_test tests/video/vidcheck e0-pingpong mm-ui mm-ocr *.o src/assistant/*.o src/assistant/tools/*.o src/sandbox/*.o src/sandbox/phone/*.o src/skill/*.o src/db/*.o src/model/*.o src/studio/*.o src/client/*.o src/push/*.o src/office/*.o src/image/*.o src/seg/*.o src/video/*.o src/cli/*.o src/bench/*.o src/kv/*.o src/web/*.o src/eval/*.o src/agent/*.o src/dist/*.o src/server/*.o src/core/*.o src/common/*.o src/metal/*.o tests/server_tests_*.o tests/t_*.o tests/cuda_long_context_smoke tests/cuda_long_context_smoke.o
 
 # 跨平台纯 C 内嵌 WebView 工作台客户端 (src/client/)
 DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.5.0)
@@ -595,16 +595,16 @@ src/client/%.o: src/client/%.c $(CLIENT_HDRS)
 ifeq ($(UNAME_S),Darwin)
 src/client/client_wv_mac.o: src/client/client_wv_mac.m $(CLIENT_HDRS)
 	$(CC) $(OBJCFLAGS) -c -o $@ $<
-ds4-client: $(CLIENT_COMMON_OBJS) src/client/client_wv_mac.o src/common/ds4_json.o src/common/ds4_sha256.o
+young: $(CLIENT_COMMON_OBJS) src/client/client_wv_mac.o src/common/ds4_json.o src/common/ds4_sha256.o
 	$(CC) $(CFLAGS) -o $@ $^ -framework Cocoa -framework WebKit -lpthread
 else
-ds4-client: $(CLIENT_COMMON_OBJS) src/client/client_wv_linux.o src/common/ds4_json.o src/common/ds4_sha256.o
+young: $(CLIENT_COMMON_OBJS) src/client/client_wv_linux.o src/common/ds4_json.o src/common/ds4_sha256.o
 	$(CC) $(CFLAGS) -o $@ $^ -ldl -lpthread
 endif
 WIN_CC ?= x86_64-w64-mingw32-gcc
 WIN_CFLAGS ?= -O2 -Wall -Wextra -std=c99 -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DCOBJMACROS -I.
 WIN_LDLIBS ?= -mwindows -lole32 -lshlwapi -lshell32 -ldwmapi -luser32 -lgdi32 -ladvapi32 -lws2_32 -lwinhttp -luuid
-ds4-client.exe: $(CLIENT_COMMON_SRCS) src/client/client_wv_win.c src/client/client_wv_win_com.h $(CLIENT_HDRS) src/common/ds4_json.c src/common/ds4_sha256.c
+young.exe: $(CLIENT_COMMON_SRCS) src/client/client_wv_win.c src/client/client_wv_win_com.h $(CLIENT_HDRS) src/common/ds4_json.c src/common/ds4_sha256.c
 	$(WIN_CC) $(WIN_CFLAGS) $(CLIENT_VER_FLAG) -o $@ $(CLIENT_COMMON_SRCS) src/client/client_wv_win.c src/common/ds4_json.c src/common/ds4_sha256.c $(WIN_LDLIBS)
 ds4_client_test: tests/client/t_client.c tests/client/t_client_update.c src/client/client_backend.o src/client/client_backend_os.o src/client/client_splash.o src/client/client_update.o src/client/client_update_http.o src/client/client_desktop.o src/client/client_instance.o src/common/ds4_json.o src/common/ds4_sha256.o
 	$(CC) $(CFLAGS) $(CLIENT_VER_FLAG) -o $@ $^ $(LDLIBS)

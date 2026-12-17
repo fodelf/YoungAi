@@ -49,8 +49,8 @@ static bool winhttp_fetch(const char *url, ds4_buf *out, FILE *fp, size_t max_by
     if (wpath[0] == L'\0') { wpath[0] = L'/'; wpath[1] = L'\0'; }
 
     char ua_utf8[96];
-    snprintf(ua_utf8, sizeof ua_utf8, "ds4-client/%s", ds4_client_version());
-    if (!u8_to_w(ua_utf8, wua, (int)(sizeof wua / sizeof wua[0]))) wcscpy(wua, L"ds4-client");
+    snprintf(ua_utf8, sizeof ua_utf8, "young/%s", ds4_client_version());
+    if (!u8_to_w(ua_utf8, wua, (int)(sizeof wua / sizeof wua[0]))) wcscpy(wua, L"young");
 
     HINTERNET hs = WinHttpOpen(wua, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -233,7 +233,7 @@ static pid_t spawn_curl(const char *url, const char *dest_path, int timeout_sec,
     }
     char tmo[16], ua[112];
     snprintf(tmo, sizeof tmo, "%d", timeout_sec > 0 ? timeout_sec : 20);
-    snprintf(ua, sizeof ua, "User-Agent: ds4-client/%s", ds4_client_version());
+    snprintf(ua, sizeof ua, "User-Agent: young/%s", ds4_client_version());
     const char *proto = ds4_client_strncasecmp(url, "https://", 8) == 0 ? "=https" : "=http,https";
 
     pid_t pid = fork();

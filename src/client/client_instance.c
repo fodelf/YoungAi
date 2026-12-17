@@ -1,5 +1,5 @@
 /* client_instance.c — 跨平台单实例互斥锁与唤醒机制:
- * 确保同一用户同时只运行一个 ds4-client GUI 实例；重复启动时唤醒已有窗口并退出。 */
+ * 确保同一用户同时只运行一个 young GUI 实例；重复启动时唤醒已有窗口并退出。 */
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -100,9 +100,9 @@ static bool build_paths(const char *data_dir, char *lock_path, size_t lcap,
         int sn = snprintf(sock_path, scap, "%s/client.sock", data_dir);
         if (sn > 0 && (size_t)sn <= max_sun) return true;
     } else {
-        if (snprintf(lock_path, lcap, "/tmp/ds4-client-%ld.lock", (long)getuid()) >= (int)lcap) return false;
+        if (snprintf(lock_path, lcap, "/tmp/young-%ld.lock", (long)getuid()) >= (int)lcap) return false;
     }
-    int fn = snprintf(sock_path, scap, "/tmp/ds4-client-%ld.sock", (long)getuid());
+    int fn = snprintf(sock_path, scap, "/tmp/young-%ld.sock", (long)getuid());
     return fn > 0 && (size_t)fn <= max_sun;
 }
 

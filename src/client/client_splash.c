@@ -25,7 +25,7 @@ static bool parse_int_range(const char *s, int lo, int hi, int *out) {
 
 void ds4_client_usage(FILE *f) {
     fprintf(f,
-        "用法: ds4-client [选项]\n"
+        "用法: young [选项]\n"
         "  --port <1..65534>     工作台端口(默认 8000; 占用 port 与 port+1)\n"
         "  --host <ip>           托管 ds4-train 监听地址(默认 127.0.0.1)\n"
         "  --root <dir>          仓库根目录(含 web/studio.html)\n"

@@ -78,7 +78,7 @@ static void stop_mock_srv(mock_srv *m) {
 static void test_cli_parse(void) {
     ds4_client_opts o;
     char err[256];
-    char *av0[] = { "ds4-client" };
+    char *av0[] = { "young" };
     CHECK(ds4_client_parse_args(1, av0, &o, err, sizeof err), "defaults parse");
     CHECK(o.port == 8000 && !o.port_explicit && o.width == 0 && o.height == 0 &&
           !o.devtools && !o.no_spawn && !strcmp(o.title, "YoungAi"),
@@ -98,7 +98,7 @@ static void test_cli_parse(void) {
     ds4_client_fit_window_size(3774, 2128, 1000, 700, &fw, &fh);
     CHECK(fw == 1000 && fh == 700, "fit window honors explicit size");
 
-    char *av1[] = { "ds4-client", "--port", "9010", "--host", "127.0.0.1", "--root", "/tmp/r",
+    char *av1[] = { "young", "--port", "9010", "--host", "127.0.0.1", "--root", "/tmp/r",
                     "--server-bin", "/tmp/s", "--width", "1440", "--height", "900", "--title", "MyStudio",
                     "--dev", "--no-spawn" };
     CHECK(ds4_client_parse_args((int)(sizeof av1 / sizeof av1[0]), av1, &o, err, sizeof err), "full args parse");
@@ -107,19 +107,19 @@ static void test_cli_parse(void) {
     CHECK(!strcmp(o.root, "/tmp/r") && !strcmp(o.server_bin, "/tmp/s") && !strcmp(o.title, "MyStudio"),
           "string options values");
 
-    char *av_help[] = { "ds4-client", "-h" };
+    char *av_help[] = { "young", "-h" };
     CHECK(ds4_client_parse_args(2, av_help, &o, err, sizeof err) && o.show_help, "-h flag");
 
-    char *av_desk[] = { "ds4-client", "--install-desktop" };
+    char *av_desk[] = { "young", "--install-desktop" };
     CHECK(ds4_client_parse_args(2, av_desk, &o, err, sizeof err) && o.install_desktop, "--install-desktop flag");
 
-    char *av_bad_p1[] = { "ds4-client", "--port", "0" };
+    char *av_bad_p1[] = { "young", "--port", "0" };
     CHECK(!ds4_client_parse_args(3, av_bad_p1, &o, err, sizeof err), "reject port 0");
-    char *av_bad_p2[] = { "ds4-client", "--port", "65535" };
+    char *av_bad_p2[] = { "young", "--port", "65535" };
     CHECK(!ds4_client_parse_args(3, av_bad_p2, &o, err, sizeof err), "reject port 65535 (needs +1)");
-    char *av_bad_p3[] = { "ds4-client", "--port", "abc" };
+    char *av_bad_p3[] = { "young", "--port", "abc" };
     CHECK(!ds4_client_parse_args(3, av_bad_p3, &o, err, sizeof err), "reject non-numeric port");
-    char *av_unk[] = { "ds4-client", "--bogus" };
+    char *av_unk[] = { "young", "--bogus" };
     CHECK(!ds4_client_parse_args(2, av_unk, &o, err, sizeof err), "reject unknown flag");
 }
 
@@ -218,7 +218,7 @@ static void test_backend_attach_and_spawn(void) {
     ds4_backend b;
     char err[256];
     volatile int cancel = 0;
-    char *av[] = { "ds4-client", "--port", "0", "--root", root_dir };
+    char *av[] = { "young", "--port", "0", "--root", root_dir };
     (void)av;
     memset(&o, 0, sizeof o);
     o.port = pm; o.port_explicit = true;
@@ -307,19 +307,19 @@ static void test_desktop_entry(void) {
           "missing XDG_DESKTOP_DIR returns false");
 
     char entry[2048];
-    CHECK(ds4_client_format_desktop_entry("/opt/youngai/ds4-client", "/opt/youngai", "/opt/youngai/web/icon-512.png",
+    CHECK(ds4_client_format_desktop_entry("/opt/youngai/young", "/opt/youngai", "/opt/youngai/web/icon-512.png",
           entry, sizeof entry), "format normal desktop entry");
-    CHECK(strstr(entry, "Exec=/opt/youngai/ds4-client\n") != NULL &&
+    CHECK(strstr(entry, "Exec=/opt/youngai/young\n") != NULL &&
           strstr(entry, "Path=/opt/youngai\n") != NULL &&
           strstr(entry, "Icon=/opt/youngai/web/icon-512.png\n") != NULL &&
           strstr(entry, "StartupWMClass=youngai\n") != NULL, "desktop entry contains expected fields");
 
-    CHECK(ds4_client_format_desktop_entry("/opt/my app/ds4-client", "/opt/my app", "", entry, sizeof entry),
+    CHECK(ds4_client_format_desktop_entry("/opt/my app/young", "/opt/my app", "", entry, sizeof entry),
           "format desktop entry with spaces and empty icon");
-    CHECK(strstr(entry, "Exec=\"/opt/my app/ds4-client\"\n") != NULL &&
+    CHECK(strstr(entry, "Exec=\"/opt/my app/young\"\n") != NULL &&
           strstr(entry, "\nIcon=") == NULL, "spaces quoted in Exec and empty Icon omitted");
 
-    CHECK(!ds4_client_format_desktop_entry("/opt/bad\nline/ds4-client", "/opt/r", NULL, entry, sizeof entry),
+    CHECK(!ds4_client_format_desktop_entry("/opt/bad\nline/young", "/opt/r", NULL, entry, sizeof entry),
           "reject newline injection in exe");
     CHECK(!ds4_client_format_desktop_entry("/opt/ok", "/opt/r", "/opt/bad\ricon.png", entry, sizeof entry),
           "reject CR injection in icon");

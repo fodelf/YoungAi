@@ -15,7 +15,7 @@ git clone https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
 make cuda-spark && ./ds4-train --host 0.0.0.0 --port 8000
 ```
 
-Open `http://<host>:8000/` → **Models** → **Assistant** (mobile HTTPS / PWA setup: [`docs/pwa.md`](pwa.md)), or launch the native desktop WebView client (`make ds4-client && ./ds4-client`, or download prebuilt binaries from [GitHub Releases `v0.6.0`](https://github.com/fodelf/YoungAi/releases/tag/v0.6.0)).
+Open `http://<host>:8000/` → **Models** → **Assistant** (mobile HTTPS / PWA setup: [`docs/pwa.md`](pwa.md)), or launch the native desktop WebView client (`make young && ./young`, or download prebuilt releases from [GitHub Releases](https://github.com/fodelf/YoungAi/releases)).
 
 ---
 

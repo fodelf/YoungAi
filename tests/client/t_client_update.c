@@ -113,8 +113,8 @@ static void test_release_parse_and_sha256(void) {
     snprintf(jarr, sizeof jarr,
         "["
         "{\"tag_name\":\"v9.0.0\",\"draft\":true,\"prerelease\":false,\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://example.com/draft\"}]},"
-        "{\"tag_name\":\"v0.8.0-rc1\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://github.com/f/Y/releases/v0.8.0-rc1\",\"body\":null,\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://github.com/rc\"},{\"name\":\"ds4-client-sha256sums.txt\",\"browser_download_url\":\"https://github.com/rcsum\"}]},"
-        "{\"tag_name\":\"v0.7.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://github.com/f/Y/releases/v0.7.0\",\"body\":\"Bugfix\",\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://github.com/ok\",\"size\":12345},{\"name\":\"ds4-client-sha256sums.txt\",\"browser_download_url\":\"https://github.com/sum\"}]}"
+        "{\"tag_name\":\"v0.8.0-rc1\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://github.com/f/Y/releases/v0.8.0-rc1\",\"body\":null,\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://github.com/rc\"},{\"name\":\"young-sha256sums.txt\",\"browser_download_url\":\"https://github.com/rcsum\"}]},"
+        "{\"tag_name\":\"v0.7.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://github.com/f/Y/releases/v0.7.0\",\"body\":\"Bugfix\",\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://github.com/ok\",\"size\":12345},{\"name\":\"young-sha256sums.txt\",\"browser_download_url\":\"https://github.com/sum\"}]}"
         "]", an, an, an);
 
     UCHECK(ds4_update_parse_release(jarr, an, false, false, &info, err, sizeof err), "parse stable skips draft+pre");
@@ -130,10 +130,10 @@ static void test_release_parse_and_sha256(void) {
 
     const char *man =
         "# comment line\n"
-        "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD *./ds4-client-darwin-arm64\n"
+        "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD *./young-darwin-arm64\n"
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  other\n";
     char hex[65];
-    UCHECK(ds4_update_find_sha256(man, "ds4-client-darwin-arm64", hex), "find sha256 with *./ prefix");
+    UCHECK(ds4_update_find_sha256(man, "young-darwin-arm64", hex), "find sha256 with *./ prefix");
     UCHECK(!strcmp(hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), "hex lowercased");
     UCHECK(!ds4_update_find_sha256(man, "missing", hex), "missing filename returns false");
 
@@ -149,15 +149,15 @@ static void test_release_parse_and_sha256(void) {
 static void test_cli_update_flags_and_js(void) {
     ds4_client_opts o;
     char err[256];
-    char *av[] = { "ds4-client", "--update-repo", "myorg/YoungAi", "--update-url", "https://mirror.example/rel",
+    char *av[] = { "young", "--update-repo", "myorg/YoungAi", "--update-url", "https://mirror.example/rel",
                    "--prerelease", "--no-update-check", "--check-update" };
     UCHECK(ds4_client_parse_args((int)(sizeof av / sizeof av[0]), av, &o, err, sizeof err), "parse update flags");
     UCHECK(!strcmp(o.update_repo, "myorg/YoungAi") && !strcmp(o.update_url, "https://mirror.example/rel") &&
            o.prerelease && o.no_update_check && o.check_update, "update flags values");
 
-    char *av_bad_r[] = { "ds4-client", "--update-repo", "invalid" };
+    char *av_bad_r[] = { "young", "--update-repo", "invalid" };
     UCHECK(!ds4_client_parse_args(3, av_bad_r, &o, err, sizeof err), "reject bad --update-repo");
-    char *av_bad_u[] = { "ds4-client", "--update-url", "http://evil.com/rel" };
+    char *av_bad_u[] = { "young", "--update-url", "http://evil.com/rel" };
     UCHECK(!ds4_client_parse_args(3, av_bad_u, &o, err, sizeof err), "reject remote http --update-url");
 
     ds4_buf js = {0};
@@ -183,7 +183,7 @@ static void test_mock_upgrade_e2e(void) {
         "{\"tag_name\":\"v99.0.0\",\"draft\":false,\"prerelease\":false,"
         "\"html_url\":\"https://github.com/f/Y/releases/v99.0.0\",\"body\":\"Release notes\","
         "\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/bin\",\"size\":%zu},"
-        "{\"name\":\"ds4-client-sha256sums.txt\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/sums\"}]}",
+        "{\"name\":\"young-sha256sums.txt\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/sums\"}]}",
         an, port, strlen(new_payload), port);
     snprintf(m.sums_txt, sizeof m.sums_txt,
         "0000000000000000000000000000000000000000000000000000000000000000  %s\n", an);
