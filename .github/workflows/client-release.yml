@@ -16,7 +16,7 @@ on:
 
 jobs:
   build-linux-amd64:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install CUDA Toolkit & WebKitGTK deps
@@ -25,7 +25,7 @@ jobs:
           sudo dpkg -i cuda-keyring_1.1-1_all.deb
           rm -f cuda-keyring_1.1-1_all.deb
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev gcc-13 g++-13 cuda-nvcc-13-0 cuda-cudart-dev-13-0 libcublas-dev-13-0 libgtk-3-0t64 libwebkit2gtk-4.1-0
+          sudo apt-get install -y dpkg-dev cuda-nvcc-13-0 cuda-cudart-dev-13-0 libcublas-dev-13-0 libgtk-3-0t64 libwebkit2gtk-4.1-0
       - name: Build CUDA fatbin engines, ds4-train, young & E2E test .deb
         env:
           VER: ${{ (github.ref_type == 'tag' && github.ref_name) || (inputs.tag != '' && inputs.tag) || 'v0.6.0' }}
@@ -36,13 +36,13 @@ jobs:
           export LD_LIBRARY_PATH="$CUDA_HOME/lib64:${LD_LIBRARY_PATH:-}"
 
           mkdir -p dist
+          make -j"$(nproc)" ds4-train young ds4_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-march=x86-64"
+          ./ds4_client_test
+
           make -j"$(nproc)" ds4 ds4-server ds4-seg \
             CUDA_HOME="$CUDA_HOME" CUDA_ARCH= NATIVE_CPU_FLAG="-march=x86-64-v3" DEBUG_FLAGS= \
             NVCC_ARCH_FLAGS="-gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90" \
-            NVCCFLAGS="-ccbin g++-13 -O3 --use_fast_math -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90 -Xcompiler -march=x86-64-v3 -Xcompiler -pthread -I. -default-stream per-thread"
-
-          make -j"$(nproc)" ds4-train young ds4_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-march=x86-64"
-          ./ds4_client_test
+            NVCCFLAGS="-O3 --use_fast_math -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90 -Xcompiler -march=x86-64-v3 -Xcompiler -pthread -I. -default-stream per-thread"
 
           bash gguf-tools/scripts/pack_linux_deb.sh "$VER" amd64 dist
           DEB="dist/young-${VER}-linux-amd64.deb"
