@@ -1,6 +1,6 @@
 # YoungAi — DeepSeek-V4.1-Flash-1214-1bit
 
-> **510.3 GB → 113.6 GB 模型 + 110.6 GB 字典表** · **1M 上下文** · DGX Spark **`45.35 tok/s`** · **原生视觉** · 零依赖纯 C 原生引擎（CUDA / Metal）
+> **510.3 GB → 113.6 GB 模型 + 110.6 GB 字典表** · **1M 上下文** · DGX Spark **`45.35 tok/s`** · **原生视觉** · 零依赖纯 C 原生引擎（CUDA / Metal / CPU）
 
 [English](README.md) · **中文** · [技术细节](docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md) · [工作台与个人助手](docs/PRODUCT.zh-CN.md) · [GitHub 仓库](https://github.com/fodelf/YoungAi) · [Hugging Face 模型仓](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF)
 
@@ -46,8 +46,8 @@
 
 ## 快速开始
 
-- **桌面客户端（`young`）**：前往 [**GitHub Releases**](https://github.com/fodelf/YoungAi/releases) 下载（含 Mac / Linux / Windows 客户端与完整安装包，解压后运行 `./young`）
-- **命令行 / API 一键部署**（原生支持 **NVIDIA DGX Spark CUDA 13** 与 **128 GB Apple Silicon Mac Metal**，免编译开箱即用）：
+- **桌面客户端（`young`）**：[**GitHub Releases**](https://github.com/fodelf/YoungAi/releases)
+- **命令行 / API 一键部署**（Linux / macOS · NVIDIA CUDA / Apple Silicon Metal / CPU）：
 
 ```sh
 curl -fsSL https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
@@ -55,7 +55,7 @@ bash install.sh          # 一键下载、校验并启动 OpenAI / Anthropic 兼
 bash install.sh chat     # 启动交互式命令行对话
 ```
 
-常用参数：`--engram-dir DIR`（复用本地已有字典表）、`--endpoint https://hf-mirror.com`（使用镜像加速）、`--no-cal`（关闭过度拒答校准）、`--no-xet`（改走普通 HTTPS/LFS 下载）。
+*如为 Linux `x86_64` 其他 NVIDIA 显卡（`A100` / `L4` / `T4` 等）或纯 CPU 环境，可执行 `bash install.sh download` 后本机编译（`make cuda-generic` 或 `make cpu`）。常用参数：`--engram-dir DIR`（复用本地已有字典表）、`--endpoint https://hf-mirror.com`（镜像加速）、`--no-cal`（关闭过度拒答校准）、`--no-xet`（改走普通 HTTPS/LFS 下载）。*
 
 ## 支持项目
 

@@ -8,11 +8,11 @@
 
 ## 一、YoungAi Studio 工作台
 
-在 DGX Spark / Linux CUDA 主机上从源码编译并启动完整工作台（`ds4-train`）：
+在 Linux（`CUDA` / `CPU`）或 macOS（`Metal`）上从源码编译并启动完整工作台（`ds4-train` / `young`）：
 
 ```sh
 git clone https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
-make cuda-spark && ./ds4-train --host 0.0.0.0 --port 8000
+make cuda-generic && ./ds4-train --host 0.0.0.0 --port 8000   # macOS 用 make；纯 CPU 用 make cpu
 ```
 
 浏览器打开 `http://<主机>:8000/` → **模型**页下载并加载 → **助理**页直接使用（手机端 HTTPS 与 PWA 接入配置见 [`docs/pwa.md`](pwa.md)），或使用原生 WebView 桌面客户端（源码编 `make young && ./young`，成品见 [GitHub Releases](https://github.com/fodelf/YoungAi/releases)）。

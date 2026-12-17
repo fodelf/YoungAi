@@ -8,11 +8,11 @@ This document consolidates the product, workbench, autonomous personal assistant
 
 ## 1. YoungAi Studio Workbench
 
-Build and launch the full Studio workbench (`ds4-train`) on DGX Spark / Linux CUDA:
+Build and launch the full Studio workbench (`ds4-train` / `young`) on Linux (`CUDA` / `CPU`) or macOS (`Metal`):
 
 ```sh
 git clone https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
-make cuda-spark && ./ds4-train --host 0.0.0.0 --port 8000
+make cuda-generic && ./ds4-train --host 0.0.0.0 --port 8000   # macOS: make; CPU-only: make cpu
 ```
 
 Open `http://<host>:8000/` → **Models** → **Assistant** (mobile HTTPS / PWA setup: [`docs/pwa.md`](pwa.md)), or launch the native desktop WebView client (`make young && ./young`, or download prebuilt releases from [GitHub Releases](https://github.com/fodelf/YoungAi/releases)).

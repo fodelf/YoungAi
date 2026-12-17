@@ -22,7 +22,7 @@ pipeline_tag: image-text-to-text
 
 # YoungAi — DeepSeek-V4.1-Flash-1214-1bit
 
-> **510.3 GB → 113.6 GB model + 110.6 GB lookup table** · **1M context** · **`45.35 tok/s`** on DGX Spark · **Native vision** · Zero-dependency C engine (CUDA / Metal)
+> **510.3 GB → 113.6 GB model + 110.6 GB lookup table** · **1M context** · **`45.35 tok/s`** on DGX Spark · **Native vision** · Zero-dependency C engine (CUDA / Metal / CPU)
 
 **English** · [中文](README.zh-CN.md) · [Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Studio & Assistant](docs/PRODUCT.md) · [GitHub](https://github.com/fodelf/YoungAi) · [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF)
 
@@ -68,8 +68,8 @@ pipeline_tag: image-text-to-text
 
 ## Quick Start
 
-- **Desktop Client (`young`)**: download from [**GitHub Releases**](https://github.com/fodelf/YoungAi/releases) (Mac / Linux / Windows clients and all-in-one Spark & Mac bundles — run `./young`)
-- **CLI / API One-Click** (**NVIDIA DGX Spark CUDA 13** & **128 GB Apple Silicon Mac Metal** — zero compilation):
+- **Desktop Client (`young`)**: [**GitHub Releases**](https://github.com/fodelf/YoungAi/releases)
+- **CLI / API One-Click** (Linux / macOS · NVIDIA CUDA / Apple Silicon Metal / CPU):
 
 ```sh
 curl -fsSL https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
@@ -77,7 +77,7 @@ bash install.sh          # one-click download, verify & start OpenAI/Anthropic A
 bash install.sh chat     # interactive CLI chat
 ```
 
-Common options: `--engram-dir DIR` (reuse existing local lookup tables), `--endpoint https://hf-mirror.com` (mirror), `--no-cal` (disable over-refusal calibration), and `--no-xet` (plain HTTPS/LFS).
+*For `x86_64` GPUs (`A100` / `L4` / `T4`, etc.) or CPU-only hosts, run `bash install.sh download` and build locally (`make cuda-generic` or `make cpu`). Common options: `--engram-dir DIR` (reuse existing local lookup tables), `--endpoint https://hf-mirror.com` (mirror), `--no-cal` (disable over-refusal calibration), and `--no-xet` (plain HTTPS/LFS).*
 
 ## Support This Project
 
