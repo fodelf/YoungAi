@@ -1,8 +1,8 @@
 # YoungAi — DeepSeek-V4.1-Flash-1214-1bit Technical Details
 
-**English** · [中文](DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md) · [Back to README](../README.md) · [General Engine Architecture](TECHNICAL.md) · [Studio & Assistant](PRODUCT.md)
+**English** · [中文](DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md) · [Back to README](../README.en.md) · [General Engine Architecture](TECHNICAL.md) · [Studio & Assistant](PRODUCT.md)
 
-This document holds the 3-layer modular stack architecture, exact byte-level footprint breakdown, DGX Spark quality benchmarks (engine parity, Stage A across 5 domains + WikiText-2, and Stage B restoration + decision optimization), **multi-device speed benchmarks** across directly tested hardware, manual reassembly, and explicit CLI invocation omitted from the concise [README](../README.md).
+This document holds the 3-layer modular stack architecture, exact byte-level footprint breakdown, DGX Spark quality benchmarks (engine parity, Stage A across 5 domains + WikiText-2, and Stage B restoration + decision optimization), **multi-device speed benchmarks** across directly tested hardware, manual reassembly, and explicit CLI invocation omitted from the concise [README](../README.en.md).
 
 ---
 
@@ -63,7 +63,7 @@ ModelScope repository: [`wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF`](htt
 
 ### 3.4 Multi-Device Speed Benchmarks
 
-Measured directly on `DeepSeek-V4.1-Flash-1214` (`temperature = 0`, `reused = 0`) across the four hardware configurations benchmarked for this release (`README.md` shows one summary row per device — highest steady-state prefill and headline/longest-context decode):
+Measured directly on `DeepSeek-V4.1-Flash-1214` (`temperature = 0`, `reused = 0`) across the four hardware configurations benchmarked for this release (`README.en.md` shows one summary row per device — highest steady-state prefill and headline/longest-context decode):
 
 - **DGX Spark (GB10)** (`128 GB` Unified CUDA, `UNIFIED-FULL` `100%` resident, full `225.7 GB` stack with lookup table **ON**, DSpark **ON**):
 

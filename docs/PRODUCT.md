@@ -1,8 +1,8 @@
 # YoungAi — Studio Workbench, Personal Assistant & On-Device Post-Training
 
-**English** · [中文](PRODUCT.zh-CN.md) · [Back to README](../README.md) · [Technical Details](TECHNICAL.md) · [Assistant Guide](ASSISTANT_GUIDE.md) · [Website User Guide](https://fodelf.github.io/YoungAi/guide.html)
+**English** · [中文](PRODUCT.zh-CN.md) · [Back to README](../README.en.md) · [Technical Details](TECHNICAL.md) · [Assistant Guide](ASSISTANT_GUIDE.md) · [Website User Guide](https://fodelf.github.io/YoungAi/guide.html)
 
-This document consolidates the product, workbench, autonomous personal assistant, mobile PWA, virtual phone, and on-device post-training features originally shown in the main README so the root `README.md` stays focused on the core quantized model stack and quick start.
+This document consolidates the product, workbench, autonomous personal assistant, mobile PWA, virtual phone, and on-device post-training features originally shown in the main README so the root `README.en.md` stays focused on the core quantized model stack and quick start.
 
 ---
 

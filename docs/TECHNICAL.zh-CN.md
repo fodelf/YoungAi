@@ -1,13 +1,13 @@
 # YoungAi —— 技术细节
 
-[English](TECHNICAL.md) · **中文** · 返回 [README](../README.zh-CN.md)
+[English](TECHNICAL.md) · **中文** · 返回 [README](../README.md)
 
 README 里没写的都在这里：系统为什么长成这样、三个文件背后的算法、完整的结果表、没走通的路，以及手动安装。
 章节编号固定不变，方便别处引用。
 
 ## 一、数字
 
-主要数字在 [README](../README.zh-CN.md#关键指标) 里。用到的每一把尺子的定义见第四章第 5 节。
+主要数字在 [README](../README.md#关键指标) 里。用到的每一把尺子的定义见第四章第 5 节。
 
 ---
 
@@ -756,7 +756,7 @@ GPQA（80.0 ± 7.3，对方 85–88）和 HMMT（50.0 ± 13.4，对方 54–63�
 
 ## 七、手动安装与运行细节
 
-一键安装和它的选项在 [README](../README.zh-CN.md#使用方式) 里。这一节是安装脚本做的事（想手动来可以照着做），
+一键安装和它的选项在 [README](../README.md#使用方式) 里。这一节是安装脚本做的事（想手动来可以照着做），
 以及服务和页面的细节。
 
 **[Hugging Face 仓库](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017)里有什么。**
@@ -889,7 +889,7 @@ bf16 的地方逐元素相同；注意力差在一个 bf16 舍入格以内；每
 与老的标量核一样：解码路 97.98%、预填路 98.05%，NLL 比 1.058 / 1.059。Metal 仍然没有流捕获，每个解码步只能一个核一个核地发，
 不能像 CUDA 那样整步录成一张图重放。
 
-命令见 README 的[使用方式](../README.zh-CN.md#使用方式)一节。必须在源码目录里启动服务（或传 `--chdir <源码目录>`）：Metal shader 是启动时按相对路径从
+命令见 README 的[使用方式](../README.md#使用方式)一节。必须在源码目录里启动服务（或传 `--chdir <源码目录>`）：Metal shader 是启动时按相对路径从
 `metal/*.metal` 现编的，把二进制拷到别处就找不到它们。若服务端报某段模型区间 *not covered by mapped model views*，说明当前构建早于 Mac 整模型支持，请拉取最新源码并重新 `make`。
 
 ---

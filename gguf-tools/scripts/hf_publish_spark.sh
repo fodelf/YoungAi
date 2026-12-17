@@ -2,7 +2,7 @@
 # hf_publish_spark.sh — 把现役部署对发布到 HuggingFace 公开模型仓库(spark 本机跑, 2026-09-25)。
 #
 # 发什么(用户令"readme、量化模型、侧车、后训练、spark 的可执行文件, 不要上传其他代码"):
-#   README.md / README.zh-CN.md          对外介绍(Mac 仓库里的定稿, 先 scp 到 spark 的 ~/ds4-main/)
+#   README.md / README.en.md             对外介绍(Mac 仓库里的定稿, 先 scp 到 spark 的 ~/ds4-main/)
 #   README_ASSETS(见下)                  README 引用的截图 / logo / 技术细节两篇, 按仓库里的相对路径原样摆 ——
 #                                        不带上它们, HF 页面上图是裂的、"技术细节"链接 404
 #   LICENSE / LICENSE-DeepSeek           ★不是代码, 是必须的★: 分发二进制要带 ds4/ggml 的 MIT 声明,
@@ -28,7 +28,7 @@
 #           发之前核远端还原侧车的 gr_L*.bin 与本机逐字节同(amp 每轮自学习会变, 不影响指纹); 远端已同就跳过; 传完再核一遍。spark 上跑, 走 Mac 隧道
 #   bin     只发 spark 上现编的 bin/ds4 + bin/ds4-server(11-03): 索引补丁要新的装载路(core_v41_vqpatch.c), 线上旧二进制挂上就报"既没有 amp 也没有 gr/rb"。
 #           不走 small: 那条会顺手把本机 $V41 下的全部侧车目录传上去(见 posttrain 段的 10-22 实撞)。只在 spark(aarch64)上跑; 远端逐字节同就跳过
-#   docs    只发文档(10-22): README.md / README.zh-CN.md / README_ASSETS / install.sh 一个提交; 不碰侧车、二进制、③。Mac 上就能跑(~/hfenv)
+#   docs    只发文档(10-22): README.md / README.en.md / README_ASSETS / install.sh 一个提交; 不碰侧车、二进制、③。Mac 上就能跑(~/hfenv)
 #   split   备份原件(真复制+哈希核对+只读) → 切 40 份 → SHA256SUMS → 拼回核对与原件逐字节同; 切过(SHA256SUMS 在)就跳过
 #   stage   在 gguf/hf_upload/<仓库名>/ 摆好发布目录。大文件用硬链接(同一文件系统, 不多占一个字节);
 #           放在 gguf/ 下是因为 sync_spark.sh 的 --delete 排除了 gguf/, 同步不会把它删掉
@@ -167,17 +167,17 @@ PYEOF
 
 # README 这一组发布前的检查(stage 与 docs 共用)
 check_docs() {
-    for f in README.md README.zh-CN.md $README_ASSETS; do [ -s "$ROOT/$f" ] || die "缺 $ROOT/$f"; done
+    for f in README.md README.en.md $README_ASSETS; do [ -s "$ROOT/$f" ] || die "缺 $ROOT/$f"; done
     # ★README 必须是新版★: spark 这份工作树不走 git, 没 scp 过来的话这里是上游 V4 的旧 README
     grep -q 'YoungAi' "$ROOT/README.md" || die "README.md 不是新版, 先从 Mac scp 过来"
     # 下载命令里的仓库名要登录拿到用户名后才填得上; 占位符还在 = 读者照抄就 404
-    ! grep -q '__HF_REPO__' "$ROOT/README.md" "$ROOT/README.zh-CN.md" || die "README 里还有 __HF_REPO__ 占位符, 先换成 $REPO"
+    ! grep -q '__HF_REPO__' "$ROOT/README.md" "$ROOT/README.en.md" || die "README 里还有 __HF_REPO__ 占位符, 先换成 $REPO"
     # 比整条下载地址, 不比裸仓库名: 新仓库名是老仓库名加 -1017 后缀, 裸名匹配下往老仓库发也会放行
     grep -q "huggingface.co/$REPO/resolve/main/install.sh" "$ROOT/README.md" || die "README.md 里的下载命令不是 $REPO"
     # ★发布件里不许出现本机用户目录★(09-27 实撞: 第一版 install.sh 写死 /home/fodelf/..., 让每个下载用户 sudo 在自己
     # 机器上造一个"fodelf"目录去对 GGUF 里烤死的分片路径)。现在分片目录走 --engram-dir, 发布件里不该再有任何绝对 home 路径。
     # (侧车 manifest 的同一项检查在 stage_sidecars 里)
-    ! grep -nE '/home/|/Users/' "$INSTALL" "$ROOT/README.md" "$ROOT/README.zh-CN.md" "$ROOT/docs/TECHNICAL.md" "$ROOT/docs/TECHNICAL.zh-CN.md" \
+    ! grep -nE '/home/|/Users/' "$INSTALL" "$ROOT/README.md" "$ROOT/README.en.md" "$ROOT/docs/TECHNICAL.md" "$ROOT/docs/TECHNICAL.zh-CN.md" \
         || die "上面几行写死了本机用户目录, 下载用户的机器上没有, 改掉再发"
     # install.sh 带 --posttrain 时要去下 <POSTTRAIN>/; 指向的目录名必须就是本脚本要发的那个
     [ -z "$PT_WANT" ] || grep -q "^POSTTRAIN=\"$PT_WANT\"\$" "$INSTALL" || die "install.sh 的 POSTTRAIN= 读不对"
@@ -206,7 +206,7 @@ stage() {
     fi
     [ -s "$BASE_HF/LICENSE" ] || die "缺 $BASE_HF/LICENSE(出厂权重目录 = install.sh 的 BASE_REPO)"
     mkdir -p "$STAGE/bin"
-    cp -f "$ROOT/README.md" "$ROOT/README.zh-CN.md" "$ROOT/LICENSE" "$STAGE/"
+    cp -f "$ROOT/README.md" "$ROOT/README.en.md" "$ROOT/LICENSE" "$STAGE/"
     for f in $README_ASSETS; do mkdir -p "$STAGE/$(dirname "$f")" && cp -f "$ROOT/$f" "$STAGE/$f"; done
     cp -f "$BASE_HF/LICENSE" "$STAGE/LICENSE-DeepSeek"
     cp -f "$INSTALL" "$STAGE/install.sh"
@@ -480,7 +480,7 @@ case "$CMD" in
   docs)
     need_login; check_docs
     D="$STAGE-docs"; rm -rf "$D"; mkdir -p "$D"   # 只放这一组; 每次重摆, 免得上次留下的东西混进提交
-    cp -f "$ROOT/README.md" "$ROOT/README.zh-CN.md" "$D/"
+    cp -f "$ROOT/README.md" "$ROOT/README.en.md" "$D/"
     for f in $README_ASSETS; do mkdir -p "$D/$(dirname "$f")" && cp -f "$ROOT/$f" "$D/$f"; done
     cp -f "$INSTALL" "$D/install.sh"
     LOG "上传文档 → $REPO: $(cd "$D" && find . -type f | sort | tr '\n' ' ')"
