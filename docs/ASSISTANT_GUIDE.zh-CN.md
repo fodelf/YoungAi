@@ -1,6 +1,6 @@
 # YoungAi —— 本地个人助手使用与安全指南
 
-[English](ASSISTANT_GUIDE.md) · **中文** · 返回 [README](../README.md) · [完整使用指南](https://fodelf.github.io/YoungAi/guide.html)
+[English](ASSISTANT_GUIDE.md) · **中文** · 返回 [README](../README.zh-CN.md) · [完整使用指南](https://fodelf.github.io/YoungAi/guide.html)
 
 本文档说明 YoungAi 本地个人助手的典型工作流、完整工具列表、本地 GPU 语音识别配置、内核级沙盒安全模型、手机 PWA 接入，以及实验性危险模式（云手机）的运行机制与免责声明。
 

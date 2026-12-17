@@ -1,6 +1,6 @@
 # YoungAi —— 工作台、个人助手与本地后训练
 
-[English](PRODUCT.md) · **中文** · [返回 README](../README.md) · [技术细节](TECHNICAL.zh-CN.md) · [助手指南](ASSISTANT_GUIDE.zh-CN.md) · [网站使用指南](https://fodelf.github.io/YoungAi/guide.html)
+[English](PRODUCT.md) · **中文** · [返回 README](../README.zh-CN.md) · [技术细节](TECHNICAL.zh-CN.md) · [助手指南](ASSISTANT_GUIDE.zh-CN.md) · [网站使用指南](https://fodelf.github.io/YoungAi/guide.html)
 
 本文档用于收敛原 README 中的产品形态说明，包括 Studio 工作台、自主个人助手、手机端 PWA、实验性云手机以及本地私有数据后训练入口，使根目录 README 聚焦于量化模型本体、实测指标与一键部署。
 

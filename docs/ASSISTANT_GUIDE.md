@@ -1,6 +1,6 @@
 # YoungAi — Personal AI Assistant Guide
 
-**English** · [中文](ASSISTANT_GUIDE.zh-CN.md) · Back to [README](../README.en.md) · [User Guide](https://fodelf.github.io/YoungAi/guide.html)
+**English** · [中文](ASSISTANT_GUIDE.zh-CN.md) · Back to [README](../README.md) · [User Guide](https://fodelf.github.io/YoungAi/guide.html)
 
 This guide covers the YoungAi personal AI assistant's workflows, complete tool reference, on-device voice recognition, kernel-level sandbox security, mobile PWA access, and experimental virtual Android phone mode.
 

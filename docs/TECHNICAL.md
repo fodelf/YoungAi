@@ -1,6 +1,6 @@
 # YoungAi — technical notes
 
-**English** · [中文](TECHNICAL.zh-CN.md) · back to the [README](../README.en.md)
+**English** · [中文](TECHNICAL.zh-CN.md) · back to the [README](../README.md)
 
 This page holds everything the README leaves out: why the system is shaped this way, the algorithms behind
 each of the three files, the full result tables, what did not work, and the manual install. The section
@@ -8,7 +8,7 @@ numbers are stable so other pages can link to them.
 
 ## 1. The numbers
 
-The headline numbers live in the [README](../README.en.md#key-metrics). Every ruler they use is defined in
+The headline numbers live in the [README](../README.md#key-metrics). Every ruler they use is defined in
 [§4.5](#45-how-we-measure).
 
 ---
@@ -896,7 +896,7 @@ Negative results carry as much of the design as positive ones. Each row was meas
 
 ## 7. Running by hand
 
-The one-command installer and its options are in the [README](../README.en.md#quick-start). This section documents the Hugging Face artifacts, manual assembly, API authentication, and CLI flags.
+The one-command installer and its options are in the [README](../README.md#quick-start). This section documents the Hugging Face artifacts, manual assembly, API authentication, and CLI flags.
 
 **Files in the [Hugging Face repository](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017).**
 
@@ -1056,7 +1056,7 @@ tokens), the Mac kernels agree with the original model's top-1 token as often as
 on the decode path, 98.05% on prefill, NLL ratio 1.058 / 1.059. Metal still has no stream capture, so each decode step is dispatched kernel by
 kernel instead of as one recorded graph.
 
-The commands are in the README's [Quick Start](../README.en.md#quick-start). Start the server from the source directory (or pass
+The commands are in the README's [Quick Start](../README.md#quick-start). Start the server from the source directory (or pass
 `--chdir <source dir>`): the Metal shaders are compiled at startup from `metal/*.metal` by relative path, so a
 binary copied elsewhere cannot find them. If the server reports a model range is *not covered by mapped model views*,
 the build predates Mac support: pull the latest source and run `make` again.

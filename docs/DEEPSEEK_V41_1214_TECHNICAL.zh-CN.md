@@ -1,8 +1,8 @@
 # YoungAi —— DeepSeek-V4.1-Flash-1214-1bit 技术细节
 
-[English](DEEPSEEK_V41_1214_TECHNICAL.md) · **中文** · [返回 README](../README.md) · [通用引擎技术细节](TECHNICAL.zh-CN.md) · [工作台与个人助手](PRODUCT.zh-CN.md)
+[English](DEEPSEEK_V41_1214_TECHNICAL.md) · **中文** · [返回 README](../README.zh-CN.md) · [通用引擎技术细节](TECHNICAL.zh-CN.md) · [工作台与个人助手](PRODUCT.zh-CN.md)
 
-本文档收录从精简版 [`README.md`](../README.md) 拆出的技术细节：三层模块化栈结构、逐字节体积台账、DGX Spark 质量与速度实测基准（引擎对齐、反修 A 六域基准、反修 B 全脑还原与决策优化、**多机型速度实测明细**）、手动拼合校验与命令行完整挂载参数。
+本文档收录从精简版 [`README.zh-CN.md`](../README.zh-CN.md) 拆出的技术细节：三层模块化栈结构、逐字节体积台账、DGX Spark 质量与速度实测基准（引擎对齐、反修 A 六域基准、反修 B 全脑还原与决策优化、**多机型速度实测明细**）、手动拼合校验与命令行完整挂载参数。
 
 ---
 
@@ -63,7 +63,7 @@ ModelScope 魔搭仓库：[`wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF`](
 
 ### 3.4 多机型速度实测明细
 
-在 `DeepSeek-V4.1-Flash-1214` 上于 `temperature = 0`（`reused = 0`）直接实测完成的四款机型完整明细如下（[`README.md`](../README.md) 仅按每设备一行展示最终汇总数字）：
+在 `DeepSeek-V4.1-Flash-1214` 上于 `temperature = 0`（`reused = 0`）直接实测完成的四款机型完整明细如下（[`README.zh-CN.md`](../README.zh-CN.md) 仅按每设备一行展示最终汇总数字）：
 
 - **DGX Spark (GB10)**（本地主机，`128 GB` 统一内存 CUDA，`UNIFIED-FULL` `100%` 常驻 + 完整 `225.7 GB` 含字典表与全套侧车，DSpark **开启**）：
 
