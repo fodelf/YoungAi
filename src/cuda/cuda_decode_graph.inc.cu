@@ -31,7 +31,7 @@ int ds4_gpu_decode_graph_capture_begin(void) {
  * 返回改了几条; -1 = API 失败(调用方丢掉这张图, 不带着半改的边去实例化)。 */
 static uint64_t g_v41_pdl_skipped = 0;   /* 改不成程序化边、保持普通边的边数(累计, 只进捕获日志) */
 static int decode_graph_pdl_edges(cudaGraph_t graph) {
-#if CUDART_VERSION >= 12030
+#if CUDART_VERSION >= 13000
     if (ds4_cc_major() < 9 || g_v41_pdl_n == 0) return 0;
     size_t ne = 0;
     if (cudaGraphGetEdges(graph, NULL, NULL, NULL, &ne) != cudaSuccess) { (void)cudaGetLastError(); return -1; }
