@@ -25,12 +25,12 @@ jobs:
           sudo dpkg -i cuda-keyring_1.1-1_all.deb
           rm -f cuda-keyring_1.1-1_all.deb
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev gcc-13 g++-13 cuda-nvcc-12-6 cuda-cudart-dev-12-6 libcublas-dev-12-6 libgtk-3-0t64 libwebkit2gtk-4.1-0
+          sudo apt-get install -y dpkg-dev gcc-13 g++-13 cuda-nvcc-13-0 cuda-cudart-dev-13-0 libcublas-dev-13-0 libgtk-3-0t64 libwebkit2gtk-4.1-0
       - name: Build CUDA fatbin engines, ds4-train, young & E2E test .deb
         env:
           VER: ${{ (github.ref_type == 'tag' && github.ref_name) || (inputs.tag != '' && inputs.tag) || 'v0.6.0' }}
         run: |
-          export CUDA_HOME=/usr/local/cuda-12.6
+          export CUDA_HOME=/usr/local/cuda-13.0
           [ -d "$CUDA_HOME" ] || export CUDA_HOME=/usr/local/cuda
           export PATH="$CUDA_HOME/bin:$PATH"
           export LD_LIBRARY_PATH="$CUDA_HOME/lib64:${LD_LIBRARY_PATH:-}"
