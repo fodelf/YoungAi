@@ -398,7 +398,9 @@ bool ds4_os_prepare_runtime_root(const char *app_root, const char *data_dir,
     return snprintf(out, n, "%s", app_root) < (int)n;
 #else
     char canon[DS4_CLIENT_PATH];
-    if (!realpath(app_root, canon)) snprintf(canon, sizeof canon, "%s", app_root);
+    char *rp = realpath(app_root, NULL);
+    snprintf(canon, sizeof canon, "%s", rp ? rp : app_root);
+    free(rp);
     if (strstr(canon, ".app/Contents/") == NULL && access(canon, W_OK) == 0) {
         return snprintf(out, n, "%s", canon) < (int)n;
     }
