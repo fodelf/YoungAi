@@ -30,6 +30,7 @@ typedef struct {
 const char *ds4_client_version(void);
 const char *ds4_client_arch(void);
 const char *ds4_client_asset_name(void);
+bool ds4_update_is_installer(const char *asset_name);
 
 /* 仓库与 URL 安全校验、SemVer 2.0 比较 */
 bool ds4_update_repo_ok(const char *repo);

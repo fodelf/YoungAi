@@ -113,6 +113,14 @@ static void test_cli_parse(void) {
     char *av_desk[] = { "young", "--install-desktop" };
     CHECK(ds4_client_parse_args(2, av_desk, &o, err, sizeof err) && o.install_desktop, "--install-desktop flag");
 
+    char *av_url[] = { "young", "--url", "https://spark.local:8443/studio" };
+    CHECK(ds4_client_parse_args(3, av_url, &o, err, sizeof err) &&
+          !strcmp(o.remote_url, "https://spark.local:8443/studio"), "--url flag");
+    char *av_bad_url[] = { "young", "--url", "javascript:alert(1)" };
+    CHECK(!ds4_client_parse_args(3, av_bad_url, &o, err, sizeof err), "reject bad --url scheme");
+    char *av_ws_url[] = { "young", "--url", "http://bad host:8000" };
+    CHECK(!ds4_client_parse_args(3, av_ws_url, &o, err, sizeof err), "reject whitespace in --url");
+
     char *av_bad_p1[] = { "young", "--port", "0" };
     CHECK(!ds4_client_parse_args(3, av_bad_p1, &o, err, sizeof err), "reject port 0");
     char *av_bad_p2[] = { "young", "--port", "65535" };
@@ -385,6 +393,67 @@ static void test_single_instance(void) {
     unlink(sockp); unlink(lockp); rmdir(dir);
 }
 
+static void test_remote_url_and_ro_runtime(void) {
+    char orig[256] = "";
+    int port = 0;
+    CHECK(ds4_client_origin_from_url("HTTP://192.168.1.20:8000/chat", orig, sizeof orig, &port) &&
+          !strcmp(orig, "http://192.168.1.20:8000") && port == 8000, "origin parses host:port");
+    CHECK(ds4_client_origin_from_url("https://Studio.Example.COM/", orig, sizeof orig, &port) &&
+          !strcmp(orig, "https://studio.example.com") && port == 443, "origin omits default 443");
+    CHECK(ds4_client_origin_from_url("http://[::1]:9000/p", orig, sizeof orig, &port) &&
+          !strcmp(orig, "http://[::1]:9000") && port == 9000, "origin supports IPv6");
+    CHECK(!ds4_client_origin_from_url("ftp://1.2.3.4", orig, sizeof orig, &port), "origin rejects ftp");
+
+    char tmp[256], data[300], app[300], web[320], sk[320], gt[320], gts[340], srv[320], rt[300], err[256];
+    snprintf(tmp, sizeof tmp, "/tmp/ds4_ro_rt_%d", (int)getpid());
+    snprintf(data, sizeof data, "%s/data", tmp);
+    snprintf(app, sizeof app, "%s/app", tmp);
+    snprintf(web, sizeof web, "%s/web", app);
+    snprintf(sk, sizeof sk, "%s/skills", app);
+    snprintf(gt, sizeof gt, "%s/gguf-tools", app);
+    snprintf(gts, sizeof gts, "%s/scripts", gt);
+    snprintf(srv, sizeof srv, "%s/ds4-server", app);
+    mkdir(tmp, 0700); mkdir(data, 0700); mkdir(app, 0700);
+    mkdir(web, 0700); mkdir(sk, 0700); mkdir(gt, 0700); mkdir(gts, 0700);
+    FILE *f = fopen(srv, "wb"); if (f) { fputs("#!/bin/sh\n", f); fclose(f); chmod(srv, 0755); }
+    char sh[340]; snprintf(sh, sizeof sh, "%s/studio.html", web);
+    f = fopen(sh, "wb"); if (f) { fputs("<html></html>", f); fclose(f); }
+
+    CHECK(ds4_client_save_remote_url(data, "http://10.0.0.5:8000"), "save remote_url.txt");
+    char loaded[256] = "";
+    CHECK(ds4_client_load_remote_url(data, loaded, sizeof loaded) &&
+          !strcmp(loaded, "http://10.0.0.5:8000"), "load remote_url.txt");
+    ds4_client_opts ro; memset(&ro, 0, sizeof ro); ro.port = 59991;
+    snprintf(ro.host, sizeof ro.host, "127.0.0.1");
+    snprintf(ro.root, sizeof ro.root, "%s/missing_root", tmp);
+    ds4_backend rb; volatile int cancel = 0;
+    CHECK(ds4_backend_ensure(&rb, &ro, data, &cancel, NULL, NULL, err, sizeof err) &&
+          !rb.owned && rb.port == 8000 && !strcmp(rb.url, "http://10.0.0.5:8000"),
+          "backend_ensure falls back to saved remote_url when local backend absent");
+    CHECK(ds4_client_save_remote_url(data, "") && !ds4_client_load_remote_url(data, loaded, sizeof loaded),
+          "empty remote_url clears saved file");
+
+    chmod(app, 0500);
+    CHECK(ds4_os_prepare_runtime_root(app, data, rt, sizeof rt, err, sizeof err),
+          "prepare_runtime_root succeeds for read-only app dir");
+    char exp_rt[300], chk[340];
+    snprintf(exp_rt, sizeof exp_rt, "%s/runtime", data);
+    CHECK(!strcmp(rt, exp_rt), "read-only app dir maps to data_dir/runtime");
+    snprintf(chk, sizeof chk, "%s/gguf", rt);
+    struct stat st; CHECK(stat(chk, &st) == 0 && S_ISDIR(st.st_mode) && access(chk, W_OK) == 0,
+                          "runtime/gguf is writable directory");
+    snprintf(chk, sizeof chk, "%s/web/studio.html", rt);
+    CHECK(access(chk, R_OK) == 0, "runtime/web symlinks cleanly");
+    snprintf(chk, sizeof chk, "%s/gguf-tools/scripts", rt);
+    CHECK(stat(chk, &st) == 0 && S_ISDIR(st.st_mode), "runtime/gguf-tools/scripts symlinks cleanly");
+    snprintf(chk, sizeof chk, "%s/ds4-server", rt);
+    CHECK(access(chk, X_OK) == 0, "runtime/ds4-server symlinks cleanly");
+
+    chmod(app, 0700);
+    char rm_cmd[320]; snprintf(rm_cmd, sizeof rm_cmd, "rm -rf %s", tmp);
+    (void)system(rm_cmd);
+}
+
 extern void run_client_update_tests(int *pass, int *fail);
 
 int main(void) {
@@ -394,6 +463,7 @@ int main(void) {
     test_backend_attach_and_spawn();
     test_desktop_entry();
     test_single_instance();
+    test_remote_url_and_ro_runtime();
     run_client_update_tests(&g_pass, &g_fail);
     printf("ds4_client_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

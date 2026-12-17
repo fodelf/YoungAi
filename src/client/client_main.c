@@ -39,21 +39,13 @@ typedef struct {
 
 typedef struct {
     ds4_app *app;
-    char phase[16];
-    char title[160];
-    char detail[512];
-    char log_tail[2048];
-    char url[144];
-    char origin[128];
+    char phase[16], title[160], detail[512], log_tail[2048], url[256], origin[256];
     int port;
 } ui_event;
 
 typedef struct {
     ds4_app *app;
-    char state[16];
-    char ver[64];
-    char detail[512];
-    char url[512];
+    char state[16], ver[64], detail[512], url[512];
 } upd_ui_ev;
 
 static void start_upd_thread(ds4_app *app, upd_mode_t mode);
@@ -227,6 +219,12 @@ static void run_upd(ds4_app *app) {
             app->upd_info = info;
             app->has_upd_info = true;
         }
+        if (ds4_update_is_installer(info.asset_name)) {
+            ds4_wv_open_external(info.asset_url[0] ? info.asset_url : info.html_url);
+            app->upd_busy = 0;
+            if (!app->cancel) dispatch_upd(app, "uptodate", info.tag, "已在浏览器打开新版安装包下载页", "");
+            return;
+        }
         bool ok = ds4_update_install(NULL, &info, allow_lo_url(&app->opts),
                                      &app->cancel, on_upd_step, app, err, sizeof err);
         if (ok && !app->cancel) {
@@ -334,6 +332,19 @@ static void on_wv_msg(ds4_wv *w, const char *msg, void *ud) {
     } else if (!strcmp(type, "open_external")) {
         char url[1024];
         if (json_obj_get_str(msg, "url", url, sizeof url)) ds4_wv_open_external(url);
+    } else if (!strcmp(type, "connect_url")) {
+        char url[256];
+        if (!json_obj_get_str(msg, "url", url, sizeof url) || !ds4_client_origin_from_url(url, NULL, 0, NULL)) {
+            ds4_buf js = {0};
+            ds4_client_status_js(&js, "error", "连接地址格式无效", "请输入以 http:// 或 https:// 开头的地址", "");
+            ds4_wv_eval(w, js.ptr);
+            ds4_buf_free(&js);
+        } else if (!app->booting) {
+            snprintf(app->opts.remote_url, sizeof app->opts.remote_url, "%s", url);
+            ds4_client_save_remote_url(app->data_dir, url);
+            on_boot_step("正在连接远程工作台…", app);
+            start_boot_thread(app);
+        }
     } else if (!strcmp(type, "update_check")) {
         start_upd_thread(app, UPD_MANUAL_CHECK);
     } else if (!strcmp(type, "update_install")) {
@@ -341,23 +352,13 @@ static void on_wv_msg(ds4_wv *w, const char *msg, void *ud) {
     }
 }
 
-static void on_wv_close(ds4_wv *w, void *ud) {
-    (void)w;
-    ds4_app *app = (ds4_app *)ud;
-    app->cancel = 1;
-}
-
+static void on_wv_close(ds4_wv *w, void *ud) { (void)w; ((ds4_app *)ud)->cancel = 1; }
 static void ui_apply_activate(ds4_wv *w, void *ud) { (void)ud; ds4_wv_activate(w); }
 static void on_instance_activate(void *ud) {
     ds4_app *app = (ds4_app *)ud;
     if (!app->cancel && app->wv) ds4_wv_dispatch(app->wv, ui_apply_activate, NULL);
 }
-
-static void cli_upd_step(const char *msg, void *ud) {
-    (void)ud;
-    printf("young: %s\n", msg);
-    fflush(stdout);
-}
+static void cli_upd_step(const char *msg, void *ud) { (void)ud; printf("young: %s\n", msg); fflush(stdout); }
 
 static int run_cli_update(const ds4_client_opts *opts) {
     ds4_update_info info;
@@ -397,10 +398,7 @@ int main(int argc, char **argv) {
         ds4_client_usage(stderr);
         return 1;
     }
-    if (app.opts.show_help) {
-        ds4_client_usage(stdout);
-        return 0;
-    }
+    if (app.opts.show_help) { ds4_client_usage(stdout); return 0; }
     if (app.opts.show_version) {
         printf("young %s (%s/%s, %s, repo=%s, asset=%s)\n",
                ds4_client_version(), ds4_wv_platform(), ds4_client_arch(),
@@ -409,36 +407,23 @@ int main(int argc, char **argv) {
     }
     if (app.opts.check_update || app.opts.do_upgrade) return run_cli_update(&app.opts);
     if (app.opts.install_desktop) return ds4_client_run_install_desktop(&app.opts);
-
-    if (!ds4_client_data_dir(app.data_dir, sizeof app.data_dir)) {
-        app.data_dir[0] = '\0';
-    }
+    if (!ds4_client_data_dir(app.data_dir, sizeof app.data_dir)) app.data_dir[0] = '\0';
     if (!ds4_instance_acquire(app.data_dir, &app.inst, err, sizeof err)) {
         fprintf(stderr, "young: %s\n", err[0] ? err : "单实例检查失败");
         return 1;
     }
     if (!app.inst) return 0;
-
     char root[DS4_CLIENT_PATH] = "", srv[DS4_CLIENT_PATH] = "", icon[DS4_CLIENT_PATH] = "", perr[512] = "";
     ds4_client_resolve_paths(&app.opts, root, sizeof root, srv, sizeof srv, icon, sizeof icon, perr, sizeof perr);
     ds4_client_maybe_install_desktop(&app.opts);
-
-    char origin[128];
+    char origin[256];
     snprintf(origin, sizeof origin, "http://127.0.0.1:%d", app.opts.port);
-
-    ds4_wv_cfg cfg;
-    memset(&cfg, 0, sizeof cfg);
-    cfg.title = app.opts.title;
-    cfg.data_dir = app.data_dir[0] ? app.data_dir : NULL;
-    cfg.icon_path = icon[0] ? icon : NULL;
-    cfg.allowed_origin = origin;
-    cfg.width = app.opts.width;
-    cfg.height = app.opts.height;
-    cfg.devtools = app.opts.devtools;
-    cfg.on_msg = on_wv_msg;
-    cfg.on_msg_ud = &app;
-    cfg.on_close = on_wv_close;
-    cfg.on_close_ud = &app;
+    ds4_wv_cfg cfg = {
+        .title = app.opts.title, .data_dir = app.data_dir[0] ? app.data_dir : NULL,
+        .icon_path = icon[0] ? icon : NULL, .allowed_origin = origin,
+        .width = app.opts.width, .height = app.opts.height, .devtools = app.opts.devtools,
+        .on_msg = on_wv_msg, .on_msg_ud = &app, .on_close = on_wv_close, .on_close_ud = &app
+    };
 
     app.wv = ds4_wv_create(&cfg, err, sizeof err);
     if (!app.wv) {

@@ -326,6 +326,8 @@ static void init_win32_window(ds4_wv *w, const ds4_wv_cfg *cfg, char *err, size_
     WNDCLASSEXW wc; memset(&wc, 0, sizeof wc);
     wc.cbSize = sizeof wc; wc.lpfnWndProc = wnd_proc;
     wc.hInstance = GetModuleHandleW(NULL); wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
+    wc.hIconSm = (HICON)LoadImageW(wc.hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
     wc.hbrBackground = w->bg_brush; wc.lpszClassName = L"DS4WebViewClass";
     RegisterClassExW(&wc);
     wchar_t *wtitle = to_wide(cfg->title ? cfg->title : "YoungAi");

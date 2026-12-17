@@ -372,3 +372,69 @@ void ds4_backend_stop(ds4_backend *b) {
     b->owned = false;
 #endif
 }
+
+#ifndef _WIN32
+static bool link_runtime_entry(const char *src, const char *dst) {
+    struct stat st;
+    if (stat(src, &st) != 0) return true; /* optional asset missing is fine */
+    struct stat lst;
+    if (lstat(dst, &lst) == 0) {
+        if (!S_ISLNK(lst.st_mode)) return true; /* keep real dir/file if user created */
+        unlink(dst);
+    }
+    return symlink(src, dst) == 0;
+}
+#endif
+
+bool ds4_os_prepare_runtime_root(const char *app_root, const char *data_dir,
+                                 char *out, size_t n, char *err, size_t en) {
+    if (err && en) err[0] = '\0';
+    if (!app_root || !app_root[0] || !out || n == 0) {
+        if (err && en) snprintf(err, en, "无效的工作台路径");
+        return false;
+    }
+#ifdef _WIN32
+    (void)data_dir;
+    return snprintf(out, n, "%s", app_root) < (int)n;
+#else
+    char canon[DS4_CLIENT_PATH];
+    if (!realpath(app_root, canon)) snprintf(canon, sizeof canon, "%s", app_root);
+    if (strstr(canon, ".app/Contents/") == NULL && access(canon, W_OK) == 0) {
+        return snprintf(out, n, "%s", canon) < (int)n;
+    }
+    if (!data_dir || !data_dir[0]) {
+        if (err && en) snprintf(err, en, "无法定位用户可写运行目录");
+        return false;
+    }
+    char rt[DS4_CLIENT_PATH], gg[DS4_CLIENT_PATH], gt[DS4_CLIENT_PATH];
+    if (snprintf(rt, sizeof rt, "%s/runtime", data_dir) >= (int)sizeof rt || !dir_create_one(rt) ||
+        snprintf(gg, sizeof gg, "%s/gguf", rt) >= (int)sizeof gg || !dir_create_one(gg) ||
+        snprintf(gt, sizeof gt, "%s/gguf-tools", rt) >= (int)sizeof gt || !dir_create_one(gt)) {
+        if (err && en) snprintf(err, en, "创建运行目录失败: %s", data_dir);
+        return false;
+    }
+    static const char *const top_items[] = {
+        "web", "skills", "metal", "ds4-server", "ds4", "ds4-seg", "LICENSE", "LICENSE-DeepSeek"
+    };
+    for (size_t i = 0; i < sizeof top_items / sizeof top_items[0]; i++) {
+        char s[DS4_CLIENT_PATH + 32], d[DS4_CLIENT_PATH + 32];
+        snprintf(s, sizeof s, "%s/%s", canon, top_items[i]);
+        snprintf(d, sizeof d, "%s/%s", rt, top_items[i]);
+        if (!link_runtime_entry(s, d)) {
+            if (err && en) snprintf(err, en, "链接资源 %s 失败: %s", top_items[i], strerror(errno));
+            return false;
+        }
+    }
+    static const char *const gt_items[] = { "scripts", "bench", "data" };
+    for (size_t i = 0; i < sizeof gt_items / sizeof gt_items[0]; i++) {
+        char s[DS4_CLIENT_PATH + 48], d[DS4_CLIENT_PATH + 48];
+        snprintf(s, sizeof s, "%s/gguf-tools/%s", canon, gt_items[i]);
+        snprintf(d, sizeof d, "%s/%s", gt, gt_items[i]);
+        if (!link_runtime_entry(s, d)) {
+            if (err && en) snprintf(err, en, "链接 gguf-tools/%s 失败: %s", gt_items[i], strerror(errno));
+            return false;
+        }
+    }
+    return snprintf(out, n, "%s", rt) < (int)n;
+#endif
+}

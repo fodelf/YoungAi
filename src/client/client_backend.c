@@ -2,6 +2,8 @@
  * 探测 127.0.0.1:<port>/api/auth/status、解析工作台目录/图标/可执行文件、拉起托管子进程并等待就绪。
  * 平台底层原语(目录/进程/回环套接字)见 client_backend_os.c; 全文件零 getenv/DS4_* 环境变量。 */
 #include "client_internal.h"
+#include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,6 +31,7 @@ bool ds4_client_resolve_paths(const ds4_client_opts *o, char *root, size_t rn,
     ds4_os_cwd(cwd, sizeof cwd);
 
     char found_root[DS4_CLIENT_PATH] = "";
+    char res_dir[DS4_CLIENT_PATH] = "";
     if (o && o->root[0]) {
         if (!has_studio_html(o->root)) {
             snprintf(err, en, "--root 目录下缺少 web/studio.html: %s", o->root);
@@ -37,10 +40,16 @@ bool ds4_client_resolve_paths(const ds4_client_opts *o, char *root, size_t rn,
         snprintf(found_root, sizeof found_root, "%s", o->root);
     } else if (has_studio_html(exe_dir)) {
         snprintf(found_root, sizeof found_root, "%s", exe_dir);
+    } else if (exe_dir[0] && join_path(res_dir, sizeof res_dir, exe_dir, "../Resources") && has_studio_html(res_dir)) {
+        snprintf(found_root, sizeof found_root, "%s", res_dir);
     } else if (has_studio_html(cwd)) {
         snprintf(found_root, sizeof found_root, "%s", cwd);
     } else {
+#ifdef _WIN32
+        snprintf(err, en, "未检测到本地工作台后端 (可启动 WSL2 本地服务，或在下方输入 Mac/Linux 工作台地址)");
+#else
         snprintf(err, en, "未找到 web/studio.html（请在仓库根目录运行或通过 --root 指定）");
+#endif
         return false;
     }
     if (root && rn) snprintf(root, rn, "%s", found_root);
@@ -73,11 +82,103 @@ bool ds4_client_resolve_paths(const ds4_client_opts *o, char *root, size_t rn,
         } else if (join_path(p2, sizeof p2, found_root, bin_name) && ds4_os_exe_exists(p2)) {
             snprintf(found_srv, sizeof found_srv, "%s", p2);
         } else {
+#ifdef _WIN32
+            snprintf(err, en, "未检测到本机 %s（可在 WSL2 中运行 ds4-train，或在下方输入远程工作台地址）", bin_name);
+#else
             snprintf(err, en, "未找到工作台后端 %s（请先执行 make 编译或使用 --server-bin 指定）", bin_name);
+#endif
             return false;
         }
     }
     if (srv && sn) snprintf(srv, sn, "%s", found_srv);
+    return true;
+}
+
+bool ds4_client_origin_from_url(const char *url, char *origin, size_t n, int *port_out) {
+    if (!url || !*url) return false;
+    for (const unsigned char *p = (const unsigned char *)url; *p; p++) {
+        if (*p < 0x20 || *p == 0x7f || isspace(*p)) return false;
+    }
+    const char *scheme = NULL;
+    int def_port = 0;
+    size_t slen = 0;
+    if (ds4_client_strncasecmp(url, "http://", 7) == 0) {
+        scheme = "http"; def_port = 80; slen = 7;
+    } else if (ds4_client_strncasecmp(url, "https://", 8) == 0) {
+        scheme = "https"; def_port = 443; slen = 8;
+    } else {
+        return false;
+    }
+    const char *hp = url + slen, *end = hp;
+    while (*end && *end != '/' && *end != '?' && *end != '#') end++;
+    if (end == hp) return false;
+    const char *colon = NULL;
+    if (*hp == '[') {
+        const char *rb = memchr(hp, ']', (size_t)(end - hp));
+        if (!rb || rb == hp + 1) return false;
+        if (rb + 1 < end) {
+            if (rb[1] != ':') return false;
+            colon = rb + 1;
+        }
+    } else {
+        colon = memchr(hp, ':', (size_t)(end - hp));
+    }
+    size_t hlen = colon ? (size_t)(colon - hp) : (size_t)(end - hp);
+    if (hlen == 0 || hlen >= 128) return false;
+    char host[128];
+    for (size_t i = 0; i < hlen; i++) host[i] = (char)tolower((unsigned char)hp[i]);
+    host[hlen] = '\0';
+    int port = def_port;
+    bool has_port = false;
+    if (colon) {
+        if (colon + 1 >= end) return false;
+        long pv = 0;
+        for (const char *q = colon + 1; q < end; q++) {
+            if (!isdigit((unsigned char)*q)) return false;
+            pv = pv * 10 + (*q - '0');
+            if (pv > 65535) return false;
+        }
+        if (pv <= 0) return false;
+        port = (int)pv;
+        has_port = (port != def_port);
+    }
+    if (port_out) *port_out = port;
+    if (origin && n) {
+        int r = has_port ? snprintf(origin, n, "%s://%s:%d", scheme, host, port)
+                         : snprintf(origin, n, "%s://%s", scheme, host);
+        if (r <= 0 || (size_t)r >= n) return false;
+    }
+    return true;
+}
+
+bool ds4_client_load_remote_url(const char *data_dir, char *out, size_t n) {
+    if (out && n) out[0] = '\0';
+    if (!data_dir || !data_dir[0] || !out || n == 0) return false;
+    char p[DS4_CLIENT_PATH];
+    if (!join_path(p, sizeof p, data_dir, "remote_url.txt")) return false;
+    FILE *f = fopen(p, "rb");
+    if (!f) return false;
+    char buf[256];
+    size_t rd = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[rd] = '\0';
+    while (rd > 0 && (buf[rd - 1] == '\n' || buf[rd - 1] == '\r' || buf[rd - 1] == ' ' || buf[rd - 1] == '\t')) {
+        buf[--rd] = '\0';
+    }
+    if (!ds4_client_origin_from_url(buf, NULL, 0, NULL)) return false;
+    return snprintf(out, n, "%s", buf) < (int)n;
+}
+
+bool ds4_client_save_remote_url(const char *data_dir, const char *url) {
+    if (!data_dir || !data_dir[0]) return false;
+    char p[DS4_CLIENT_PATH];
+    if (!join_path(p, sizeof p, data_dir, "remote_url.txt")) return false;
+    if (!url || !url[0]) { remove(p); return true; }
+    if (!ds4_client_origin_from_url(url, NULL, 0, NULL)) return false;
+    FILE *f = fopen(p, "wb");
+    if (!f) return false;
+    fprintf(f, "%s\n", url);
+    fclose(f);
     return true;
 }
 
@@ -133,6 +234,16 @@ bool ds4_backend_ensure(ds4_backend *b, const ds4_client_opts *o, const char *da
         snprintf(b->log_path, sizeof b->log_path, "%s/ds4-train.log", data_dir);
     }
 
+    if (o->remote_url[0]) {
+        if (!ds4_client_origin_from_url(o->remote_url, b->origin, sizeof b->origin, &b->port)) {
+            snprintf(err, err_len, "无效的远程工作台地址: %s", o->remote_url);
+            return false;
+        }
+        snprintf(b->url, sizeof b->url, "%s", o->remote_url);
+        b->owned = false;
+        return true;
+    }
+
     if (on_step) on_step("正在检测本地工作台服务…", ud);
     ds4_probe_res pr = ds4_client_probe_studio(o->port, 250);
     if (pr == DS4_PROBE_STUDIO) {
@@ -145,6 +256,19 @@ bool ds4_backend_ensure(ds4_backend *b, const ds4_client_opts *o, const char *da
     }
     if (o->no_spawn) {
         snprintf(err, err_len, "未检测到运行中的 ds4-train (127.0.0.1:%d)，且已指定 --no-spawn", o->port);
+        return false;
+    }
+
+    char root[DS4_CLIENT_PATH], srv[DS4_CLIENT_PATH], run_root[DS4_CLIENT_PATH];
+    if (!ds4_client_resolve_paths(o, root, sizeof root, srv, sizeof srv, NULL, 0, err, err_len)) {
+        char saved[256];
+        if (!o->port_explicit && ds4_client_load_remote_url(data_dir, saved, sizeof saved) &&
+            ds4_client_origin_from_url(saved, b->origin, sizeof b->origin, &b->port)) {
+            snprintf(b->url, sizeof b->url, "%s", saved);
+            b->owned = false;
+            err[0] = '\0';
+            return true;
+        }
         return false;
     }
 
@@ -173,15 +297,13 @@ bool ds4_backend_ensure(ds4_backend *b, const ds4_client_opts *o, const char *da
         }
     }
 
-    char root[DS4_CLIENT_PATH], srv[DS4_CLIENT_PATH];
-    if (!ds4_client_resolve_paths(o, root, sizeof root, srv, sizeof srv, NULL, 0, err, err_len)) {
+    if (!ds4_os_prepare_runtime_root(root, data_dir, run_root, sizeof run_root, err, err_len)) {
         return false;
     }
-
     char step_msg[128];
     snprintf(step_msg, sizeof step_msg, "正在启动本地工作台 (127.0.0.1:%d)…", target_port);
     if (on_step) on_step(step_msg, ud);
-    if (!ds4_os_spawn_backend(b, srv, root, o->host, target_port, err, err_len)) return false;
+    if (!ds4_os_spawn_backend(b, srv, run_root, o->host, target_port, err, err_len)) return false;
 
     long long deadline = ds4_os_now_ms() + 15000LL;
     while (ds4_os_now_ms() < deadline) {

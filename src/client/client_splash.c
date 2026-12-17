@@ -30,6 +30,7 @@ void ds4_client_usage(FILE *f) {
         "  --host <ip>           托管 ds4-train 监听地址(默认 127.0.0.1)\n"
         "  --root <dir>          仓库根目录(含 web/studio.html)\n"
         "  --server-bin <path>   指定 ds4-train 可执行文件路径\n"
+        "  --url <url>           直连远程 YoungAi 工作台 (http:// 或 https://)\n"
         "  --width <px>          窗口宽度(默认按屏幕自适应)\n"
         "  --height <px>         窗口高度(默认按屏幕自适应)\n"
         "  --title <text>        窗口标题(默认 YoungAi)\n"
@@ -138,6 +139,12 @@ bool ds4_client_parse_args(int argc, char **argv, ds4_client_opts *o, char *err,
                 return false;
             }
             snprintf(o->server_bin, sizeof o->server_bin, "%s", argv[++i]);
+        } else if (!strcmp(a, "--url")) {
+            if (i + 1 >= argc || !ds4_client_origin_from_url(argv[++i], NULL, 0, NULL)) {
+                snprintf(err, err_len, "--url 需要合法的 http:// 或 https:// 地址");
+                return false;
+            }
+            snprintf(o->remote_url, sizeof o->remote_url, "%s", argv[i]);
         } else if (!strcmp(a, "--title")) {
             if (i + 1 >= argc || !argv[i + 1][0]) {
                 snprintf(err, err_len, "--title 需要非空标题");
@@ -281,10 +288,15 @@ const char *ds4_client_splash_html(void) {
         "border-radius:10px;color:#334155;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;"
         "max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all}"
         ".card.err pre.haslog{display:block}"
-        ".acts{display:none;gap:10px;margin-top:18px;justify-content:flex-end}"
+        ".conn{display:none;gap:8px;margin-top:16px;align-items:center}"
+        ".card.err .conn{display:flex}"
+        ".conn input{flex:1;min-width:0;padding:8px 11px;border-radius:9px;border:1px solid var(--border);"
+        "font:13.5px/1.4 system-ui,-apple-system,sans-serif;color:var(--text);background:#fff;outline:none}"
+        ".conn input:focus{border-color:var(--accent)}"
+        ".acts{display:none;gap:10px;margin-top:14px;justify-content:flex-end}"
         ".card.err .acts{display:flex}"
         "button{border:1px solid var(--border);background:#f1f5f9;color:var(--text);"
-        "padding:8px 16px;border-radius:9px;font-size:13.5px;cursor:pointer}"
+        "padding:8px 16px;border-radius:9px;font-size:13.5px;cursor:pointer;white-space:nowrap}"
         "button.pri{background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;border-color:transparent;font-weight:600}"
         "</style></head><body>"
         "<div class=\"card\" id=\"card\">"
@@ -292,6 +304,9 @@ const char *ds4_client_splash_html(void) {
         "<div><h1 id=\"title\">正在连接 YoungAi 工作台…</h1>"
         "<div id=\"detail\">正在启动本地工作台…</div></div></div>"
         "<pre id=\"log\"></pre>"
+        "<div class=\"conn\">"
+        "<input id=\"rem-url\" type=\"url\" placeholder=\"连接远程工作台，例如 http://192.168.1.10:8000\" />"
+        "<button id=\"btn-conn\">连接 / Connect</button></div>"
         "<div class=\"acts\">"
         "<button id=\"btn-quit\">退出 / Quit</button>"
         "<button class=\"pri\" id=\"btn-retry\">重试 / Retry</button>"
@@ -305,9 +320,13 @@ const char *ds4_client_splash_html(void) {
         "var l=document.getElementById('log');l.textContent=log||'';"
         "l.className=log?'haslog':'';"
         "};"
-        "function post(t){if(window.ds4Client)window.ds4Client.postMessage(JSON.stringify({type:t}));}"
-        "document.getElementById('btn-retry').onclick=function(){post('retry');};"
-        "document.getElementById('btn-quit').onclick=function(){post('quit');};"
+        "function post(o){if(window.ds4Client)window.ds4Client.postMessage(JSON.stringify(o));}"
+        "function doConn(){var u=(document.getElementById('rem-url').value||'').trim();"
+        "post({type:'connect_url',url:u});}"
+        "document.getElementById('btn-conn').onclick=doConn;"
+        "document.getElementById('rem-url').onkeydown=function(e){if(e.key==='Enter')doConn();};"
+        "document.getElementById('btn-retry').onclick=function(){post({type:'retry'});};"
+        "document.getElementById('btn-quit').onclick=function(){post({type:'quit'});};"
         "</script></body></html>";
 }
 

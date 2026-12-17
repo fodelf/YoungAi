@@ -33,6 +33,7 @@ typedef struct {
     char title[128];
     char update_repo[128];
     char update_url[512];
+    char remote_url[256];
 } ds4_client_opts;
 
 typedef enum {
@@ -44,8 +45,8 @@ typedef enum {
 typedef struct {
     int port;
     bool owned;
-    char url[144];
-    char origin[128];
+    char url[256];
+    char origin[256];
     char log_path[DS4_CLIENT_PATH];
 #ifdef _WIN32
     void *proc;
@@ -73,6 +74,11 @@ bool ds4_client_data_dir(char *out, size_t n);
 bool ds4_client_resolve_paths(const ds4_client_opts *o, char *root, size_t rn,
                               char *srv, size_t sn, char *icon, size_t in,
                               char *err, size_t en);
+bool ds4_client_origin_from_url(const char *url, char *origin, size_t n, int *port_out);
+bool ds4_client_load_remote_url(const char *data_dir, char *out, size_t n);
+bool ds4_client_save_remote_url(const char *data_dir, const char *url);
+bool ds4_os_prepare_runtime_root(const char *app_root, const char *data_dir,
+                                 char *out, size_t n, char *err, size_t en);
 ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms);
 bool ds4_client_port_free(int port);
 void ds4_client_read_tail(const char *path, char *out, size_t out_n, int max_lines);

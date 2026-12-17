@@ -602,10 +602,13 @@ young: $(CLIENT_COMMON_OBJS) src/client/client_wv_linux.o src/common/ds4_json.o 
 	$(CC) $(CFLAGS) -o $@ $^ -ldl -lpthread
 endif
 WIN_CC ?= x86_64-w64-mingw32-gcc
+WIN_WINDRES ?= x86_64-w64-mingw32-windres
 WIN_CFLAGS ?= -O2 -Wall -Wextra -std=c99 -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DCOBJMACROS -I.
 WIN_LDLIBS ?= -mwindows -lole32 -lshlwapi -lshell32 -ldwmapi -luser32 -lgdi32 -ladvapi32 -lws2_32 -lwinhttp -luuid
-young.exe: $(CLIENT_COMMON_SRCS) src/client/client_wv_win.c src/client/client_wv_win_com.h $(CLIENT_HDRS) src/common/ds4_json.c src/common/ds4_sha256.c
-	$(WIN_CC) $(WIN_CFLAGS) $(CLIENT_VER_FLAG) -o $@ $(CLIENT_COMMON_SRCS) src/client/client_wv_win.c src/common/ds4_json.c src/common/ds4_sha256.c $(WIN_LDLIBS)
+src/client/young_res.o: src/client/young.rc web/young.ico
+	$(WIN_WINDRES) -i src/client/young.rc -o $@
+young.exe: $(CLIENT_COMMON_SRCS) src/client/client_wv_win.c src/client/client_wv_win_com.h src/client/young_res.o $(CLIENT_HDRS) src/common/ds4_json.c src/common/ds4_sha256.c
+	$(WIN_CC) $(WIN_CFLAGS) $(CLIENT_VER_FLAG) -o $@ $(CLIENT_COMMON_SRCS) src/client/client_wv_win.c src/client/young_res.o src/common/ds4_json.c src/common/ds4_sha256.c $(WIN_LDLIBS)
 ds4_client_test: tests/client/t_client.c tests/client/t_client_update.c src/client/client_backend.o src/client/client_backend_os.o src/client/client_splash.o src/client/client_update.o src/client/client_update_http.o src/client/client_desktop.o src/client/client_instance.o src/common/ds4_json.o src/common/ds4_sha256.o
 	$(CC) $(CFLAGS) $(CLIENT_VER_FLAG) -o $@ $^ $(LDLIBS)
 

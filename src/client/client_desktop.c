@@ -327,6 +327,9 @@ bool ds4_client_install_desktop(const ds4_client_opts *o, char *desktop_out, siz
 }
 
 void ds4_client_maybe_install_desktop(const ds4_client_opts *o) {
+    char exe[DS4_CLIENT_PATH] = "";
+    if (ds4_os_exe_path(exe, sizeof exe) && strncmp(exe, "/opt/young/", 11) == 0 &&
+        ds4_os_file_exists("/usr/share/applications/young.desktop")) return;
     const struct passwd *pw = getpwuid(getuid());
     if (!pw || !pw->pw_dir || !pw->pw_dir[0]) return;
     char app_file[DS4_CLIENT_PATH];

@@ -5,7 +5,6 @@
 #else
 #include <unistd.h>
 #endif
-
 #include "client_update.h"
 #include "../common/ds4_sha256.h"
 #include <ctype.h>
@@ -44,7 +43,6 @@ static void remove_u8(const char *path) {
 }
 
 const char *ds4_client_version(void) { return DS4_CLIENT_VERSION; }
-
 const char *ds4_client_arch(void) {
 #if defined(__aarch64__) || defined(_M_ARM64)
     return "arm64";
@@ -54,14 +52,9 @@ const char *ds4_client_arch(void) {
     return "unknown";
 #endif
 }
-
 const char *ds4_client_asset_name(void) {
 #ifdef _WIN32
-#if defined(__aarch64__) || defined(_M_ARM64)
-    return "young-windows-arm64.exe";
-#else
     return "young-windows-amd64.exe";
-#endif
 #elif defined(__APPLE__)
 #if defined(__aarch64__) || defined(_M_ARM64)
     return "young-darwin-arm64";
@@ -75,6 +68,41 @@ const char *ds4_client_asset_name(void) {
     return "young-linux-amd64";
 #endif
 #endif
+}
+
+static bool str_ends_with(const char *s, const char *suf) {
+    size_t a = s ? strlen(s) : 0, b = suf ? strlen(suf) : 0;
+    return s && suf && a >= b && strcmp(s + a - b, suf) == 0;
+}
+
+static const char *native_installer_suffix(void) {
+#ifdef _WIN32
+    return "-windows-x64-setup.exe";
+#elif defined(__APPLE__)
+#if defined(__aarch64__) || defined(_M_ARM64)
+    return "-macos-arm64.dmg";
+#else
+    return "-macos-x64.dmg";
+#endif
+#else
+#if defined(__aarch64__) || defined(_M_ARM64)
+    return "-linux-arm64.deb";
+#else
+    return "-linux-amd64.deb";
+#endif
+#endif
+}
+
+bool ds4_update_is_installer(const char *name) {
+    return str_ends_with(name, ".dmg") || str_ends_with(name, ".deb") || str_ends_with(name, "-setup.exe");
+}
+
+static bool asset_matches(const char *name, const char *target) {
+    if (!name || !target) return false;
+    if (strcmp(name, target) == 0) return true;
+    if (strcmp(target, ds4_client_asset_name()) != 0) return false;
+    return (strncmp(name, "Young-", 6) == 0 || strncmp(name, "young-", 6) == 0) &&
+           str_ends_with(name, native_installer_suffix());
 }
 
 bool ds4_update_repo_ok(const char *repo) {
@@ -242,7 +270,7 @@ static bool parse_asset_obj(const char **p, const char *target_name, ds4_update_
         if (!ok) return false;
     }
     if (name[0] && url[0]) {
-        if (target_name && !strcmp(name, target_name)) {
+        if (asset_matches(name, target_name)) {
             snprintf(out->asset_name, sizeof out->asset_name, "%s", name);
             snprintf(out->asset_url, sizeof out->asset_url, "%s", url);
             out->asset_size = sz;
@@ -402,10 +430,7 @@ bool ds4_update_check(const ds4_client_opts *opts, const char *cur_ver,
     bool allow_lo = false;
     if (opts && opts->update_url[0]) {
         allow_lo = is_loopback_http(opts->update_url);
-        if (!ds4_update_url_allowed(opts->update_url, allow_lo)) {
-            snprintf(err, err_len, "更新地址格式或协议无效");
-            return false;
-        }
+        if (!ds4_update_url_allowed(opts->update_url, allow_lo)) { snprintf(err, err_len, "更新地址格式或协议无效"); return false; }
         snprintf(api, sizeof api, "%s", opts->update_url);
     } else {
         const char *repo = (opts && opts->update_repo[0]) ? opts->update_repo : DS4_UPDATE_DEFAULT_REPO;
@@ -415,10 +440,7 @@ bool ds4_update_check(const ds4_client_opts *opts, const char *cur_ver,
                  : "https://api.github.com/repos/%s/releases/latest", repo);
     }
     ds4_buf body = {0};
-    if (!ds4_http_get_buf(api, &body, 1024 * 1024, 20, err, err_len)) {
-        ds4_buf_free(&body);
-        return false;
-    }
+    if (!ds4_http_get_buf(api, &body, 1024 * 1024, 20, err, err_len)) { ds4_buf_free(&body); return false; }
     bool pre = opts && opts->prerelease;
     bool ok = ds4_update_parse_release(body.ptr, ds4_client_asset_name(), pre, allow_lo, out, err, err_len);
     ds4_buf_free(&body);
@@ -434,50 +456,35 @@ bool ds4_update_install(const char *target_exe, const ds4_update_info *info,
                         void (*on_step)(const char *msg, void *ud), void *ud,
                         char *err, size_t err_len) {
     if (!info || !info->asset_url[0]) { snprintf(err, err_len, "缺少新版本下载地址"); return false; }
+    const char *aname = info->asset_name[0] ? info->asset_name : ds4_client_asset_name();
+    if (ds4_update_is_installer(aname)) { snprintf(err, err_len, "新版为系统安装包 (%s)，请在浏览器下载安装", aname); return false; }
     if (!info->sha256_url[0]) { snprintf(err, err_len, "Release 缺少 sha256sums 校验文件，已中止升级"); return false; }
     if (!ds4_update_url_allowed(info->asset_url, allow_loopback_http) ||
         !ds4_update_url_allowed(info->sha256_url, allow_loopback_http)) {
-        snprintf(err, err_len, "下载地址未通过安全校验");
-        return false;
+        snprintf(err, err_len, "下载地址未通过安全校验"); return false;
     }
     char exe[DS4_CLIENT_PATH];
     if (target_exe && target_exe[0]) snprintf(exe, sizeof exe, "%s", target_exe);
     else if (!ds4_os_exe_path(exe, sizeof exe)) { snprintf(err, err_len, "无法定位当前程序路径"); return false; }
-
     if (on_step) on_step("正在获取校验清单…", ud);
     ds4_buf sums = {0};
-    if (!ds4_http_get_buf(info->sha256_url, &sums, 64 * 1024, 20, err, err_len)) {
-        ds4_buf_free(&sums); return false;
-    }
+    if (!ds4_http_get_buf(info->sha256_url, &sums, 64 * 1024, 20, err, err_len)) { ds4_buf_free(&sums); return false; }
     char exp[65], act[65];
-    const char *aname = info->asset_name[0] ? info->asset_name : ds4_client_asset_name();
     bool has_h = ds4_update_find_sha256(sums.ptr, aname, exp);
     ds4_buf_free(&sums);
     if (!has_h) { snprintf(err, err_len, "校验清单中未找到 %s 的哈希", aname); return false; }
-
     char staged[DS4_CLIENT_PATH + 32];
     snprintf(staged, sizeof staged, "%s.new.%lu", exe, cur_pid());
     FILE *chk = fopen_u8(staged, "wb");
     if (!chk) { snprintf(err, err_len, "无权写入目标目录(%s): %s", staged, strerror(errno)); return false; }
     fclose(chk);
-
     if (on_step) on_step("正在下载新版本…", ud);
-    if (!ds4_http_download_file(info->asset_url, staged, cancel, 180, err, err_len)) {
-        remove_u8(staged); return false;
-    }
+    if (!ds4_http_download_file(info->asset_url, staged, cancel, 180, err, err_len)) { remove_u8(staged); return false; }
     if (cancel && *cancel) { remove_u8(staged); snprintf(err, err_len, "升级已取消"); return false; }
-
     if (on_step) on_step("正在校验 SHA-256…", ud);
-    if (!ds4_update_sha256_file(staged, act)) {
-        remove_u8(staged); snprintf(err, err_len, "读取下载文件计算哈希失败"); return false;
-    }
-    if (strcmp(exp, act) != 0) {
-        remove_u8(staged); snprintf(err, err_len, "SHA-256 校验失败，已取消替换"); return false;
-    }
-
+    if (!ds4_update_sha256_file(staged, act)) { remove_u8(staged); snprintf(err, err_len, "读取下载文件计算哈希失败"); return false; }
+    if (strcmp(exp, act) != 0) { remove_u8(staged); snprintf(err, err_len, "SHA-256 校验失败，已取消替换"); return false; }
     if (on_step) on_step("正在替换程序文件…", ud);
-    if (!ds4_update_replace_exe(exe, staged, err, err_len)) {
-        remove_u8(staged); return false;
-    }
+    if (!ds4_update_replace_exe(exe, staged, err, err_len)) { remove_u8(staged); return false; }
     return true;
 }
