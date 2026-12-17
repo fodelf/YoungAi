@@ -301,7 +301,6 @@ extern const char *g_ds4_v41_draft_amp; /* --draft-amp <file>: 草稿器对齐�
 extern float g_ds4_v41_draft_amp_scale;  /* --draft-amp-scale β: 装载时 A *= β(诊断幅度用) */
 extern float g_ds4_v41_amp_scale;       /* --zchain-scale β: 加载时 A *= β(默认 1.0) */
 extern const char *g_ds4_v41_pt_dir;    /* --posttrain <dir>: 三文件部署第三件(后训练增益目录), 与 ② 的表逐元素相乘 */
-extern const char *g_ds4_v41_cal_dir;   /* --posttrain-cal <dir>: 可选第二后训练叠加件(过度拒答校准; 命令行需显式传入, 工作台配得上时默认开启) */
 extern ds4_v41_moe_hook_fn g_ds4_v41_hook;   /* 反修钩子(ds4_engine_v41_set_moe_hook), 无=NULL */
 extern void *g_ds4_v41_hook_ud;
 extern int g_ds4_v41_hook_layer;   /* 钩子只在这一层回调(-1=每层); 见 ds4_engine_v41_set_moe_hook_layer */
@@ -309,7 +308,7 @@ extern ds4_v41_logits_fn g_ds4_v41_logits_hook;   /* --score-ids 出口 logits �
 extern void *g_ds4_v41_logits_ud;
 bool v41_attention_kv_only(ds4_engine *e, ds4_v41_state *st, uint32_t il);   /* CED 分界层: 只写全局 KV */
 extern const ds4_model *g_ds4_v41_model;   /* 引擎打开时指向 e->model(core_engine_open.c): 路由偏置侧车要按层找 exp_probs_b 张量(core_v41_amp.c) */
-bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir, const char *cal_dir);   /* core_v41_amp.c: ②反修 + ③后训练 + ④可选校准 */
+bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir);   /* core_v41_amp.c: ②反修 + ③后训练 */
 int v41_vqpatch_load(const char *dir);   /* core_v41_vqpatch.c(11-02): ③ 目录里的 V 步索引补丁 vqpatch_Lnn.bin; 先还原上一组; dir 空 = 只还原; <0 = 失败 */
 int v41_vqpatch_save(const char *dir);   /* 保存当前实际生效的补丁，返回层数；不重选码字、不改盘上 GGUF */
 const void *v41_vqpatch_records(uint32_t il, uint32_t *n);   /* 此刻挂着的这一层记录({专家|矩阵, 行, 列组, 新码|旧码}): V 步 vq_init= 续训把它们并进自己的日志 */

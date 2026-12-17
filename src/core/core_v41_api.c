@@ -100,16 +100,8 @@ void ds4_engine_v41_set_posttrain_dir(const char *dir) {
     v41_amp_cache_drop();   /* 同上: 目录换了内容必须重读 */
 #endif
 }
-const char *g_ds4_v41_cal_dir = NULL;
-void ds4_engine_v41_set_posttrain_cal_dir(const char *dir) {
-    g_ds4_v41_cal_dir = (dir && dir[0]) ? dir : NULL;
-#ifndef DS4_NO_GPU
-    v41_amp_cache_drop();
-#endif
-}
 const char *ds4_engine_v41_amp_dir(void) { return g_ds4_v41_amp_dir; }
 const char *ds4_engine_v41_posttrain_dir(void) { return g_ds4_v41_pt_dir; }
-const char *ds4_engine_v41_posttrain_cal_dir(void) { return g_ds4_v41_cal_dir; }
 float g_ds4_v41_amp_scale = 1.0f;
 /* β ≤ 0 当"没传"处理(1.0 = 原样)。负 β 是把修正反向注入, 没有任何用途, 不留这条路。 */
 void ds4_engine_v41_set_amp_scale(float s) { g_ds4_v41_amp_scale = s > 0.f ? s : 1.0f; }

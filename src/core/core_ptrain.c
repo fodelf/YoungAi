@@ -266,7 +266,7 @@ int ds4_engine_ptrain(ds4_engine *e, const char *spec) {
     pt_cfg c;
     if (!pt_cfg_load(&c, spec)) return 1;
     mkdir(c.out, 0755);
-    if (g_ds4_v41_pt_dir || g_ds4_v41_cal_dir) { fprintf(stderr, "ds4: --ptrain 不接 --posttrain / --posttrain-cal(起点恒为 ①+②)\n"); return 1; }
+    if (g_ds4_v41_pt_dir) { fprintf(stderr, "ds4: --ptrain 不接 --posttrain(起点恒为 ①+②)\n"); return 1; }
     pt_data d;
     if (!pt_data_load(e, &c, &d)) { pt_data_free(&d); return 1; }
     if (c.dumpids[0]) { const bool ok = pt_dump_ids(&c, &d); pt_data_free(&d); return ok ? 0 : 1; }   /* 只导教师序列给 FP 打分, 不训 */

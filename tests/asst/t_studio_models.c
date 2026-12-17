@@ -27,18 +27,16 @@ static bool exists(const char *p) { struct stat st; return lstat(p, &st) == 0; }
 static void mk_dir_p(const char *p) { char buf[4600]; snprintf(buf, sizeof buf, "%s", p); for (char *s = buf + 1; *s; s++) if (*s == '/') { *s = 0; mkdir(buf, 0700); *s = '/'; } mkdir(buf, 0700); }
 static void write_str(const char *p, const char *s) { FILE *f = fopen(p, "w"); if (f) { fputs(s, f); fclose(f); } }
 
-static char m_amp[1024], m_pt[1024], m_cal[1024];
-static char l_amp[1024], l_pt[1024], l_cal[1024];
-static int mock_req(const char *a, const char *p, const char *c, char *err, size_t en) {
+static char m_amp[1024], m_pt[1024];
+static char l_amp[1024], l_pt[1024];
+static int mock_req(const char *a, const char *p, char *err, size_t en) {
     (void)err; (void)en;
     snprintf(m_amp, sizeof m_amp, "%s", a ? a : "");
     snprintf(m_pt, sizeof m_pt, "%s", p ? p : "");
-    snprintf(m_cal, sizeof m_cal, "%s", c ? c : "");
     return 0;
 }
-static void mock_status(char *a, size_t an, char *p, size_t pn, char *c, size_t cn, int *pend, char *err, size_t en) {
+static void mock_status(char *a, size_t an, char *p, size_t pn, int *pend, char *err, size_t en) {
     snprintf(a, an, "%s", l_amp); snprintf(p, pn, "%s", l_pt);
-    if (c && cn) snprintf(c, cn, "%s", l_cal);
     *pend = 0; if (err && en) err[0] = 0;
 }
 static int plug_post(const char *body, ds4_buf *out) {
@@ -130,99 +128,58 @@ int studio_models_test(const char *base) {
       }
       for (int i = 0; i < 4; i++) { snprintf(p, sizeof p, "%s/gguf/v41judge/%s", d, tf[i]); unlink(p); } }
 
-    /* 校准叠加件 ④(--posttrain-cal): 发现(直接包 & pick.txt 选轮包 & 忽略无权重空目录)、serve_pick 读写、/api/models/list 与 /api/models/plugins 校验 */
+    /* 插件 ③(--posttrain)发现、serve_pick 读写、/api/models/list 与 /api/models/plugins 校验 */
     { tr_live_t live_save = tr_live;
-      char p[4600], sc1[4600], sc2[4600], pt_run[4600], pt_ck[4600], cal_dir[4600], cal_run[4600], cal_ck[4600], cal_emp[4600], cal_bad[4600], err[256] = "";
+      char p[4600], sc1[4600], sc2[4600], pt_run[4600], pt_ck[4600], err[256] = "";
       snprintf(sc1, sizeof sc1, "%s/gguf/m/beta-grrb", d); mk_dir_p(sc1);
       snprintf(p, sizeof p, "%s/gr_L00.bin", sc1); write_str(p, "grtest");
       snprintf(sc2, sizeof sc2, "%s/gguf/m/beta-grrb2", d); mk_dir_p(sc2);
       snprintf(p, sizeof p, "%s/gr_L00.bin", sc2); write_str(p, "other");
-      unsigned cnt1 = 0, cnt2 = 0; char fnv1[40], fnv2[40];
+      unsigned cnt1 = 0; char fnv1[40];
       snprintf(fnv1, sizeof fnv1, "%016llx %u\n", (unsigned long long)ds4_gr_dir_fnv(sc1, 64, &cnt1), cnt1);
-      snprintf(fnv2, sizeof fnv2, "%016llx %u\n", (unsigned long long)ds4_gr_dir_fnv(sc2, 64, &cnt2), cnt2);
 
       snprintf(pt_run, sizeof pt_run, "%s/gguf/v41/posttrain/kd-demo", d); snprintf(pt_ck, sizeof pt_ck, "%s/ckpt_e01", pt_run); mk_dir_p(pt_ck);
       snprintf(p, sizeof p, "%s/pick.txt", pt_run); write_str(p, "ckpt_e01\n");
       snprintf(p, sizeof p, "%s/base.fnv", pt_ck); write_str(p, fnv1);
       snprintf(p, sizeof p, "%s/amp_L00.bin", pt_ck); write_str(p, "x");
 
-      snprintf(cal_dir, sizeof cal_dir, "%s/gguf/v41/posttrain_cal/cal-direct", d); mk_dir_p(cal_dir);
-      snprintf(p, sizeof p, "%s/base.fnv", cal_dir); write_str(p, fnv1);
-      snprintf(p, sizeof p, "%s/amp_L00.bin", cal_dir); write_str(p, "x");
-
-      snprintf(cal_run, sizeof cal_run, "%s/gguf/v41/posttrain_cal/cal-run", d); snprintf(cal_ck, sizeof cal_ck, "%s/ckpt_e01", cal_run); mk_dir_p(cal_ck);
-      snprintf(p, sizeof p, "%s/pick.txt", cal_run); write_str(p, "ckpt_e01\n");
-      snprintf(p, sizeof p, "%s/base.fnv", cal_ck); write_str(p, fnv1);
-      snprintf(p, sizeof p, "%s/amp_L00.bin", cal_ck); write_str(p, "x");
-
-      snprintf(cal_emp, sizeof cal_emp, "%s/gguf/v41/posttrain_cal/cal-empty", d); mk_dir_p(cal_emp);
-      snprintf(p, sizeof p, "%s/base.fnv", cal_emp); write_str(p, fnv1);
-
-      snprintf(cal_bad, sizeof cal_bad, "%s/gguf/v41/posttrain_cal/cal-wrong", d); mk_dir_p(cal_bad);
-      snprintf(p, sizeof p, "%s/base.fnv", cal_bad); write_str(p, fnv2);
-      snprintf(p, sizeof p, "%s/amp_L00.bin", cal_bad); write_str(p, "x");
-
-      /* serve_pick.txt 往返: 全四项 / 仅校准 / 无 */
-      char rg[512], rz[512], rp[512], rc_[512];
-      CHECKM(tr_pick_write(b, sc1, pt_ck, cal_dir, err, sizeof err), "pick_write 4: %s", err);
-      tr_pick_read_all(rg, sizeof rg, rz, sizeof rz, rp, sizeof rp, rc_, sizeof rc_);
-      CHECKM(!strcmp(rg, b) && !strcmp(rz, sc1) && !strcmp(rp, pt_ck) && !strcmp(rc_, cal_dir), "pick round-trip 4");
-      CHECKM(tr_pick_write(b, sc1, NULL, cal_dir, err, sizeof err), "pick_write cal only");
-      tr_pick_read_all(rg, sizeof rg, rz, sizeof rz, rp, sizeof rp, rc_, sizeof rc_);
-      CHECKM(!rp[0] && !strcmp(rc_, cal_dir), "pick round-trip cal only");
-      CHECKM(tr_pick_write(b, NULL, NULL, NULL, err, sizeof err), "pick_write bare");
-      tr_pick_read_all(rg, sizeof rg, rz, sizeof rz, rp, sizeof rp, rc_, sizeof rc_);
-      CHECKM(!strcmp(rz, "none") && !rp[0] && !rc_[0], "pick round-trip bare");
+      /* serve_pick.txt 往返: 全三项 / 无 */
+      char rg[512], rz[512], rp[512];
+      CHECKM(tr_pick_write(b, sc1, pt_ck, err, sizeof err), "pick_write 3: %s", err);
+      tr_pick_read_all(rg, sizeof rg, rz, sizeof rz, rp, sizeof rp);
+      CHECKM(!strcmp(rg, b) && !strcmp(rz, sc1) && !strcmp(rp, pt_ck), "pick round-trip 3");
+      CHECKM(tr_pick_write(b, NULL, NULL, err, sizeof err), "pick_write bare");
+      tr_pick_read_all(rg, sizeof rg, rz, sizeof rz, rp, sizeof rp);
+      CHECKM(!strcmp(rz, "none") && !rp[0], "pick round-trip bare");
 
       /* /api/models/list?hub=0 发现与 loaded/pick 输出 */
-      CHECKM(tr_pick_write(b, sc1, pt_ck, cal_dir, err, sizeof err), "pick_write restore");
-      snprintf(l_amp, sizeof l_amp, "%s", sc1); snprintf(l_pt, sizeof l_pt, "%s", pt_ck); snprintf(l_cal, sizeof l_cal, "%s", cal_dir);
+      CHECKM(tr_pick_write(b, sc1, pt_ck, err, sizeof err), "pick_write restore");
+      snprintf(l_amp, sizeof l_amp, "%s", sc1); snprintf(l_pt, sizeof l_pt, "%s", pt_ck);
       tr_live.gguf = "gguf/m/beta.gguf"; tr_live.request = mock_req; tr_live.status = mock_status;
       { tr_req r; memset(&r, 0, sizeof r); snprintf(r.method, sizeof r.method, "GET");
         snprintf(r.path, sizeof r.path, "/api/models/list"); snprintf(r.query, sizeof r.query, "hub=0");
         out.len = 0; const int rc = tr_models_api(&r, &out, 1, 18000);
-        const char *cp = out.ptr ? strstr(out.ptr, "\"cal_posttrains\":[") : NULL;
-        CHECKM(rc == 200 && cp && strstr(cp, "cal-direct") && strstr(cp, "cal-run/ckpt_e01") && !strstr(cp, "cal-empty"),
-               "cal_posttrains listed cleanly: %s", out.ptr ? out.ptr : "");
-        CHECKM(out.ptr && strstr(out.ptr, "\"posttrain_cal\":\"gguf/v41/posttrain_cal/cal-direct\""),
-               "loaded/pick posttrain_cal emitted: %s", out.ptr ? out.ptr : ""); }
+        const char *ptp = out.ptr ? strstr(out.ptr, "\"posttrains\":[") : NULL;
+        CHECKM(rc == 200 && ptp && strstr(ptp, "kd-demo/ckpt_e01"),
+               "posttrains listed cleanly: %s", out.ptr ? out.ptr : ""); }
 
-      /* tr_best_cal_for 与 tr_best_bundled_pt: 工作台默认选用匹配的 ③/④, 跳过无权重空目录与指纹不匹配包 */
-      { char fnv1_trim[40], best_cal[TR_PATH + 600];
+      /* tr_best_bundled_pt: 工作台默认选用匹配的 ③, 跳过指纹不匹配包 */
+      { char fnv1_trim[40];
         snprintf(fnv1_trim, sizeof fnv1_trim, "%s", fnv1);
         fnv1_trim[strcspn(fnv1_trim, "\n")] = 0;
-        CHECKM(tr_best_cal_for(fnv1_trim, best_cal, sizeof best_cal) &&
-               (!strcmp(best_cal, cal_dir) || !strcmp(best_cal, cal_ck)),
-               "tr_best_cal_for picks valid matching cal: %s", best_cal);
-        CHECKM(!tr_best_cal_for("deadbeefdeadbeef 9", best_cal, sizeof best_cal) && !best_cal[0],
-               "tr_best_cal_for rejects unmatched fnv");
-
-        char pt1214[4600], cal1214[4600], out_pt[TR_PATH * 2 + 8];
+        char pt1214[4600], out_pt[TR_PATH * 2 + 8];
         snprintf(pt1214, sizeof pt1214, "%s/gguf/m/posttrain-restore-20261215", d); mk_dir_p(pt1214);
         snprintf(p, sizeof p, "%s/base.fnv", pt1214); write_str(p, fnv1);
         snprintf(p, sizeof p, "%s/amp_L00.bin", pt1214); write_str(p, "x");
-        snprintf(cal1214, sizeof cal1214, "%s/gguf/m/posttrain-cal-20261215", d); mk_dir_p(cal1214);
-        snprintf(p, sizeof p, "%s/base.fnv", cal1214); write_str(p, fnv1);
-        snprintf(p, sizeof p, "%s/amp_L00.bin", cal1214); write_str(p, "x");
         CHECKM(tr_best_bundled_pt(b, "posttrain-restore", fnv1_trim, out_pt, sizeof out_pt) &&
                !strcmp(out_pt, pt1214), "tr_best_bundled_pt finds bundled posttrain-restore: %s", out_pt);
-        CHECKM(tr_best_bundled_pt(b, "posttrain-cal", fnv1_trim, out_pt, sizeof out_pt) &&
-               !strcmp(out_pt, cal1214), "tr_best_bundled_pt finds bundled posttrain-cal: %s", out_pt);
         CHECKM(!tr_best_bundled_pt(b, "posttrain-restore", "deadbeefdeadbeef 9", out_pt, sizeof out_pt) && !out_pt[0],
                "tr_best_bundled_pt rejects mismatched fnv"); }
 
-      /* /api/models/plugins 校验与向后兼容 */
-      CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"\",\"posttrain_cal\":\"gguf/../etc\"}", &out) == 400, "cal dotdot rejected");
-      CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"\",\"posttrain_cal\":\"/tmp/x\"}", &out) == 400, "cal non-gguf rejected");
-      CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"\",\"posttrain_cal\":\"gguf/v41/posttrain_cal/cal-wrong\"}", &out) == 400, "cal fnv mismatch rejected");
-      CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"\",\"posttrain_cal\":\"gguf/v41/posttrain_cal/cal-empty\"}", &out) == 400, "cal missing weights rejected");
-      l_pt[0] = 0; l_cal[0] = 0;
-      CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"gguf/v41/posttrain/kd-demo/ckpt_e01\",\"posttrain_cal\":\"gguf/v41/posttrain_cal/cal-direct\"}", &out) == 200, "switch all 3 ok: %s", out.ptr);
-      CHECKM(!strcmp(m_amp, sc1) && !strcmp(m_pt, pt_ck) && !strcmp(m_cal, cal_dir), "mock request received all 3");
-      snprintf(l_pt, sizeof l_pt, "%s", pt_ck); snprintf(l_cal, sizeof l_cal, "%s", cal_dir);
-      CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"\"}", &out) == 200 && !strcmp(m_cal, cal_dir), "omitted cal preserved on same sidecar");
-      CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb2\",\"posttrain\":\"\"}", &out) == 200 && !m_cal[0], "omitted cal cleared on sidecar change");
-      CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"\",\"posttrain_cal\":\"\"}", &out) == 200 && !m_cal[0], "explicit empty cal detaches");
+      /* /api/models/plugins 校验 */
+      l_pt[0] = 0;
+      CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"gguf/v41/posttrain/kd-demo/ckpt_e01\"}", &out) == 200, "switch 2 ok: %s", out.ptr);
+      CHECKM(!strcmp(m_amp, sc1) && !strcmp(m_pt, pt_ck), "mock request received both");
       tr_live = live_save; }
 
     unlink(ln); unlink(b); unlink(pick);

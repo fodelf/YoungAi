@@ -73,46 +73,44 @@ static void v41_free_attn(ds4_v41_state *st) {
 /* 合批时请求态里指向批态行的视图(core_v41_multi.c 每步挂/摘): 这几个字段在收缩后的请求态里恒 NULL, 释放时不许当自己的 */
 static void v41_null_views(ds4_v41_state *st) { st->tok = st->pos = st->xn = st->attn_out = st->erows = st->qrn = st->q = st->kvn = st->o = NULL; }
 
-/* 三文件部署的插件(②反修 ③后训练)及可选 ④校准件按状态挂: 显式要了的挂不上就停车, 不许静默裸跑 */
+/* 三文件部署的插件(②反修 ③后训练)按状态挂: 显式要了的挂不上就停车, 不许静默裸跑 */
 static bool v41_state_plugins(ds4_v41_state *st) {
     /* 没挂任何目录 = 裸底座。路由偏置的设备表是进程级的, 同一进程里上一个状态可能挂过 —— 先全卸(没挂过是 no-op)。 */
-    if (!g_ds4_v41_amp_dir && !g_ds4_v41_pt_dir && !g_ds4_v41_cal_dir) { v41_plugins_clear_all(); return true; }
-    /* ③/④ 是解在 ①+② 那个态上的, 单挂 = 把修正打在另一个基线上: 放行但打一行明白话(每个进程一次, 服务端有多个状态) */
+    if (!g_ds4_v41_amp_dir && !g_ds4_v41_pt_dir) { v41_plugins_clear_all(); return true; }
+    /* ③ 是解在 ①+② 那个态上的, 单挂 = 把修正打在另一个基线上: 放行但打一行明白话(每个进程一次, 服务端有多个状态) */
     static int pt_alone_noted;
-    if ((g_ds4_v41_pt_dir || g_ds4_v41_cal_dir) && !g_ds4_v41_amp_dir && !pt_alone_noted++)
+    if (g_ds4_v41_pt_dir && !g_ds4_v41_amp_dir && !pt_alone_noted++)
         fprintf(stderr, "ds4: ★只挂了后训练件、没挂反修件 —— 它是解在反修态上的, 这个组合不是判决态★\n");
-    if (v41_amp_load(st, g_ds4_v41_amp_dir, g_ds4_v41_pt_dir, g_ds4_v41_cal_dir)) return true;
-    fprintf(stderr, "ds4: 插件挂不上, 停车(不做静默裸模型对照): 反修 %s / 后训练 %s / 校准 %s\n",
-            g_ds4_v41_amp_dir ? g_ds4_v41_amp_dir : "(无)", g_ds4_v41_pt_dir ? g_ds4_v41_pt_dir : "(无)",
-            g_ds4_v41_cal_dir ? g_ds4_v41_cal_dir : "(无)");
+    if (v41_amp_load(st, g_ds4_v41_amp_dir, g_ds4_v41_pt_dir)) return true;
+    fprintf(stderr, "ds4: 插件挂不上, 停车(不做静默裸模型对照): 反修 %s / 后训练 %s\n",
+            g_ds4_v41_amp_dir ? g_ds4_v41_amp_dir : "(无)", g_ds4_v41_pt_dir ? g_ds4_v41_pt_dir : "(无)");
     return false;
 }
 
-/* 服务里热切换 ②③④(2026-10-10, 工作台聊天页"切侧车" + 训完挂新 ③ + 宽松合规开关 ④): 插件本来就是每个状态创建时从盘上读进来的(上面那个函数),
- * 所以切换 = 换掉三个目录, 下一个状态就用新的, 113 GB 的底座不用重装。
+/* 服务里热切换 ②③(2026-10-10, 工作台聊天页"切侧车" + 训完挂新 ③): 插件本来就是每个状态创建时从盘上读进来的(上面那个函数),
+ * 所以切换 = 换掉两个目录, 下一个状态就用新的, 113 GB 的底座不用重装。
  * ★调用方保证此刻没有活着的状态★(服务端在两条请求之间调; 合批的批态先关掉再调): 路由偏置 / 增益覆盖表是进程级的, 而且每次装都是
  * 先 cudaFree 再 cudaMalloc —— 有请求在跑时换, 它后半段就用错了表, 已捕获的图还会指到释放掉的显存。
- * 换之前先开一个 16 行的试探状态把新插件真装一遍: 坏目录、③/④ 的 base.fnv 对不上 ② 都在这里就拒, 不等下一条请求才炸; 拒了换回老目录。
+ * 换之前先开一个 16 行的试探状态把新插件真装一遍: 坏目录、③ 的 base.fnv 对不上 ② 都在这里就拒, 不等下一条请求才炸; 拒了换回老目录。
  * 返回 0 = 已换; -1 = 没换(err 写原因, 细节在服务日志里 —— 装载失败的具体行是 v41_amp_load 打的)。 */
-int ds4_engine_v41_switch_plugins(const char *amp_dir, const char *pt_dir, const char *cal_dir, char *err, size_t errn) {
+int ds4_engine_v41_switch_plugins(const char *amp_dir, const char *pt_dir, char *err, size_t errn) {
     if (g_ds4_v41_draft_amp) { snprintf(err, errn, "挂了草稿器对齐件(--draft-amp), 它绑着当前侧车的指纹, 不能热切"); return -1; }
-    static char *own_amp, *own_pt, *own_cal;   /* 这里 strdup 的那份; 命令行给的指向 argv, 不归这里释放 */
-    const char *old_amp = g_ds4_v41_amp_dir, *old_pt = g_ds4_v41_pt_dir, *old_cal = g_ds4_v41_cal_dir;
+    static char *own_amp, *own_pt;   /* 这里 strdup 的那份; 命令行给的指向 argv, 不归这里释放 */
+    const char *old_amp = g_ds4_v41_amp_dir, *old_pt = g_ds4_v41_pt_dir;
     char *na = (amp_dir && amp_dir[0]) ? strdup(amp_dir) : NULL, *np = (pt_dir && pt_dir[0]) ? strdup(pt_dir) : NULL;
-    char *nc = (cal_dir && cal_dir[0]) ? strdup(cal_dir) : NULL;
-    g_ds4_v41_amp_dir = na; g_ds4_v41_pt_dir = np; g_ds4_v41_cal_dir = nc;
+    g_ds4_v41_amp_dir = na; g_ds4_v41_pt_dir = np;
     v41_amp_cache_drop();   /* 切换 = 从盘重读(目录同名内容换了也认): 缓存只在两次切换之间复用 */
     ds4_v41_state st;
     if (!v41_state_alloc(&st, 16, 16, 2)) {   /* 失败时它自己已经 free 过 */
-        g_ds4_v41_amp_dir = old_amp; g_ds4_v41_pt_dir = old_pt; g_ds4_v41_cal_dir = old_cal;
-        free(na); free(np); free(nc);
+        g_ds4_v41_amp_dir = old_amp; g_ds4_v41_pt_dir = old_pt;
+        free(na); free(np);
         v41_amp_cache_drop();   /* 半装的那套不留: 下一个状态创建时按老目录整套重装 */
         snprintf(err, errn, "新侧车/后训练件挂不上(原因在服务日志), 已保持原来的");
         return -1;
     }
     v41_state_free(&st);
-    free(own_amp); free(own_pt); free(own_cal);
-    own_amp = na; own_pt = np; own_cal = nc;
+    free(own_amp); free(own_pt);
+    own_amp = na; own_pt = np;
     v41_kvreuse_drop();   /* 检查点里的 KV 是带着老放大器算的 */
     return 0;
 }
@@ -329,8 +327,8 @@ void v41_state_free(ds4_v41_state *st) {
 }
 #else
 /* 只为让服务端在 -DDS4_NO_GPU 构建里链得上: V4.1 插件只在 GPU 上挂, 这里不是 CPU 实现 */
-int ds4_engine_v41_switch_plugins(const char *amp_dir, const char *pt_dir, const char *cal_dir, char *err, size_t errn) {
-    (void)amp_dir; (void)pt_dir; (void)cal_dir; snprintf(err, errn, "CPU 构建没有 V4.1 插件"); return -1;
+int ds4_engine_v41_switch_plugins(const char *amp_dir, const char *pt_dir, char *err, size_t errn) {
+    (void)amp_dir; (void)pt_dir; snprintf(err, errn, "CPU 构建没有 V4.1 插件"); return -1;
 }
 #endif /* !DS4_NO_GPU */
 typedef int ds4_core_v41_state_nonempty_tu;

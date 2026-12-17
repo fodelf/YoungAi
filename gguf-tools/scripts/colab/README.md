@@ -20,7 +20,7 @@ Runs **Download(`L+1`) ∥ Zero-Corpus Quantize(`L`) ∥ FIFO `v41_to_gguf` Spli
 # 1. Recommended ~2-minute Gate-0 bit-identity smoke check first (L00 vs Spark):
 ./gguf-tools/scripts/colab/colab_base_launch.sh \
   --source-repo deepseek-ai/DeepSeek-V4.1-Flash-1214 \
-  --target-repo wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF \
+  --target-repo wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF \
   --spark-hf-dir /home/<user>/ds4-main/hf/DeepSeek-V4.1-Flash-1214 \
   --spark-qdir /home/<user>/ds4-main/gguf/v41/DeepSeek-V4.1-Flash-1214-vq8sh14-q4k \
   --spark-gguf /home/<user>/ds4-main/gguf/v41/DeepSeek-V4.1-Flash-1214-vq8sh14-q4k-mtpnative.gguf \
@@ -30,7 +30,7 @@ Runs **Download(`L+1`) ∥ Zero-Corpus Quantize(`L`) ∥ FIFO `v41_to_gguf` Spli
 # 2. Launch full 3-stage parallel pipeline:
 ./gguf-tools/scripts/colab/colab_base_launch.sh \
   --source-repo deepseek-ai/DeepSeek-V4.1-Flash-1214 \
-  --target-repo wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF \
+  --target-repo wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF \
   --spark-hf-dir /home/<user>/ds4-main/hf/DeepSeek-V4.1-Flash-1214 \
   --spark-qdir /home/<user>/ds4-main/gguf/v41/DeepSeek-V4.1-Flash-1214-vq8sh14-q4k \
   --spark-gguf /home/<user>/ds4-main/gguf/v41/DeepSeek-V4.1-Flash-1214-vq8sh14-q4k-mtpnative.gguf \
@@ -52,7 +52,7 @@ Streams official `F8_E4M3` Engram tables via HTTP `Range` (`~100 GB` each, zero 
 # 1. Optional Gate-0 smoke test first (--mode gate0 or part1):
 ./gguf-tools/scripts/colab/colab_engram_launch.sh \
   --source-repo deepseek-ai/DeepSeek-V4.1-Flash-1214 \
-  --target-repo wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF \
+  --target-repo wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF \
   --session engram1214 --gpu T4 --mode all
 
 # 2. Monitor & clean stop after [ALL DONE]:

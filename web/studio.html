@@ -4490,10 +4490,10 @@ function bestPt(z) {
   const n = want ? (mdata.posttrains || []).find(p => p.fnv === want) : null;
   return n ? n.path : "";
 }
-async function sendPlug(z, p, c) {
+async function sendPlug(z, p) {
   plugBusy = true; renderPlug();
   try {
-    const r = await getJSON("/api/models/plugins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zchain: z || "none", posttrain: p, posttrain_cal: c || "" }) });
+    const r = await getJSON("/api/models/plugins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zchain: z || "none", posttrain: p }) });
     if (r.ok) { if (busy()) toast(t("pl_after")); } else toast(t("pl_fail", r.error), true);
   } catch (e) { toast(t("not_sent", e), true); }
   plugBusy = false; await loadModels(true);
@@ -4577,7 +4577,7 @@ document.addEventListener("keydown", e => {
 });
 $("pick").onclick = e => { if (e.target === $("pick")) closePick(); };   /* 点菜单外面 = 关 */
 window.addEventListener("resize", closePick);
-$("pt-on").onchange = async () => { const z = mdata.loaded.zchain; await sendPlug(z, $("pt-on").checked ? bestPt(z) : "", mdata.loaded.posttrain_cal || ""); };
+$("pt-on").onchange = async () => { const z = mdata.loaded.zchain; await sendPlug(z, $("pt-on").checked ? bestPt(z) : ""); };
 
 /* 确认框: 替掉浏览器自带的 confirm()。返回 Promise<bool>; danger = 确定键标红(删除 / 停训练这类收不回的), yes = 确定键上的字。
    Esc / 点框外 = 取消; 确定键开框就聚焦, 回车直接确定。Esc 在捕获阶段截住, 免得从设置弹窗里弹的确认把设置弹窗也一起关了 */

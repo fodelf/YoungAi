@@ -1,11 +1,11 @@
-/* model_plugins.c — ②侧车与 ③/④ 后训练件的目录扫描、serve_pick.txt 读写与热切校验(从 model_catalog.c 拆出以守 500 行线)。 */
+/* model_plugins.c — ②侧车与 ③ 后训练件的目录扫描、serve_pick.txt 读写与热切校验(从 model_catalog.c 拆出以守 500 行线)。 */
 #include "model_internal.h"
 #include "../common/ds4_gr_fnv.h"
 #include <dirent.h>
 #include <sys/stat.h>
 #include <time.h>
 
-#define MAX_POSTTRAINS 8   /* 聊天页下拉/开关关联列最近几份 ③/④ */
+#define MAX_POSTTRAINS 8   /* 聊天页下拉/开关关联列最近几份 ③ */
 
 const char *tr_rel(const char *p) {
     const size_t n = strlen(tr_root);
@@ -132,27 +132,14 @@ bool tr_best_bundled_pt(const char *gguf_abs, const char *prefix, const char *wa
     return true;
 }
 
-bool tr_best_cal_for(const char *want_fnv, char *out_abs, size_t out_n) {
-    if (out_abs && out_n) out_abs[0] = 0;
-    if (!want_fnv || !want_fnv[0] || !out_abs || !out_n) return false;
-    pt_ent c[MAX_POSTTRAINS];
-    const int nc = scan_pt_dir(tr_cald, true, want_fnv, c, MAX_POSTTRAINS);
-    if (nc <= 0) return false;
-    int best = 0;
-    for (int i = 1; i < nc; i++) if (c[i].t > c[best].t) best = i;
-    snprintf(out_abs, out_n, "%s", c[best].path);
-    return true;
-}
-
 void tr_emit_posttrains(ds4_buf *b) {
     emit_pt_list(b, "posttrains", tr_ftd, false);
-    emit_pt_list(b, "cal_posttrains", tr_cald, true);
 }
 
 /* gguf/serve_pick.txt(格式见 serve_1m_spark.sh pick): 第 1 行 GGUF, 第 2 行侧车或 none, 之后逐行额外参数 */
-void tr_pick_read_all(char *g, size_t gn, char *z, size_t zn, char *pt, size_t pn, char *cal, size_t cn) {
+void tr_pick_read_all(char *g, size_t gn, char *z, size_t zn, char *pt, size_t pn) {
     char p[TR_PATH + 32], ln[TR_PATH + 64]; snprintf(p, sizeof p, "%s/gguf/serve_pick.txt", tr_root);
-    if (g && gn) g[0] = 0; if (z && zn) z[0] = 0; if (pt && pn) pt[0] = 0; if (cal && cn) cal[0] = 0;
+    if (g && gn) g[0] = 0; if (z && zn) z[0] = 0; if (pt && pn) pt[0] = 0;
     FILE *f = fopen(p, "r"); if (!f) return;
     if (g && gn && fgets(g, (int)gn, f)) g[strcspn(g, "\n")] = 0; else { char tmp[256]; (void)fgets(tmp, sizeof tmp, f); }
     if (z && zn && fgets(z, (int)zn, f)) z[strcspn(z, "\n")] = 0; else { char tmp[256]; (void)fgets(tmp, sizeof tmp, f); }
@@ -160,15 +147,13 @@ void tr_pick_read_all(char *g, size_t gn, char *z, size_t zn, char *pt, size_t p
     while (fgets(ln, sizeof ln, f)) {
         ln[strcspn(ln, "\n")] = 0;
         if (want == 1) { if (pt && pn) snprintf(pt, pn, "%s", ln); want = 0; }
-        else if (want == 2) { if (cal && cn) snprintf(cal, cn, "%s", ln); want = 0; }
         else if (!strcmp(ln, "--posttrain")) want = 1;
-        else if (!strcmp(ln, "--posttrain-cal")) want = 2;
     }
     fclose(f);
 }
 
 /* 先写临时再改名: 读的一方(起服 / 训练线程 / serve_1m_spark.sh)不会读到半个文件 */
-bool tr_pick_write(const char *gguf_abs, const char *zch_abs, const char *pt_abs, const char *cal_abs, char *err, size_t errn) {
+bool tr_pick_write(const char *gguf_abs, const char *zch_abs, const char *pt_abs, char *err, size_t errn) {
     char eg[TR_PATH * 2 + 32], p[TR_PATH + 32], tmp[TR_PATH + 40];
     tr_engram_of(gguf_abs, eg, sizeof eg);
     snprintf(p, sizeof p, "%s/gguf/serve_pick.txt", tr_root); snprintf(tmp, sizeof tmp, "%s.tmp", p);
@@ -177,7 +162,6 @@ bool tr_pick_write(const char *gguf_abs, const char *zch_abs, const char *pt_abs
     fprintf(f, "%s\n%s\n", gguf_abs, (zch_abs && zch_abs[0]) ? zch_abs : "none");
     if (eg[0]) fprintf(f, "--engram-dir\n%s\n", eg);
     if (pt_abs && pt_abs[0]) fprintf(f, "--posttrain\n%s\n", pt_abs);
-    if (cal_abs && cal_abs[0]) fprintf(f, "--posttrain-cal\n%s\n", cal_abs);
     fclose(f);
     if (rename(tmp, p) != 0) { snprintf(err, errn, "改名 %s 失败", p); return false; }
     return true;

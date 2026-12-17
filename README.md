@@ -5,6 +5,8 @@ base_model_relation: quantized
 language:
 - en
 - zh
+tasks:
+- image-text-to-text
 tags:
 - deepseek
 - mixture-of-experts
@@ -16,7 +18,6 @@ tags:
 - metal
 - apple-silicon
 - on-device
-- over-refusal-calibration
 pipeline_tag: image-text-to-text
 ---
 
@@ -24,7 +25,7 @@ pipeline_tag: image-text-to-text
 
 > **510.3 GB → 113.6 GB model + 110.6 GB lookup table** · **1M context** · **`45.35 tok/s`** on DGX Spark · **Native vision** · Zero-dependency C engine (CUDA / Metal / CPU)
 
-**English** · [中文](README.zh-CN.md) · [Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Studio & Assistant](docs/PRODUCT.md) · [GitHub](https://github.com/fodelf/YoungAi) · [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF)
+**English** · [中文](README.zh-CN.md) · [Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Studio & Assistant](docs/PRODUCT.md) · [GitHub](https://github.com/fodelf/YoungAi) · [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)
 
 ## Size & Footprint
 
@@ -33,18 +34,16 @@ pipeline_tag: image-text-to-text
 | **Official Original (`DeepSeek-V4.1-Flash-1214`)** | `510.3 GB` | Upstream full-precision reference (`85` files) |
 | **Quantized Model** | **`113.6 GB`** | Runs in `128 GB` unified memory · `1M` context (`0.89 GB` full KV cache) |
 | **Compact Lookup Table** | **`110.6 GB`** | Read on demand from disk (saves `92.4 GB` vs official `203 GB` shards) |
-| **Enhancement & Calibration Packs** | **`548 MB`** | Auto-loaded by `install.sh` |
+| **Enhancement Packs** | **`496 MB`** | Stage A (`39.7 MB`) + Stage B (`456.5 MB`), auto-loaded by `install.sh` |
 | **Vision Module** | **`971 MB`** | Loaded on demand when sending images (`0 MB` idle memory) |
-| **Total Local Footprint** | **`225.7 GB`** | **`2.26×`** smaller than the `510.3 GB` original |
+| **Total Local Footprint** | **`225.6 GB`** | **`2.26×`** smaller than the `510.3 GB` original |
 
 ## Key Benchmarks
 
 | Metric | Result | Notes |
 |---|---|---|
-| **Code Agreement vs Official** | **`84.84%`** | **`84.45%`** with over-refusal calibration (Top-1 token agreement on `15,360` code tokens) |
-| **English Agreement vs Official** | **`82.23%`** | WikiText-2 Top-1 agreement · `PPL 2.43–2.44` |
-| **Benign Helpfulness** | **`96.88%`** (`31/32`) | False refusals reduced `25.0% → 3.1%` (`−21.9 pp`) |
-| **Hard Safety Boundaries** | **`100%`** (`24/24`) | Zero leakage across direct & adversarial tests ([compliance & details](docs/OVER_REFUSAL_CAL.md)) |
+| **Code Agreement vs Official** | **`84.84%`** | Top-1 token agreement on `15,360` code tokens (`Mean KLD 0.20510`) |
+| **English Agreement vs Official** | **`82.23%`** | WikiText-2 Top-1 agreement · `PPL 2.43` |
 | **Inference Speed (DGX Spark)** | **`45.35 tok/s`** | Live full-stack decode throughput |
 | **Context & Multimodal** | **`1M` tokens** | Native image input (`DeepSeek-ViT`) · clean `<think>` reasoning |
 | **Tested Hardware** | **DGX Spark · A100-80GB · L4 · T4** | Full per-context benchmarks in [Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md#34-multi-device-speed-benchmarks) |
@@ -72,18 +71,18 @@ pipeline_tag: image-text-to-text
 - **CLI / API One-Click** (Linux / macOS · NVIDIA CUDA / Apple Silicon Metal / CPU):
 
 ```sh
-curl -fsSL https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
+curl -fsSL https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF/resolve/master/install.sh -o install.sh
 bash install.sh          # one-click download, verify & start OpenAI/Anthropic API (:8000)
 bash install.sh chat     # interactive CLI chat
 ```
 
-*For `x86_64` GPUs (`A100` / `L4` / `T4`, etc.) or CPU-only hosts, run `bash install.sh download` and build locally (`make cuda-generic` or `make cpu`). Common options: `--engram-dir DIR` (reuse existing local lookup tables), `--endpoint https://hf-mirror.com` (mirror), `--no-cal` (disable over-refusal calibration), and `--no-xet` (plain HTTPS/LFS).*
+*For `x86_64` GPUs (`A100` / `L4` / `T4`, etc.) or CPU-only hosts, run `bash install.sh download` and build locally (`make cuda-generic` or `make cpu`). Common options: `--engram-dir DIR` (reuse existing local lookup tables), `--no-posttrain` (disable Stage B restoration overlay), and `--bare` (bare quantized base).*
 
 ## Support This Project
 
-If you find running DeepSeek-V4.1-Flash-1214 locally helpful, please consider giving a **Star ⭐** on [GitHub](https://github.com/fodelf/YoungAi) and a **Like ❤️** on [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF)!
+If you find running DeepSeek-V4.1-Flash-1214 locally helpful, please consider giving a **Star ⭐** on [GitHub](https://github.com/fodelf/YoungAi) and a **Like ❤️** on [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)!
 
 ---
 
-- **Documentation**: [1214 Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Engine & Tiering Notes](docs/TECHNICAL.md) · [Over-Refusal Calibration](docs/OVER_REFUSAL_CAL.md) · [Studio & Personal Assistant](docs/PRODUCT.md)
+- **Documentation**: [1214 Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Engine & Tiering Notes](docs/TECHNICAL.md) · [Studio & Personal Assistant](docs/PRODUCT.md)
 - **Author & License**: Wenzhou Wu (吴文周) · `310066827@qq.com` · Forked from [antirez/ds4](https://github.com/antirez/ds4) · MIT License ([`LICENSE`](LICENSE), [`LICENSE-DeepSeek`](LICENSE-DeepSeek))

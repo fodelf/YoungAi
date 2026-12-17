@@ -119,6 +119,9 @@ ui_logs/
 # 环境变量文件常放令牌(本仓库不读 env, 但别的工具会在这里放)
 .env
 .env.*
+.modelscope*
+*modelscope*token*
+ms_token*
 tests/asst/fake/
 # 改图工具的分割程序与两个单测(10-15): 编译产物
 /ds4-seg

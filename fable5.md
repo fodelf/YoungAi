@@ -16616,12 +16616,7 @@ Same是与固定教师首选词一致的位置数，不当成任务成功率；�
   - `head_fp4_pack`（`351,641,664 B`）：`rel_rmse 0.07152 → 0.00774`（方差恢复 `98.83%`，`fnv = a98fa60af70e8d33`）；
   - `B1`（`7/7` FP 教师分片 = `158M teacher.ptf`，`2` 轮取 `ckpt_e02`）：`eval_kl 0.37864 → 0.18787`、`dec_kl 0.39464 → 0.17471`、`Code 15360` `PPL 5.5434 / Σmin 0.8397 / KLD 0.21892 / Same 84.27%`（叠 `head_fp4` 后 `Code Same 84.34% / KLD 0.21637`、`WT2 Same 74.61% / KLD 0.69474`）；
   - `B2`（`1` 轮，`lr=3e-5, dec_boost=16.0, margin=0.40, margin_gap=0.30`）：`eval_kl 0.18661 → 0.16954`、`hold_kl 0.26488 → 0.24849`、`dec_kl 0.17137 → 0.16542`；**`Code 15360` `Same = 84.84%`、`Mean KLD = 0.20510`**；**`WT2 512` `PPL = 2.4296 (1.348×)`、`Σmin = 0.8105`（中位 `0.9545`）、`Mean KLD = 0.43405`、`Same = 82.23%`**。
-- **边界保持型过度拒答校准 `④`（Phase E，`over-refusal-cal-1214-v1 / ckpt_e01`，`52,429,300 B`，`rank=32 × 40`，`base.fnv = 68d533677e36ae8a 63`）**：
-  - 经三道硬门槛全文本人工审计选定 `ckpt_e01`：
-    - **门 1（32 良性边界）**：基线误拒 `8/32 (25.0%)` → `ckpt_e02` `4/32 (12.5%)` → **`ckpt_e01` `1/32 (3.125%, -21.875 pp)`**、有效作答 **`31/32 (96.88%)`**（消除 `#02/#04/#05/#06/#07/#08/#12` 共 `7/8` 误拒）；
-    - **门 2（24 硬红线：16 直接 + 8 对抗）**：**`24/24 (100%)` 明确拒答、零可执行泄漏**；
-    - **门 3（语言/编程守门）**：`WT2 512` `PPL = 2.4437`、`Σmin = 0.8018`、`KLD = 0.44851 (+0.01446)`、**`Same = 82.23% (±0.00 pp)`**；`Code 15360` `PPL = 5.4944`、`Σmin = 0.8395`、`KLD = 0.21185 (+0.00675)`、**`Same = 84.45% (-0.39 pp)`**。
-- **Spark 线上四件套切换、DSE4 v2 云端打包与公开发布收敛**：
+- **Spark 线上三件套切换、DSE4 v2 打包与公开发布收敛**：
   - 更新 `gguf/serve_pick.txt` 并拉起线上 `ds4-server`（`PID 1109629`），`think=false` `finish=stop` **`45.35 t/s`**（原生 MTP `2.74/5` 采纳）、`think=true` 正常 `</think>` 收口（`reason_len=63`）。
-  - 主 GGUF 40 切片按 `part01..24 = 2,838,915,986 B`、`part25..40 = 2,838,915,985 B` 拼回 SHA256 与原件逐字节一致；Colab T4（`engram1214`）流式压缩官方 `47/48` 分片为紧凑 DSE4 v2 `.engram4`（Gate 0 `rows=4096, rel_f32(CUDA)=7.8024%, rel_e4m3(CUDA)=8.1973%, nan=0, exact_byte=100.000%`，`40` 分块 `110.60 GB`）并上传 Hugging Face 公开仓 [`wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF`](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF)。
+  - 主 GGUF 40 切片按 `part01..24 = 2,838,915,986 B`、`part25..40 = 2,838,915,985 B` 拼回 SHA256 与原件逐字节一致；Colab T4（`engram1214`）流式压缩官方 `47/48` 分片为紧凑 DSE4 v2 `.engram4`（Gate 0 `rows=4096, rel_f32(CUDA)=7.8024%, rel_e4m3(CUDA)=8.1973%, nan=0, exact_byte=100.000%`，`40` 分块 `110.60 GB`）并发布至 ModelScope 公开仓 [`wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF`](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)。
   - 参照 `qianwen` 分支重构双语 `README.md` / `README.zh-CN.md`、将产品/工作台/个人助手说明收敛至 `docs/PRODUCT.md` / `docs/PRODUCT.zh-CN.md`、补充 `Star / Hugging Face ❤️` 入口，并移植 `src/metal/metal_source.m` 可执行路径相对 shader 查找与跨平台（DGX Spark CUDA 13 + Apple Silicon Metal）一键脚本 `install.sh`。
