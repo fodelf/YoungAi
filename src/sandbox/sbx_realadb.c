@@ -181,7 +181,7 @@ void asst_realadb_probe(asst_phone_st *st) {
 }
 
 /* ---- 唤醒: 真机实撞的完整序列(不带 stayon 秒级回 Dozing; 无线调试没插电, 所以画面/录屏前再唤) ---- */
-#define RA_WAKE_CMD "input keyevent 82; wm dismiss-keyguard; settings put system screen_off_timeout 3600000; svc power stayon true; sleep 1"
+#define RA_WAKE_CMD "input keyevent 224; wm dismiss-keyguard; settings put system screen_off_timeout 3600000; svc power stayon true; sleep 1" /* 224 = KEYCODE_WAKEUP; 82 = KEYCODE_MENU 会按功能键并在 Pixel 上开 app 的 overflow 侧窗(12-15 实撞: 每次要画面时 WhatsApp 菜单被按开) */
 bool asst_realadb_wake(const char *serial, char *err, size_t errn) {
     ds4_buf se = {0};
     const int rc = exec_out(serial, RA_WAKE_CMD, sink_nul, NULL, &se, 12000);   /* 唤醒只关心退出码, stdout 丢掉 */
