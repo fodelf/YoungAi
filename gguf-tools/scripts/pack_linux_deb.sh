@@ -22,13 +22,17 @@ DEB_PATH="$OUT/$DEB_NAME"
 WORK="$(mktemp -d "/tmp/young_deb_${ARCH}_XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
-for bin in young ds4-train ds4-server ds4; do
+REQ_BINS=(young ds4-train)
+OPT_BINS=(ds4-server ds4 ds4-seg)
+for bin in "${REQ_BINS[@]}"; do
     [ -x "$bin" ] || { echo "缺少可执行文件: $bin" >&2; exit 1; }
 done
+PKG_BINS=("${REQ_BINS[@]}")
+for bin in "${OPT_BINS[@]}"; do
+    [ -x "$bin" ] && PKG_BINS+=("$bin")
+done
 if command -v ldd >/dev/null; then
-    bins=(young ds4-train ds4-server ds4)
-    [ -x ds4-seg ] && bins+=(ds4-seg)
-    miss="$(ldd "${bins[@]}" 2>/dev/null | grep "not found" || true)"
+    miss="$(ldd "${PKG_BINS[@]}" 2>/dev/null | grep "not found" || true)"
     [ -z "$miss" ] || { echo "缺少动态库:"; echo "$miss"; exit 1; }
 fi
 
@@ -39,14 +43,11 @@ mkdir -p "$STAGE/DEBIAN" "$OPT/web" "$OPT/gguf-tools/scripts" \
          "$STAGE/usr/share/icons/hicolor/512x512/apps" \
          "$STAGE/usr/share/icons/hicolor/192x192/apps"
 
-cp young ds4-train ds4-server ds4 "$OPT/"
-[ -x ds4-seg ] && cp ds4-seg "$OPT/"
-chmod 0755 "$OPT/young" "$OPT/ds4-train" "$OPT/ds4-server" "$OPT/ds4"
-[ -x "$OPT/ds4-seg" ] && chmod 0755 "$OPT/ds4-seg"
-if command -v strip >/dev/null; then
-    strip --strip-debug "$OPT/young" "$OPT/ds4-train" "$OPT/ds4-server" "$OPT/ds4" 2>/dev/null || true
-    [ -x "$OPT/ds4-seg" ] && strip --strip-debug "$OPT/ds4-seg" 2>/dev/null || true
-fi
+for bin in "${PKG_BINS[@]}"; do
+    cp "$bin" "$OPT/"
+    chmod 0755 "$OPT/$bin"
+    command -v strip >/dev/null && strip --strip-debug "$OPT/$bin" 2>/dev/null || true
+done
 
 cp web/*.html web/*.jpg web/*.png web/manifest.webmanifest web/sw.js "$OPT/web/"
 cp -R skills "$OPT/"
