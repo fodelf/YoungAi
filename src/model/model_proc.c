@@ -42,6 +42,23 @@ static bool proc_each(void (*fn)(pid_t, const char *, void *), void *ud) {
     }
     closedir(d);
     return true;
+#elif defined(__APPLE__)
+    FILE *f = popen("ps -axo pid=,args=", "r");
+    if (!f) return false;
+    const pid_t me = getpid();
+    char ln[4096];
+    while (fgets(ln, sizeof ln, f)) {
+        char *end = NULL;
+        long pid_l = strtol(ln, &end, 10);
+        if (end == ln || pid_l <= 0) continue;
+        pid_t pid = (pid_t)pid_l;
+        if (pid == me) continue;
+        while (*end == ' ' || *end == '\t') end++;
+        end[strcspn(end, "\r\n")] = 0;
+        if (*end) fn(pid, end, ud);
+    }
+    pclose(f);
+    return true;
 #else
     (void)fn; (void)ud;
     return false;

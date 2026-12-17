@@ -150,9 +150,9 @@
   <span id="status-dot" title="服务状态"></span>
   <span id="model-info">连接中…</span>
   <span class="spacer"></span>
-  <select id="model" title="模型别名: deepseek-chat=非思考, deepseek-reasoner=思考(需服务端未加 --nothink)">
+  <select id="model" title="模型别名: deepseek-reasoner=思考(默认), deepseek-chat=非思考(需服务端未加 --nothink)">
+    <option value="deepseek-reasoner">deepseek-reasoner(思考 · 默认)</option>
     <option value="deepseek-chat">deepseek-chat(非思考)</option>
-    <option value="deepseek-reasoner">deepseek-reasoner(思考)</option>
   </select>
   <button id="btn-new" title="清空当前对话">新对话</button>
   <button id="btn-export" title="导出为 Markdown 文件">导出</button>
@@ -168,11 +168,27 @@
     </div>
     <div>
       <label for="set-temp">temperature</label>
-      <input type="number" id="set-temp" min="0" max="2" step="0.1" value="0">
+      <input type="number" id="set-temp" min="0" max="2" step="0.05" value="1.0">
+    </div>
+    <div>
+      <label for="set-topp">top_p</label>
+      <input type="number" id="set-topp" min="0" max="1" step="0.05" value="1.0">
+    </div>
+    <div>
+      <label for="set-minp">min_p</label>
+      <input type="number" id="set-minp" min="0" max="1" step="0.01" value="0.02">
     </div>
     <div>
       <label for="set-max">max_tokens</label>
-      <input type="number" id="set-max" min="1" step="1" value="512">
+      <input type="number" id="set-max" min="1" step="1" value="65536">
+    </div>
+    <div>
+      <label for="set-effort">reasoning_effort</label>
+      <select id="set-effort">
+        <option value="high" selected>high (默认)</option>
+        <option value="max">max</option>
+        <option value="low">low</option>
+      </select>
     </div>
     <div class="wide">
       <label for="set-system">system 提示词(留空不发送)</label>
@@ -206,7 +222,7 @@
 <script>
 "use strict";
 /* ---------- 状态 ---------- */
-const LS_SET = "ds4.chat.v1.settings", LS_CONV = "ds4.chat.v1.conv";
+const LS_SET = "ds4.chat.v2.settings", LS_CONV = "ds4.chat.v1.conv";
 /* conv: [{role:'user'|'assistant', content, reasoning?, stats?, stopped?, error?}] */
 let conv = [];
 let generating = false;
@@ -227,10 +243,13 @@ function loadSettings() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(LS_SET) || "{}"); } catch (e) {}
   $("set-base").value = s.base ?? defaultBase();
-  $("set-temp").value = s.temp ?? 0;
-  $("set-max").value = s.max ?? 512;
+  $("set-temp").value = s.temp ?? 1.0;
+  $("set-topp").value = s.topp ?? 1.0;
+  $("set-minp").value = s.minp ?? 0.02;
+  $("set-max").value = s.max ?? 65536;
+  $("set-effort").value = s.effort ?? "high";
   $("set-system").value = s.system ?? "";
-  $("model").value = s.model ?? "deepseek-chat";
+  $("model").value = s.model ?? "deepseek-reasoner";
   if ($("model").value !== s.model && s.model) { /* 自定义模型 id */
     const o = document.createElement("option"); o.value = o.textContent = s.model;
     $("model").appendChild(o); $("model").value = s.model;
@@ -239,7 +258,9 @@ function loadSettings() {
 function saveSettings() {
   localStorage.setItem(LS_SET, JSON.stringify({
     base: $("set-base").value.trim(), temp: +$("set-temp").value,
-    max: +$("set-max").value, system: $("set-system").value, model: $("model").value,
+    topp: +$("set-topp").value, minp: +$("set-minp").value,
+    max: +$("set-max").value, effort: $("set-effort").value,
+    system: $("set-system").value, model: $("model").value,
   }));
 }
 function loadConv() {
@@ -388,14 +409,25 @@ function buildPayload() {
   for (const m of conv)
     if (!m.error) msgs.push({ role: m.role, content: m.content });
   const temp = +$("set-temp").value;
-  return {
-    model: $("model").value,
+  const topp = +$("set-topp").value;
+  const minp = +$("set-minp").value;
+  const model = $("model").value;
+  const effort = $("set-effort").value || "high";
+  const wantThink = model !== "deepseek-chat";
+  const p = {
+    model,
     messages: msgs,
     stream: true,
     stream_options: { include_usage: true },
-    temperature: isFinite(temp) ? temp : 0,
+    temperature: isFinite(temp) ? temp : 1.0,
+    top_p: isFinite(topp) ? topp : 1.0,
+    min_p: isFinite(minp) ? minp : 0.02,
     max_tokens: Math.max(1, +$("set-max").value | 0),
+    think: wantThink,
+    thinking: { type: wantThink ? "enabled" : "disabled" },
   };
+  if (wantThink) p.reasoning_effort = effort;
+  return p;
 }
 
 async function generate() {
@@ -564,7 +596,7 @@ $("btn-new").addEventListener("click", () => {
 });
 $("btn-export").addEventListener("click", exportMd);
 $("btn-settings").addEventListener("click", () => $("settings").classList.toggle("open"));
-for (const id of ["set-base", "set-temp", "set-max", "set-system"])
+for (const id of ["set-base", "set-temp", "set-topp", "set-minp", "set-max", "set-effort", "set-system"])
   $(id).addEventListener("change", () => { saveSettings(); if (id === "set-base") ping(); });
 $("model").addEventListener("change", saveSettings);
 

@@ -5,10 +5,10 @@
 # 用法: 在编好的机器上(spark: make cuda-spark 之后), 仓库根里跑
 #   bash gguf-tools/scripts/release_pack.sh [输出目录, 默认 <仓库>/dist]
 # 产物: youngai-<系统>-<架构>-<日期>.tar.gz 和同名 .sha256。拿到包的人:
-#   tar xzf youngai-*.tar.gz && ./youngai-*/ds4-train      # 浏览器开 http://主机:8000/, 到"模型"页下载、加载
+#   tar xzf youngai-*.tar.gz && ./youngai-*/ds4-client --install-desktop && ./youngai-*/ds4-train   # Linux 安装桌面图标并起服；或直接启动桌面客户端 ./youngai-*/ds4-client
 #
 # 包里放两条流程要的东西, 不放模型(三百多 GB, 页面里下):
-#   跑模型: ds4-server + ds4-train(主进程: 页面、起服、训练编排全在它的 C 里) + web/ 页面 + hf_install.sh(模型页下载, hf CLI 的包装)
+#   跑模型: ds4-server + ds4-train(主进程: 页面、起服、训练编排全在它的 C 里) + ds4-client(内嵌 WebView 桌面客户端) + web/ 页面 + hf_install.sh(模型页下载, hf CLI 的包装)
 #   助理: skills/(自带技能 pptx / finance / lottery / research; ds4-train 启动时默认装进 ~/.ds4/assistant/skills, 见 docs/assistant_skills.md §1.2)
 #   改图: ds4-seg(分割程序, 几百 KB; 它读的 41 MB 权重不进包, 模型页下载时从作者的 HF 仓库取到 gguf/hub/model/seg/)
 #   跑训练: ds4(训练器与判决学生都是它) + anchor_metrics(wt2 门的五指标)
@@ -27,7 +27,7 @@ BASE=$(sed -n 's/^BASE_REPO="[^/]*\/\([^"]*\)".*/\1/p' gguf-tools/scripts/hf_ins
 [ -n "$BASE" ] || { echo "hf_install.sh 里读不到 BASE_REPO"; exit 1; }
 TEACHER="gguf/v41judge/teacher_g7_wt2_n512_$BASE.bin"
 [ -s "$TEACHER" ] || { echo "缺当前底座的教师锚 $TEACHER(在有 hf/$BASE 出厂权重的机器上: v41_judge.sh gguf/go-onebit/g7/wt2.ids 512 --hf hf/$BASE …)"; exit 1; }
-FILES=(ds4-server ds4-train ds4 ds4-seg gguf-tools/bench/anchor_metrics web/*.html web/*.jpg web/*.png web/manifest.webmanifest web/sw.js LICENSE LICENSE-DeepSeek README.md README.zh-CN.md
+FILES=(ds4-server ds4-train ds4-client ds4 ds4-seg gguf-tools/bench/anchor_metrics web/*.html web/*.jpg web/*.png web/manifest.webmanifest web/sw.js LICENSE LICENSE-DeepSeek README.md README.zh-CN.md
        gguf-tools/scripts/hf_install.sh skills
        gguf-tools/data/posttrain/hold.jsonl gguf/go-onebit/g7/wt2.ids "$TEACHER")
 # 只带一个脚本: 下载(hf CLI 的包装)。起服/训练/门/选轮全在 ds4-train 的 C 里(src/model/model_serve.c model_train_job.c model_train_pick.c), 10-10 起不再随包发脚本。
@@ -35,7 +35,7 @@ FILES=(ds4-server ds4-train ds4 ds4-seg gguf-tools/bench/anchor_metrics web/*.ht
 for f in "${FILES[@]}"; do [ -e "$f" ] || { echo "缺 $f(二进制要先编: make cuda-spark(Mac: make) 与 make -C gguf-tools anchor_metrics)"; exit 1; }; done
 # 动态库在本机都得找得到: 找不到的话别人一执行就是 "error while loading shared libraries", 还以为包坏了
 if command -v ldd >/dev/null; then
-    miss=$(ldd ds4-server ds4-train ds4 ds4-seg gguf-tools/bench/anchor_metrics | grep "not found" || true)
+    miss=$(ldd ds4-server ds4-train ds4-client ds4 ds4-seg gguf-tools/bench/anchor_metrics | grep "not found" || true)
     [ -z "$miss" ] || { echo "缺动态库:"; echo "$miss"; exit 1; }
 fi
 STAGE="$OUT/$NAME"

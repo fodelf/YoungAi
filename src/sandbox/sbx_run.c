@@ -78,7 +78,10 @@ static void set_limits(const asst_sbx_spec *sp, long nproc) {
     r.rlim_cur = r.rlim_max = 0; setrlimit(RLIMIT_CORE, &r);
     r.rlim_cur = r.rlim_max = ASST_SBX_FSIZE_MAX; setrlimit(RLIMIT_FSIZE, &r);
     r.rlim_cur = r.rlim_max = (rlim_t)(sp->timeout_s > 0 ? sp->timeout_s + 2 : 62); setrlimit(RLIMIT_CPU, &r);
-    r.rlim_cur = r.rlim_max = 256; setrlimit(RLIMIT_NOFILE, &r);
+    struct rlimit cur_nf;
+    rlim_t nf = 1024;
+    if (!getrlimit(RLIMIT_NOFILE, &cur_nf) && cur_nf.rlim_max != RLIM_INFINITY && cur_nf.rlim_max < nf) nf = cur_nf.rlim_max;
+    r.rlim_cur = r.rlim_max = nf; setrlimit(RLIMIT_NOFILE, &r);
     if (nproc > 0) { r.rlim_cur = r.rlim_max = (rlim_t)(nproc + ASST_SBX_NPROC_EXTRA); setrlimit(RLIMIT_NPROC, &r); }
 #ifndef __APPLE__
     r.rlim_cur = r.rlim_max = ASST_SBX_AS_MAX; setrlimit(RLIMIT_AS, &r);   /* macOS 不执行 RLIMIT_AS, 设了也白设 */

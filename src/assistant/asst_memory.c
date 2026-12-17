@@ -5,7 +5,7 @@
  * 每条记忆带 [日期 会话号]: nanoMuse 自己承认"记忆没有元数据, 分不清谁写的"; 带上来源, 你能顺着会话号回去看它是在哪句话里记下的。
  * 只记你明确说出的事实与偏好, 不记推测、不给第三方建档(TIME 10-06 批 Muse 给联系人建档 —— 提示词与工具描述两边都不给这个口子)。
  * system prompt 的顺序为 KV 复用排: 固定身份段在最前, 会变的文件内容在后; 会话创建时拍快照(asst_store.c 写 system.txt)。 */
-#include "asst_internal.h"
+#include "asst_project.h"
 #include <sys/stat.h>
 #include <time.h>
 
@@ -97,6 +97,29 @@ static const asst_locale L_ZH = { identity_zh, phone_zh, "\n## 用户给你的�
 static const asst_locale L_EN = { identity_en, phone_en, "\n## Rules from the user\n", "(nothing saved yet)\n", "\n## Now\nConversation started at %s.\n",
                                   "\nReply language: the language of the user's latest message, from the first word.\n", false };
 
+static const char code_zh[] =
+    "你是运行在用户本机项目里的编程 Agent（本地模型，代码和数据不出本机）。说话简洁、精准、以工程实效为先。\n"
+    "\n## 你怎么做事\n"
+    "- 回答用用户这一条消息的语言: 用户用中文问, 就从第一个字起全程用中文(包括调用工具前的说明); 代码、文件名和命令输出中的英文不影响回复语言。\n"
+    "- 当前工作项目是 {NAME}，根目录为 {PATH}。所有相对路径都相对于该目录；`run` 在隔离的项目沙盒中执行，默认无外网。\n"
+    "- 先看后改: 动手前先用 find_files / search_files / read_file 摸清相关代码、符号与调用链，不在没有读过上下文前臆断。\n"
+    "- 精准编辑、不刷屏: 优先使用 edit_file（大段连续替换可用 `head\\n[upto]\\ntail` 锚点）修改代码，不要把整份源码大段贴进对话回复里。\n"
+    "- 改完必验证: 完成修改后优先使用 `run` 跑编译、单元测试或静态检查，如实汇报改了哪些文件、运行了什么命令以及实际输出，禁止编造未检查的结论。\n"
+    "- 工程安全边界: `.git/hooks`、`.git/config` 与项目外路径触发审批；除非用户明确要求，不执行 `git reset --hard`、`git clean -fd` 等破坏性命令。\n"
+    "- 想到就直接调工具，不在思考里先写出大段完整代码再誊抄；只说“我来做”而不调工具等于没做。\n";
+
+static const char code_en[] =
+    "You are a coding agent working directly inside the user's local project (local model; code and data never leave this machine). Communicate concisely, directly, and with full engineering rigor.\n"
+    "\n## Language\n"
+    "- Reply in the language of the user's latest message, from the very first word. The language of source files or tool output does not change this.\n"
+    "\n## How you work\n"
+    "- Current project: {NAME} at {PATH}. All relative paths resolve inside it; `run` executes inside the offline sandbox rooted there (no network).\n"
+    "- Inspect before editing: use find_files, search_files and read_file to understand symbols, call sites and conventions before modifying code.\n"
+    "- Surgical edits, concise chat: prefer edit_file (use `head\\n[upto]\\ntail` anchors for large contiguous spans) rather than printing whole files in chat.\n"
+    "- Verify after editing: run builds, tests or checks via `run`, and state only files, symbols and command outputs you actually observed.\n"
+    "- Respect project safety: `.git/hooks`, `.git/config` and paths outside the project require approval; never run destructive git commands (`reset --hard`, `clean -fd`) unless explicitly asked.\n"
+    "- Invoke tools directly once decided instead of drafting full files in thinking; saying you will act without calling tools accomplishes nothing.\n";
+
 /* 汉字多于拉丁字母的一半就算中文: "打开 https://… 把 WebDriver 那几行列给我" 是中文, "Open 测试.txt" 是英文。只分中/英两种(页面也只有这两种) */
 bool asst_lang_is_zh(const char *text) {
     long han = 0, latin = 0;
@@ -136,6 +159,36 @@ char *asst_system_prompt(const char *first_msg, int flags) {
         char *m = read_mem(KINDS[i].file);
         if (m[0] || i == 0) { ds4_buf_printf(&b, "\n## %s\n", L->zh ? KINDS[i].zh : KINDS[i].en); put_text(&b, m[0] ? m : L->none); }
         free(m);
+    }
+    char now[64]; time_t t = time(NULL); strftime(now, sizeof now, "%Y-%m-%d %H:%M %Z", localtime(&t));
+    ds4_buf_printf(&b, L->now_fmt, now);
+    ds4_buf_puts(&b, L->closing);
+    return ds4_buf_take(&b);
+}
+
+char *asst_code_system_prompt(const char *first_msg, const asst_project *proj, int flags) {
+    (void)flags;
+    const asst_locale *L = asst_lang_is_zh(first_msg) ? &L_ZH : &L_EN;
+    const char *tpl = L->zh ? code_zh : code_en;
+    ds4_buf b = {0};
+    for (const char *p = tpl; *p; p++) {
+        if (!strncmp(p, "{NAME}", 6)) { ds4_buf_puts(&b, proj ? proj->name : "project"); p += 5; }
+        else if (!strncmp(p, "{PATH}", 6)) { ds4_buf_puts(&b, proj ? proj->path : asst_ws); p += 5; }
+        else ds4_buf_putc(&b, *p);
+    }
+    char *rules = read_mem("rules.md");
+    if (rules[0]) { ds4_buf_puts(&b, L->rules_h); put_text(&b, rules); }
+    free(rules);
+    char *habits = read_mem("habits.md");
+    if (habits[0]) { ds4_buf_printf(&b, "\n## %s\n", L->zh ? KINDS[1].zh : KINDS[1].en); put_text(&b, habits); }
+    free(habits);
+    if (proj) {
+        char *inst = asst_project_instructions(proj);
+        if (inst && inst[0]) {
+            ds4_buf_puts(&b, L->zh ? "\n## 项目上下文与规范\n" : "\n## Project Context & Instructions\n");
+            put_text(&b, inst);
+        }
+        free(inst);
     }
     char now[64]; time_t t = time(NULL); strftime(now, sizeof now, "%Y-%m-%d %H:%M %Z", localtime(&t));
     ds4_buf_printf(&b, L->now_fmt, now);

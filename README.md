@@ -66,7 +66,29 @@ pipeline_tag: image-text-to-text
 
 *Pelican riding a bicycle 2D SVG animation generated locally on DGX Spark (`DeepSeek-V4.1-Flash-1214`, `29.2 KB` single-file HTML, `46.6 tok/s`, zero JS/runtime errors in headless Chrome).*
 
-## Quick Start
+## Desktop Client & Quick Start
+
+### 1. Desktop App & Full Bundles (`v0.6.0`, zero compilation)
+
+Download from [GitHub Releases `v0.6.0`](https://github.com/fodelf/YoungAi/releases/tag/v0.6.0) ([`ds4-client-sha256sums.txt`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-sha256sums.txt)):
+
+| Platform | Desktop Client (`ds4-client`) | Full All-in-One Bundle (`ds4-client` + `ds4-train` + `ds4-server`) |
+|---|---|---|
+| **DGX Spark (`Linux aarch64`, CUDA 13)** | [`ds4-client-linux-arm64`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-linux-arm64) | [`youngai-linux-aarch64-20261217.tar.gz`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/youngai-linux-aarch64-20261217.tar.gz) ([`.sha256`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/youngai-linux-aarch64-20261217.tar.gz.sha256)) |
+| **Apple Silicon Mac (`darwin-arm64`, Metal)** | [`ds4-client-darwin-arm64`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-darwin-arm64) | [`youngai-darwin-arm64-20261217.tar.gz`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/youngai-darwin-arm64-20261217.tar.gz) ([`.sha256`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/youngai-darwin-arm64-20261217.tar.gz.sha256)) |
+| **Intel Mac (`darwin-amd64`)** | [`ds4-client-darwin-amd64`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-darwin-amd64) | — |
+| **Linux `x86_64` (`amd64`)** | [`ds4-client-linux-amd64`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-linux-amd64) | — |
+| **Windows `x64` (WebView2)** | [`ds4-client-windows-amd64.exe`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-windows-amd64.exe) | — |
+
+```sh
+tar xzf youngai-*.tar.gz && cd youngai-*
+./ds4-client --install-desktop   # Linux: optional desktop & app-menu icon
+./ds4-client                     # launch Studio + local coding agent, download 1214 model in UI
+```
+
+*Standalone `ds4-client-*` binaries auto-attach to a running local `ds4-train` on `127.0.0.1:8000` (or place next to `ds4-train` + `web/`).*
+
+### 2. CLI / API One-Click Install
 
 One-click download, verification, and launch (**NVIDIA DGX Spark CUDA 13** & **128 GB Apple Silicon Mac Metal** — zero compilation):
 

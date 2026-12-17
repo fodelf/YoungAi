@@ -187,7 +187,7 @@ int studio_models_test(const char *base) {
         CHECKM(out.ptr && strstr(out.ptr, "\"posttrain_cal\":\"gguf/v41/posttrain_cal/cal-direct\""),
                "loaded/pick posttrain_cal emitted: %s", out.ptr ? out.ptr : ""); }
 
-      /* tr_best_cal_for: 工作台默认选用匹配的 ④, 跳过无权重空目录与指纹不匹配包 */
+      /* tr_best_cal_for 与 tr_best_bundled_pt: 工作台默认选用匹配的 ③/④, 跳过无权重空目录与指纹不匹配包 */
       { char fnv1_trim[40], best_cal[TR_PATH + 600];
         snprintf(fnv1_trim, sizeof fnv1_trim, "%s", fnv1);
         fnv1_trim[strcspn(fnv1_trim, "\n")] = 0;
@@ -195,7 +195,21 @@ int studio_models_test(const char *base) {
                (!strcmp(best_cal, cal_dir) || !strcmp(best_cal, cal_ck)),
                "tr_best_cal_for picks valid matching cal: %s", best_cal);
         CHECKM(!tr_best_cal_for("deadbeefdeadbeef 9", best_cal, sizeof best_cal) && !best_cal[0],
-               "tr_best_cal_for rejects unmatched fnv"); }
+               "tr_best_cal_for rejects unmatched fnv");
+
+        char pt1214[4600], cal1214[4600], out_pt[TR_PATH * 2 + 8];
+        snprintf(pt1214, sizeof pt1214, "%s/gguf/m/posttrain-restore-20261215", d); mk_dir_p(pt1214);
+        snprintf(p, sizeof p, "%s/base.fnv", pt1214); write_str(p, fnv1);
+        snprintf(p, sizeof p, "%s/amp_L00.bin", pt1214); write_str(p, "x");
+        snprintf(cal1214, sizeof cal1214, "%s/gguf/m/posttrain-cal-20261215", d); mk_dir_p(cal1214);
+        snprintf(p, sizeof p, "%s/base.fnv", cal1214); write_str(p, fnv1);
+        snprintf(p, sizeof p, "%s/amp_L00.bin", cal1214); write_str(p, "x");
+        CHECKM(tr_best_bundled_pt(b, "posttrain-restore", fnv1_trim, out_pt, sizeof out_pt) &&
+               !strcmp(out_pt, pt1214), "tr_best_bundled_pt finds bundled posttrain-restore: %s", out_pt);
+        CHECKM(tr_best_bundled_pt(b, "posttrain-cal", fnv1_trim, out_pt, sizeof out_pt) &&
+               !strcmp(out_pt, cal1214), "tr_best_bundled_pt finds bundled posttrain-cal: %s", out_pt);
+        CHECKM(!tr_best_bundled_pt(b, "posttrain-restore", "deadbeefdeadbeef 9", out_pt, sizeof out_pt) && !out_pt[0],
+               "tr_best_bundled_pt rejects mismatched fnv"); }
 
       /* /api/models/plugins 校验与向后兼容 */
       CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"\",\"posttrain_cal\":\"gguf/../etc\"}", &out) == 400, "cal dotdot rejected");

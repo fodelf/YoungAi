@@ -25,12 +25,19 @@ static bool is_ext(const char *e, const char *list) {   /* list = "html htm svg"
 }
 static void rel_of(const char *abs, char *rel, size_t n) { snprintf(rel, n, "%s", asst_under(abs, asst_ws) && strlen(abs) > strlen(asst_ws) ? abs + strlen(asst_ws) + 1 : abs); }
 
-/* 一块字节落到工作区 .view/<名>(沙盒子进程写, 旧版进 .trash); 成功写 "image: 相对路径" 一行 */
+/* 一块字节落到工作区 .view/<名> 或项目 scratch/.view/<名>(沙盒子进程写, 旧版进 trash); 成功写 "image: 相对路径" 一行 */
 static bool save_shot(const asst_gres *g, const char *trash, const char *name, const uint8_t *png, size_t len, ds4_buf *out) {
-    asst_gres h = *g; h.rw = true; snprintf(h.path, sizeof h.path, "%s/.view/%s", asst_ws, name);
+    asst_gres h = *g; h.rw = true;
+    char base[ASST_PATH]; snprintf(base, sizeof base, "%s", asst_ws);
+    if (trash && asst_under(trash, asst_ws)) {
+        const size_t tl = strlen(trash);
+        if (tl > 6 && !strcmp(trash + tl - 6, "/trash")) snprintf(base, sizeof base, "%.*s", (int)(tl - 6), trash);
+    }
+    snprintf(h.path, sizeof h.path, "%.960s/.view/%s", base, name);
     char *r = NULL; const asst_sbx_rc rc = asst_save_bytes(&h, trash, png, len, &r);
     const bool ok = rc == ASST_SBX_OK && r && strncmp(r, "error", 5);
-    if (ok) ds4_buf_printf(out, "image: .view/%s\n", name);
+    if (ok && asst_under(h.path, asst_ws) && strlen(h.path) > strlen(asst_ws)) ds4_buf_printf(out, "image: %s\n", h.path + strlen(asst_ws) + 1);
+    else if (ok) ds4_buf_printf(out, "image: .view/%s\n", name);
     free(r); return ok;
 }
 

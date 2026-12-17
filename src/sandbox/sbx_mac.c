@@ -26,7 +26,7 @@ static void ancestors(ds4_buf *b, const char *path) {
 }
 
 /* bash 要读的系统目录(都已是 realpath 后的真名: /etc → /private/etc); 家目录、/tmp、/var/folders 一概不给 */
-static const char *const exec_ro[] = { "/usr", "/bin", "/sbin", "/System", "/Library/Apple", "/private/etc", "/opt/homebrew", "/Applications",   /* /Applications: LibreOffice 之类的工具箱程序(sbx_toolbox.c) */
+static const char *const exec_ro[] = { "/usr", "/bin", "/sbin", "/System", "/Library/Apple", "/Library/Developer", "/private/etc", "/opt/homebrew", "/Applications",   /* /Applications + /Library/Developer: LibreOffice 与 Xcode 命令行工具链 */
                                        "/private/var/db/timezone", "/private/var/db/dyld", "/dev/urandom", "/dev/random", "/dev/zero", NULL };
 
 bool asst_sbx_lock(const asst_sbx_spec *sp, char *err, size_t errn) {

@@ -20,11 +20,14 @@ static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t
 
 char *asst_bash_exec(void *ap) {
     const asst_bash_args *a = ap;
-    char tmpdir[ASST_PATH + 8]; snprintf(tmpdir, sizeof tmpdir, "%s/.tmp", a->cwd);
+    const char *home = a->home && a->home[0] ? a->home : a->cwd;
+    char tmpdir[ASST_PATH + 16];
+    if (a->tmpdir && a->tmpdir[0]) snprintf(tmpdir, sizeof tmpdir, "%s", a->tmpdir);
+    else snprintf(tmpdir, sizeof tmpdir, "%.1000s/.tmp", a->cwd);
     mkdir(tmpdir, 0700);
-    char e_home[ASST_PATH + 8], e_tmp[ASST_PATH + 16];
-    snprintf(e_home, sizeof e_home, "HOME=%s", a->cwd);
-    snprintf(e_tmp, sizeof e_tmp, "TMPDIR=%s", tmpdir);
+    char e_home[ASST_PATH + 16], e_tmp[ASST_PATH + 24];
+    snprintf(e_home, sizeof e_home, "HOME=%.1000s", home);
+    snprintf(e_tmp, sizeof e_tmp, "TMPDIR=%.1000s", tmpdir);
 #ifdef __APPLE__
     char *const envp[] = { "PATH=" ASST_SBX_PATH, e_home, e_tmp, "LANG=en_US.UTF-8", "TERM=dumb", NULL };   /* 与 sbx_toolbox.c 探测用的同一条 PATH: 探到有的, 这里一定找得到 */
 #else

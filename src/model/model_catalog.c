@@ -296,32 +296,47 @@ static int api_load(const tr_req *rq, ds4_buf *out, int serving, int port) {
     snprintf(ga, sizeof ga, "%s/%s", tr_root, g);
     if (!tr_clean(g, "._/-") || strstr(g, "..") || strncmp(g, "gguf/", 5) || !ends_with(g, ".gguf") || stat(ga, &st) || !S_ISREG(st.st_mode))
         return reply(out, false, false, "模型路径不合法或不存在", 400);
-    if (z[0] && strcmp(z, "none")) {
+    if (!z[0] || !strcmp(z, "auto")) {
+        char *sc[MAX_SIDECARS];
+        const int ns = list_sidecars(ga, sc, MAX_SIDECARS);
+        int pick = -1;
+        for (int i = 0; i < ns; i++) if (pick < 0 && strstr(sc[i], "restore")) pick = i;
+        if (pick < 0 && ns > 0) pick = 0;
+        if (pick >= 0) {
+            snprintf(za, sizeof za, "%s", sc[pick]);
+            snprintf(z, sizeof z, "%s", tr_rel(za));
+        }
+        for (int i = 0; i < ns; i++) free(sc[i]);
+    } else if (strcmp(z, "none") != 0) {
         const char *gs = strrchr(g, '/'), *zs = strrchr(z, '/');
         snprintf(za, sizeof za, "%s/%s", tr_root, z);
         const bool same_dir = zs && gs && zs - z == gs - g && !strncmp(z, g, (size_t)(gs - g));
         const bool prefix = same_dir && !strncmp(zs + 1, gs + 1, strlen(gs + 1) - 5) && zs[1 + strlen(gs + 1) - 5] == '-';
         if (!tr_clean(z, "._/-") || strstr(z, "..") || !prefix || !is_sidecar_dir(za))
-            return reply(out, false, false, "侧车目录不是这个模型的(要与 GGUF 同目录、同名前缀, 里面有 gr_L*.bin)", 400);
+            return reply(out, false, false, "插件目录与该模型不匹配", 400);
     }
     const tr_model_phase mp = tr_model_state();
-    if (mp == TR_MODEL_STARTING || mp == TR_MODEL_STOPPING) return reply(out, false, false, "正在加载模型, 等它装完", 409);
+    if (mp == TR_MODEL_STARTING || mp == TR_MODEL_STOPPING) return reply(out, false, false, "正在启动模型, 请稍候", 409);
     char lg[TR_PATH * 2 + 8], lz[TR_PATH * 2 + 8], lp[TR_PATH * 2 + 8], lc[TR_PATH * 2 + 8], serr[256]; int pending = 0;
     const bool live = tr_model_live();
     current_quad(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp, lc, sizeof lc, &pending, serr, sizeof serr);
     if (live && !strcmp(tr_rel(lg), g) && !strcmp(lz[0] ? tr_rel(lz) : "none", strcmp(za, "none") ? z : "none"))
-        return reply(out, false, false, "已经在用这一套(只换侧车/后训练件在聊天页切, 不用重装)", 409);
-    /* ③④ 只在 ①② 没变时留着: 它们是对着那份 ② 训的, 换了 ② 还挂着它, 起服会被引擎拒; 换了 ①/② 时 ④ 若有配得上的校准件则默认开启 */
-    char pg[TR_PATH * 2 + 8], pz[TR_PATH * 2 + 8], ppt[TR_PATH * 2 + 8], pcal[TR_PATH * 2 + 8], have[40], def_cal[TR_PATH + 600] = "";
+        return reply(out, false, false, "该模型已经在运行", 409);
+    /* ③④ 只在 ①② 没变时留着: 它们是对着那份 ② 训的; 未指定时自动挂载随 1214 包附带的增强组件 */
+    char pg[TR_PATH * 2 + 8], pz[TR_PATH * 2 + 8], ppt[TR_PATH * 2 + 8], pcal[TR_PATH * 2 + 8], have[40];
+    char def_pt[TR_PATH * 2 + 8] = "", def_cal[TR_PATH * 2 + 8] = "";
     tr_pick_read_all(pg, sizeof pg, pz, sizeof pz, ppt, sizeof ppt, pcal, sizeof pcal);
     const bool keep_pt = !strcmp(pg, ga) && !strcmp(pz, za);
     if (!keep_pt) {
         if (strcmp(za, "none")) sidecar_fnv(za, have, sizeof have);
         else snprintf(have, sizeof have, "%016llx 0", (unsigned long long)DS4_GR_FNV_SEED);
-        tr_best_cal_for(have, def_cal, sizeof def_cal);
+        tr_best_bundled_pt(ga, "posttrain-restore", have, def_pt, sizeof def_pt);
+        if (!tr_best_bundled_pt(ga, "posttrain-cal", have, def_cal, sizeof def_cal))
+            tr_best_cal_for(have, def_cal, sizeof def_cal);
     }
+    const char *pt_use = keep_pt ? ppt : (def_pt[0] ? def_pt : NULL);
     const char *cal_use = keep_pt ? pcal : (def_cal[0] ? def_cal : NULL);
-    if (!tr_pick_write(ga, za, keep_pt ? ppt : NULL, cal_use, err, sizeof err)) return reply(out, false, false, err, 500);
+    if (!tr_pick_write(ga, za, pt_use, cal_use, err, sizeof err)) return reply(out, false, false, err, 500);
     tr_job_info j; tr_job_status(&j);
     if (j.active) return reply(out, true, true, "", 200);   /* 训练中: 只记下, 训完按它装回来 */
     /* 模型子进程在: 先停它再起新的(只能装一份); 不在: 直接起 */

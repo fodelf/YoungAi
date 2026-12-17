@@ -13,7 +13,7 @@ bool parse_chat_request(ds4_engine *e, server *s, const char *body, int def_toke
     bool got_messages = false;
     bool tool_choice_none = false;
     bool got_thinking = false;
-    bool thinking_enabled = false;   /* 默认不思考(2026-09-30, 见 request_init 的注释); 显式 thinking/think/reasoning_effort/别名才开 */
+    bool thinking_enabled = true;    /* 默认开启思考(high); 显式 thinking=disabled / think=false / reasoning_effort=none / model=deepseek-chat 可关闭 */
     ds4_think_mode reasoning_effort = DS4_THINK_HIGH;
     chat_msgs msgs = {0};
     char *tool_schemas = NULL;

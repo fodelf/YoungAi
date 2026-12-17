@@ -12,7 +12,7 @@
  * 守门只决定"问不问"; 真正能碰什么由 asst_guard_spec 给出的沙盒规则决定, 两层互不信任。
  * 最后一道(10-15, 计划模式 docs/assistant_plan.md §3.3): 这段对话是等用户按"开始"的计划时, 会动东西的(写/run/通知/手机/交出去的设备动作)一律拒、不弹卡 ——
  *   "开始"这个决定在计划卡上做一次, 不该散到每张审批卡上; 也不放 run: 它在沙盒里但会改工作区, "按开始之前什么都没动"一条都不例外用户才敢放着不管。 */
-#include "../assistant/asst_internal.h"
+#include "../assistant/asst_project.h"
 #include <strings.h>
 
 bool asst_policy_run(void);
@@ -54,22 +54,40 @@ static const char *hard_warn(const char *cmd) {
     return NULL;
 }
 
+static bool git_sensitive(const char *path, const char *proj_root) {
+    if (!proj_root[0]) return false;
+    char hk[ASST_PATH + 32], cf[ASST_PATH + 32];
+    snprintf(hk, sizeof hk, "%.980s/.git/hooks", proj_root);
+    snprintf(cf, sizeof cf, "%.980s/.git/config", proj_root);
+    return asst_under(path, hk) || !strcmp(path, cf);
+}
+
 static void guard_file(const char *sid, bool write, const char *tool, const char *args, asst_gres *r) {
     char *in = NULL;
     asst_jstr(args, "path", &in);
     snprintf(r->cls, sizeof r->cls, "%s", write ? "write" : "read");
     r->rw = write;
-    if (!asst_path_resolve(in && in[0] ? in : "", r->path, sizeof r->path)) { free(in); set(r, ASST_DENY, "path too long or unresolvable"); return; }
+    char work[ASST_PATH], scratch[ASST_PATH]; asst_project proj;
+    asst_session_roots(sid, work, sizeof work, scratch, sizeof scratch, &proj);
+    const bool has_proj = proj.id[0] != 0;
+    if (!asst_path_resolve_at(work, in && in[0] ? in : "", r->path, sizeof r->path)) { free(in); set(r, ASST_DENY, "path too long or unresolvable"); return; }
     free(in);
     /* 技能文件夹: 读放行(用户装的做法说明和脚本, 模型就是要读它们), 写一律拒 —— 模型能改自己的技能, 网页里一句注入就能长期住进去; 改要在页面"技能"tab 里改 */
     if (asst_skills[0] && asst_under(r->path, asst_skills)) {
         if (write) set(r, ASST_DENY, "skills are read-only for tools; the user edits them in the Skills tab"); else set(r, ASST_ALLOW, "inside an installed skill (read-only)");
         return;
     }
-    if (asst_under(r->path, asst_root) && !asst_under(r->path, asst_ws)) { set(r, ASST_DENY, "this is the assistant's own control folder (token, policy, approvals, sessions); it cannot be read or changed by tools"); return; }
-    const bool dir_target = !strcmp(tool, "list_dir") || !strcmp(tool, "search_files");
+    if (asst_under(r->path, asst_root) && (has_proj || !asst_under(r->path, asst_ws))) { set(r, ASST_DENY, "this is the assistant's own control folder (token, policy, approvals, sessions); it cannot be read or changed by tools"); return; }
+    const bool dir_target = !strcmp(tool, "list_dir") || !strcmp(tool, "search_files") || !strcmp(tool, "find_files");
     if (dir_target && !write) snprintf(r->target, sizeof r->target, "%s", r->path); else dirname_of(r->path, r->target, sizeof r->target);
-    if (asst_under(r->path, asst_ws)) { set(r, ASST_ALLOW, "inside workspace"); return; }
+    if (has_proj && asst_under(r->path, work)) {
+        if (write && git_sensitive(r->path, work)) { r->once_only = true; r->warn = true; set(r, ASST_ASK, "modify .git/hooks or .git/config inside project"); return; }
+        if (write && !strcmp(proj.perm, "readonly")) { set(r, ASST_DENY, "project is in read-only mode"); return; }
+        if (write && !strcmp(proj.perm, "ask")) { set(r, ASST_ASK, "write inside project (ask mode)"); return; }
+        set(r, ASST_ALLOW, "inside project");
+        return;
+    }
+    if (!has_proj && asst_under(r->path, asst_ws)) { set(r, ASST_ALLOW, "inside workspace"); return; }
     if (sensitive(r->path)) { r->once_only = true; r->warn = true; set(r, ASST_ASK, write ? "write into a credentials/browser-profile folder" : "read a credentials/browser-profile folder"); return; }
     const bool web = meta_flag(sid, "taint_web");
     if (write && web) { r->once_only = true; set(r, ASST_ASK, "write outside workspace after reading web content (possible prompt injection)"); return; }
@@ -127,20 +145,25 @@ static void guard_decide(const char *sid, const char *tool, const char *args, as
         else if (ps.hit) {
             snprintf(r->cls, sizeof r->cls, "pay"); r->once_only = true; r->warn = true;
             asst_pay_extra(&ps, r->extra, sizeof r->extra);
-            char why[sizeof r->reason]; snprintf(why, sizeof why, "payment: %s", ps.why); set(r, ASST_ASK, why);
+            char why[sizeof r->reason]; snprintf(why, sizeof why, "payment: %.230s", ps.why); set(r, ASST_ASK, why);
         } else set(r, ASST_ALLOW, "virtual phone (danger mode on)");
         return;
     }
-    if (!strcmp(tool, "read_file") || !strcmp(tool, "list_dir") || !strcmp(tool, "search_files") || !strcmp(tool, "view_image") || !strcmp(tool, "view_file")) { guard_file(sid, false, tool, args, r); return; }
-    if (!strcmp(tool, "write_file") || !strcmp(tool, "edit_file") || asst_office_tool(tool) || !strcmp(tool, "make_video") || !strcmp(tool, "render_image") || !strcmp(tool, "edit_image")) { guard_file(sid, true, tool, args, r); return; }   /* 产出工具 = 写一个文件, 守门口径与 write_file 同 */
-    if (!strcmp(tool, "run")) {   /* 沙盒里跑, 不审批(10-12 用户: "确保在沙箱当中, 暂时不要审批"): 安全靠沙盒不靠审批 —— 没网络就没有外送通道, 只能写工作区且 .trash 留旧版; 污点态也不降级。
+    if (!strcmp(tool, "read_file") || !strcmp(tool, "list_dir") || !strcmp(tool, "search_files") || !strcmp(tool, "find_files") || !strcmp(tool, "view_image") || !strcmp(tool, "view_file")) { guard_file(sid, false, tool, args, r); return; }
+    if (!strcmp(tool, "write_file") || !strcmp(tool, "edit_file") || !strcmp(tool, "delete_file") || asst_office_tool(tool) || !strcmp(tool, "make_video") || !strcmp(tool, "render_image") || !strcmp(tool, "edit_image")) { guard_file(sid, true, tool, args, r); return; }   /* 产出工具 = 写一个文件, 守门口径与 write_file 同 */
+    if (!strcmp(tool, "run")) {   /* 沙盒里跑, 不审批(10-12 用户: "确保在沙箱当中, 暂时不要审批"): 安全靠沙盒不靠审批 —— 没网络就没有外送通道, 只能写工作区/项目区且 .trash 留旧版; 污点态也不降级。
                                    * 硬警告词只标红进审计(它在沙盒里本来就碰不到工作区以外); 像密文的仍拒: 密码不该出现在审计流水里 */
-        snprintf(r->cls, sizeof r->cls, "exec"); snprintf(r->path, sizeof r->path, "%s", asst_ws); snprintf(r->target, sizeof r->target, "run");
+        char work[ASST_PATH], scratch[ASST_PATH]; asst_project proj;
+        asst_session_roots(sid, work, sizeof work, scratch, sizeof scratch, &proj);
+        const bool has_proj = proj.id[0] != 0;
+        snprintf(r->cls, sizeof r->cls, "exec"); snprintf(r->path, sizeof r->path, "%s", work); snprintf(r->target, sizeof r->target, "run");
         char *cmd = NULL; asst_jstr(args, "command", &cmd);
-        if (!asst_policy_run()) set(r, ASST_DENY, "run is turned off; the user can turn it on in the Activity tab");
+        if (!asst_policy_run()) set(r, ASST_DENY, "run is turned off; the user can turn it on in Settings");
+        else if (has_proj && !strcmp(proj.perm, "readonly")) set(r, ASST_DENY, "project is in read-only mode; shell commands are disabled");
         else if (!cmd || !cmd[0]) set(r, ASST_DENY, "run requires command");
         else if (asst_secret_like(cmd)) set(r, ASST_DENY, "the command contains something that looks like a password, key or card number");
-        else { r->warn = hard_warn(cmd) != NULL; set(r, ASST_ALLOW, "sandboxed command (workspace only, no network)"); }
+        else if (has_proj && !strcmp(proj.perm, "ask")) { r->once_only = true; r->warn = hard_warn(cmd) != NULL; set(r, ASST_ASK, "run command inside project (ask mode)"); }
+        else { r->warn = hard_warn(cmd) != NULL; set(r, ASST_ALLOW, has_proj ? "sandboxed command (project only, no network)" : "sandboxed command (workspace only, no network)"); }
         free(cmd); return;
     }
     if (!strcmp(tool, "web_search") || !strcmp(tool, "visit_page")) {
@@ -191,22 +214,29 @@ static void guard_decide(const char *sid, const char *tool, const char *args, as
 }
 
 void asst_guard_mark(const char *sid, const char *cls, const char *path) {
+    char work[ASST_PATH], scratch[ASST_PATH];
+    asst_session_roots(sid, work, sizeof work, scratch, sizeof scratch, NULL);
     if (!strcmp(cls, "web") || !strcmp(cls, "phone") || !strcmp(cls, "pay")) { if (!meta_flag(sid, "taint_web")) asst_meta_set(sid, "taint_web", "true"); }   /* 手机屏幕上的字和网页一样是别人写的 */
     else if (!strcmp(cls, "db")) { if (!meta_flag(sid, "taint_priv")) asst_meta_set(sid, "taint_priv", "true"); }   /* 库里的是用户自己的数据, 和读工作区外的私有文件同级 */
-    else if ((!strcmp(cls, "read") || !strcmp(cls, "exec")) && path && !asst_under(path, asst_ws) && !(asst_skills[0] && asst_under(path, asst_skills))) { if (!meta_flag(sid, "taint_priv")) asst_meta_set(sid, "taint_priv", "true"); }   /* 技能是用户装的, 读它不算读私有文件 */
+    else if ((!strcmp(cls, "read") || !strcmp(cls, "exec")) && path && !asst_under(path, work) && !(asst_skills[0] && asst_under(path, asst_skills))) { if (!meta_flag(sid, "taint_priv")) asst_meta_set(sid, "taint_priv", "true"); }   /* 技能是用户装的, 读它不算读私有文件 */
 }
 
-void asst_guard_spec(const asst_gres *r, bool exec, asst_sbx_spec *sp) {
+void asst_guard_spec_for(const char *sid, const asst_gres *r, bool exec, asst_sbx_spec *sp) {
     memset(sp, 0, sizeof *sp);
     sp->timeout_s = exec ? 0 : 30;   /* exec 的超时由调用方按 bash 参数设 */
     sp->exec = exec;
-    asst_sbx_add(sp, true, asst_ws);
+    char work[ASST_PATH], scratch[ASST_PATH]; asst_project proj;
+    asst_session_roots(sid, work, sizeof work, scratch, sizeof scratch, &proj);
+    asst_sbx_add(sp, true, work);
+    if (proj.id[0] && strcmp(scratch, work)) asst_sbx_add(sp, true, scratch);
     if (asst_skills[0]) asst_sbx_add(sp, false, asst_skills);   /* 技能文件夹只读: run 能跑里面的脚本、read_file 能读参考资料, 写不进去 */
     char d[ASST_PATH]; bool w;
     for (int i = 0; asst_policy_dir(i, d, sizeof d, &w); i++) asst_sbx_add(sp, w, d);
-    if (exec || !r->path[0] || asst_under(r->path, asst_ws)) return;
+    if (exec || !r->path[0] || asst_under(r->path, work)) return;
     /* 这一次点名的目标: 读 = 它本身; 写 = 它最近一个存在的上级目录(要在里面建临时文件再 rename) */
     if (!r->rw) { asst_sbx_add(sp, false, r->path); return; }
     char p[ASST_PATH]; snprintf(p, sizeof p, "%s", r->path);
     for (;;) { char *sl = strrchr(p, '/'); if (!sl || sl == p) break; *sl = 0; if (asst_sbx_add(sp, true, p)) break; }
 }
+
+void asst_guard_spec(const asst_gres *r, bool exec, asst_sbx_spec *sp) { asst_guard_spec_for(NULL, r, exec, sp); }

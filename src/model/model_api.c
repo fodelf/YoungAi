@@ -191,7 +191,7 @@ static int api_upload(const tr_req *rq, ds4_buf *out) {
  * 登录闸只拦 /api/ 与 /metrics, 这些文件不用登录也能拿(浏览器装 PWA、取图标时不会带登录票) */
 static const struct { const char *url, *file, *ctype; } STATIC_FILES[] = {
     { "/logo.jpg", "logo.jpg", "image/jpeg" },
-    { "/favicon.ico", "logo.jpg", "image/jpeg" },
+    { "/favicon.ico", "icon-192.png", "image/png" },
     { "/manifest.webmanifest", "manifest.webmanifest", "application/manifest+json" },
     { "/sw.js", "sw.js", "text/javascript; charset=utf-8" },
     { "/icon-192.png", "icon-192.png", "image/png" },

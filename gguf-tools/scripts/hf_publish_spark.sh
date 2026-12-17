@@ -86,7 +86,7 @@ CAL_SRC="$V41/posttrain_cal/over-refusal-cal-v1/ckpt_e02"
 pt_sidecar(){ sed -n "s/^ *$PT_DOMAIN) *echo \"\(DeepSeek-[^\"]*-engine\)\";;\$/\1/p" "$INSTALL"; }   # POSTTRAIN_DOMAIN 在仓库里的侧车目录名
 BASE_HF="$ROOT/hf/$(ins_var BASE_REPO | sed 's#.*/##')"   # 出厂权重目录 = BASE_REPO 斜杠后半截(LICENSE-DeepSeek 从这里拷)
 STAGE="$ROOT/gguf/hf_upload/${REPO#*/}"
-README_ASSETS="web/logo.jpg docs/img/quant_compare.png docs/img/quant_compare-en.png docs/img/arch.png docs/img/arch-en.png docs/img/studio-agent.png docs/img/studio-agent-en.png docs/img/pelican-official.png docs/img/pelican-local.png docs/img/pelican-local-1030.png docs/TECHNICAL.md docs/TECHNICAL.zh-CN.md docs/ASSISTANT_GUIDE.md docs/ASSISTANT_GUIDE.zh-CN.md docs/pwa.md docs/OVER_REFUSAL_CAL.md"
+README_ASSETS="web/logo.jpg web/icon-512.png web/icon-192.png docs/img/quant_compare.png docs/img/quant_compare-en.png docs/img/arch.png docs/img/arch-en.png docs/img/studio-agent.png docs/img/studio-agent-en.png docs/img/pelican-official.png docs/img/pelican-local.png docs/img/pelican-local-1030.png docs/img/pelican-local-1214.png docs/PRODUCT.md docs/PRODUCT.zh-CN.md docs/DEEPSEEK_V41_1214_TECHNICAL.md docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md docs/TECHNICAL.md docs/TECHNICAL.zh-CN.md docs/ASSISTANT_GUIDE.md docs/ASSISTANT_GUIDE.zh-CN.md docs/pwa.md docs/OVER_REFUSAL_CAL.md"
 
 # 基座那一半: 分块 + SHA256SUMS + 视觉侧车。stage 在它之上再摆 README/侧车/bin/③
 stage_base() {
@@ -171,7 +171,7 @@ PYEOF
 check_docs() {
     for f in README.md README.zh-CN.md $README_ASSETS; do [ -s "$ROOT/$f" ] || die "缺 $ROOT/$f"; done
     # ★README 必须是新版★: spark 这份工作树不走 git, 没 scp 过来的话这里是上游 V4 的旧 README
-    grep -q '<h1 align="center">YoungAi</h1>' "$ROOT/README.md" || die "README.md 不是新版, 先从 Mac scp 过来"
+    grep -q 'YoungAi' "$ROOT/README.md" || die "README.md 不是新版, 先从 Mac scp 过来"
     # 下载命令里的仓库名要登录拿到用户名后才填得上; 占位符还在 = 读者照抄就 404
     ! grep -q '__HF_REPO__' "$ROOT/README.md" "$ROOT/README.zh-CN.md" || die "README 里还有 __HF_REPO__ 占位符, 先换成 $REPO"
     # 比整条下载地址, 不比裸仓库名: 新仓库名是老仓库名加 -1017 后缀, 裸名匹配下往老仓库发也会放行

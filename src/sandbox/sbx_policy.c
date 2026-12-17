@@ -18,12 +18,13 @@ bool asst_under(const char *path, const char *root) {
 }
 
 /* 先拼成绝对路径并按字面解 . 与 .., 再把"存在的最长前缀"realpath(软链就地解开), 不存在的尾巴原样接上(写新文件) */
-bool asst_path_resolve(const char *in, char *out, size_t n) {
+bool asst_path_resolve_at(const char *base, const char *in, char *out, size_t n) {
+    const char *root = base && base[0] ? base : asst_ws;
     char abs[ASST_PATH * 2];
-    if (!in || !in[0]) snprintf(abs, sizeof abs, "%s", asst_ws);
+    if (!in || !in[0]) snprintf(abs, sizeof abs, "%s", root);
     else if (in[0] == '~' && (in[1] == 0 || in[1] == '/')) snprintf(abs, sizeof abs, "%s%s", asst_home, in + 1);
     else if (in[0] == '/') snprintf(abs, sizeof abs, "%s", in);
-    else snprintf(abs, sizeof abs, "%s/%s", asst_ws, in);
+    else snprintf(abs, sizeof abs, "%s/%s", root, in);
     char norm[ASST_PATH * 2] = ""; size_t nl = 0;
     for (char *s = abs, *tok; (tok = strsep(&s, "/")); ) {
         if (!tok[0] || !strcmp(tok, ".")) continue;
@@ -47,6 +48,8 @@ bool asst_path_resolve(const char *in, char *out, size_t n) {
         *sl = 0; cut = (size_t)(sl - probe);
     }
 }
+
+bool asst_path_resolve(const char *in, char *out, size_t n) { return asst_path_resolve_at(asst_ws, in, out, n); }
 
 static bool dir_contains_root(const char *dir) { return asst_under(asst_root, dir); }
 

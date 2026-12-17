@@ -44,9 +44,31 @@
 
 *DGX Spark 本地完整栈实测生成（`DeepSeek-V4.1-Flash-1214`，提示词：“创建一个HTML，内容是SVG绘制一个鹈鹕骑自行车的2D动画”，单文件 `29.2 KB`、`46.6 tok/s`，Chrome Headless 零报错通过动画审计）。*
 
-## 快速开始
+## 客户端下载与快速开始
 
-一键下载、校验并启动（原生支持 **NVIDIA DGX Spark CUDA 13** 与 **128 GB Apple Silicon Mac Metal**，免编译开箱即用）：
+### 1. 桌面客户端与完整工作台包（`v0.6.0`，免编译）
+
+前往 [GitHub Releases `v0.6.0`](https://github.com/fodelf/YoungAi/releases/tag/v0.6.0) 下载（校验清单：[`ds4-client-sha256sums.txt`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-sha256sums.txt)）：
+
+| 平台 | 独立桌面客户端（`ds4-client`） | 一体化完整工作台包（含桌面端 + 后端服务 + 模型下载与本地编程 Agent） |
+|---|---|---|
+| **DGX Spark（`Linux aarch64` · CUDA 13）** | [`ds4-client-linux-arm64`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-linux-arm64) | [`youngai-linux-aarch64-20261217.tar.gz`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/youngai-linux-aarch64-20261217.tar.gz)（[`.sha256`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/youngai-linux-aarch64-20261217.tar.gz.sha256)） |
+| **Apple Silicon Mac（`darwin-arm64` · Metal）** | [`ds4-client-darwin-arm64`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-darwin-arm64) | [`youngai-darwin-arm64-20261217.tar.gz`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/youngai-darwin-arm64-20261217.tar.gz)（[`.sha256`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/youngai-darwin-arm64-20261217.tar.gz.sha256)） |
+| **Intel Mac（`darwin-amd64`）** | [`ds4-client-darwin-amd64`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-darwin-amd64) | — |
+| **Linux `x86_64`（`amd64`）** | [`ds4-client-linux-amd64`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-linux-amd64) | — |
+| **Windows `x64`（WebView2）** | [`ds4-client-windows-amd64.exe`](https://github.com/fodelf/YoungAi/releases/download/v0.6.0/ds4-client-windows-amd64.exe) | — |
+
+```sh
+tar xzf youngai-*.tar.gz && cd youngai-*
+./ds4-client --install-desktop   # Linux 可选：安装桌面快捷方式与应用菜单图标
+./ds4-client                     # 打开桌面工作台，界面内一键下载 1214 模型并开启助手/本地编程
+```
+
+*单独下载的 `ds4-client-*` 启动后会自动连接本机正在运行的 `ds4-train`（`127.0.0.1:8000`），或与 `ds4-train` / `web/` 放在同目录下独立启动。*
+
+### 2. 命令行 / API 一键部署
+
+一键下载、校验并启动模型服务（原生支持 **NVIDIA DGX Spark CUDA 13** 与 **128 GB Apple Silicon Mac Metal**，免编译开箱即用）：
 
 ```sh
 curl -fsSL https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh

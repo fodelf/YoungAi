@@ -5,7 +5,7 @@
  * ★.html 一律按 text/plain 给★: 这个接口和工作台同源, 模型写的网页若按 text/html 返回, 里面的脚本就能拿登录票、打 /api 下所有接口(提示注入 → 网页 → 接管工作台)。
  *   要"打开"网页版报告, 页面走下载/分享, 由系统用别的浏览器上下文开。
  * 上传(pick_file 的答复)走原始体, 不用 base64: 64 MiB 的照片 base64 会多 1/3 还要再解一遍。文件名只留安全字符, 重名加 -2 -3。 */
-#include "asst_internal.h"
+#include "asst_project.h"
 #include <strings.h>
 #include <sys/stat.h>
 
@@ -108,6 +108,7 @@ static void try_path(const char *cand, size_t n, ds4_buf *out, int *k, char seen
 }
 /* 回答里写得像工作区文件(词尾 ASCII 段 + 产出类扩展名)却不存在的: 校验相的一条事实(asst_verify.c)。只认模型可能产出的扩展名, bing.com / v1.0 这类不算;
  * 这是启发式, 所以只拿它"摆事实", 模型可以说明为什么那不是文件 */
+static const char *scan_root;
 static void try_missing(const char *cand, size_t n, ds4_buf *out, int *k, char seen[][ASST_PATH], int cap) {
     static const char *EXT[] = { "html", "htm", "svg", "png", "jpg", "jpeg", "gif", "webp", "pdf", "docx", "xlsx", "pptx", "md", "txt", "csv", "json", "mp4", "py", "js", "sh", "ts", "wav", "mp3", "zip", NULL };
     while (n && cand[n - 1] == '.') n--;
@@ -120,7 +121,7 @@ static void try_missing(const char *cand, size_t n, ds4_buf *out, int *k, char s
     char in[ASST_PATH], path[ASST_PATH]; memcpy(in, cand, n); in[n] = 0;
     if (!strncmp(in, "sandbox:", 8)) memmove(in, in + 8, strlen(in + 8) + 1);
     struct stat st;
-    if (asst_path_resolve(in, path, sizeof path) && !stat(path, &st)) return;   /* 存在(工作区里或外) → 不是"不存在" */
+    if (asst_path_resolve_at(scan_root && scan_root[0] ? scan_root : asst_ws, in, path, sizeof path) && !stat(path, &st)) return;   /* 存在(工作区/项目区里或外) → 不是"不存在" */
     for (int i = 0; i < *k; i++) if (!strcmp(seen[i], in)) return;
     snprintf(seen[*k], ASST_PATH, "%s", in);
     ds4_buf_puts(out, (*k)++ ? "," : "["); ds4_json_escape(out, in);
@@ -143,5 +144,6 @@ static char *scan_answer(const char *answer, void (*fn)(const char *, size_t, ds
     ds4_buf_putc(&out, ']');
     return ds4_buf_take(&out);
 }
-char *asst_file_mentioned(const char *answer) { return scan_answer(answer, try_path); }
-char *asst_file_mentioned_missing(const char *answer) { return scan_answer(answer, try_missing); }
+char *asst_file_mentioned(const char *answer) { scan_root = NULL; return scan_answer(answer, try_path); }
+char *asst_file_mentioned_missing(const char *answer) { scan_root = NULL; return scan_answer(answer, try_missing); }
+char *asst_file_mentioned_missing_at(const char *root, const char *answer) { scan_root = root; char *r = scan_answer(answer, try_missing); scan_root = NULL; return r; }

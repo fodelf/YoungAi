@@ -62,6 +62,7 @@ gguf-tools/zrec_to_zchain
 # 编译产物
 route_alpha_set
 /gguf-tools/quantize/v41_to_gguf
+/gguf-tools/quantize/qwen4_to_gguf
 /gguf-tools/tts/onnx_to_gguf
 /ds4_tts_test
 /gguf-tools/amp/finetune_solve
@@ -123,6 +124,9 @@ tests/asst/fake/
 /ds4-seg
 /ds4_image_test
 /ds4_seg_test
+/ds4-client
+/ds4-client.exe
+/ds4_client_test
 
 # unsloth 口径基准: LCB 私有用例 290 MB, 本机 bench_prep.py 从 HF 现生成, 不进仓库
 gguf-tools/bench/data/lcb_tests.jsonl

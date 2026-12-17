@@ -12,6 +12,7 @@
 #define ASST_LEDGER_SCAN_MAX 20000     /* run 前后扫工作区的条目上限: 超了只记"没扫全" */
 typedef struct { char rel[ASST_PATH]; char by[24]; int wrote_at, seen_at; long size; } asst_ledger_item;   /* rel = 工作区相对路径; by = 写它的工具; *_at = 第几次工具调用(从 1 数, 0 = 没有) */
 typedef struct {
+    char root[ASST_PATH]; bool is_project;
     asst_ledger_item it[ASST_LEDGER_MAX]; int n; bool more;
     struct { char name[32]; int count; } tool[ASST_LEDGER_TOOLS]; int ntool;
     int step;            /* 这一趟到现在的工具调用次数 */
@@ -19,8 +20,10 @@ typedef struct {
     int rounds;          /* 已发几条校验事实消息 */
 } asst_ledger;
 void asst_ledger_init(asst_ledger *l);
+void asst_ledger_init_at(asst_ledger *l, const char *root, bool is_project);
 void asst_ledger_note(asst_ledger *l, const char *tool, const asst_gres *g, const char *result, bool ok);   /* 每次工具调用后: 记次数; 产出工具成功 → 记产物; 看的工具 → 记看过 */
 void *asst_ledger_snap(void);                                          /* run 之前: 工作区快照(mtime + size), 之后交给 asst_ledger_diff */
+void *asst_ledger_snap_at(const char *root, bool is_project);
 void asst_ledger_diff(asst_ledger *l, void *before, const char *by);  /* run 之后: 新增/改动的文件进账(by = 工具名), 释放快照 */
 char *asst_verify_note(asst_ledger *l, const char *answer);           /* 模型想收口时: 有要核的事且轮数没到 → 事实消息(malloc), 否则 NULL */
 char *asst_file_mentioned_missing(const char *answer);                /* 回答里写得像工作区文件却不存在的 → JSON 数组(asst_file.c); 没有 NULL */

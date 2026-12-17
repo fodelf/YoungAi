@@ -3,7 +3,7 @@
  *   audit.jsonl(每次工具调用一行) · policy.json · approvals.jsonl · memory/ · workspace/ · token
  * 为什么 system 冻结成文件: 中途记忆变了也不重渲染, 会话内 KV 前缀永远命中(变一次 = 整段重预填, 12k 上下文 ~15 s)。
  * 锁: 文件追加用 fmu; 追加完在 asst_mu 下广播 asst_cv(SSE 线程与等审批的工人线程都睡在它上面)。调用方不许拿着 asst_mu 调这里。 */
-#include "asst_internal.h"
+#include "asst_project.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -88,7 +88,7 @@ void asst_spath(const char *id, const char *file, char *out, size_t n) { snprint
 
 static void meta_write(const char *id, const char *body) { char p[ASST_PATH + 64]; asst_spath(id, "meta.json", p, sizeof p); asst_write_file(p, body, strlen(body), 0600); }
 
-bool asst_session_new(char id[ASST_ID_LEN + 1], const char *title, const char *first_msg, int sys_flags) {
+bool asst_session_new_ex(char id[ASST_ID_LEN + 1], const char *title, const char *first_msg, int sys_flags, const asst_project *proj) {
     unsigned char rnd[6]; const int fd = open("/dev/urandom", O_RDONLY);
     if (fd < 0 || read(fd, rnd, sizeof rnd) != (ssize_t)sizeof rnd) { if (fd >= 0) close(fd); return false; }
     close(fd);
@@ -98,13 +98,21 @@ bool asst_session_new(char id[ASST_ID_LEN + 1], const char *title, const char *f
     ds4_buf m = {0};
     const long now = (long)time(NULL);
     ds4_buf_puts(&m, "{\"title\":"); ds4_json_escape(&m, title ? title : "");
+    if (proj && proj->id[0]) {
+        ds4_buf_puts(&m, ",\"project\":"); ds4_json_escape(&m, proj->id);
+        ds4_buf_puts(&m, ",\"mode\":\"code\"");
+    }
     ds4_buf_printf(&m, ",\"created\":%ld,\"updated\":%ld,\"taint_web\":false,\"taint_priv\":false}", now, now);
     meta_write(id, m.ptr); ds4_buf_free(&m);
-    char *sys = asst_system_prompt(first_msg, sys_flags);
+    char *sys = (proj && proj->id[0]) ? asst_code_system_prompt(first_msg, proj, sys_flags) : asst_system_prompt(first_msg, sys_flags);
     char p[ASST_PATH + 64]; asst_spath(id, "system.txt", p, sizeof p);
     const bool ok = asst_write_file(p, sys, strlen(sys), 0600);
     free(sys);
     return ok;
+}
+
+bool asst_session_new(char id[ASST_ID_LEN + 1], const char *title, const char *first_msg, int sys_flags) {
+    return asst_session_new_ex(id, title, first_msg, sys_flags, NULL);
 }
 
 long asst_ev(const char *id, const char *json) {
@@ -178,7 +186,7 @@ void asst_meta_set(const char *id, const char *key, const char *raw) {
     pthread_mutex_unlock(&fmu);
 }
 
-typedef struct { char id[ASST_ID_LEN + 1]; long updated; char *title; } sess_row;
+typedef struct { char id[ASST_ID_LEN + 1]; long updated; char *title, *project, *mode; } sess_row;
 static int cmp_upd(const void *a, const void *b) { const long x = ((const sess_row *)a)->updated, y = ((const sess_row *)b)->updated; return x < y ? 1 : x > y ? -1 : 0; }
 
 void asst_sessions_json(ds4_buf *b) {
@@ -194,6 +202,8 @@ void asst_sessions_json(ds4_buf *b) {
         if (!m) continue;
         r->updated = 0; asst_jint(m, "updated", &r->updated);
         r->title = NULL; asst_jstr(m, "title", &r->title);
+        r->project = NULL; asst_jstr(m, "project", &r->project);
+        r->mode = NULL; asst_jstr(m, "mode", &r->mode);
         free(m); n++;
     }
     if (dir) closedir(dir);
@@ -202,8 +212,11 @@ void asst_sessions_json(ds4_buf *b) {
     pthread_mutex_lock(&asst_mu);
     for (int i = 0; i < n; i++) {
         ds4_buf_printf(b, "%s{\"id\":\"%s\",\"updated\":%ld,\"state\":\"%s\",\"title\":", i ? "," : "", rows[i].id, rows[i].updated, asst_run_state(rows[i].id));
-        ds4_json_escape(b, rows[i].title ? rows[i].title : ""); ds4_buf_putc(b, '}');
-        free(rows[i].title);
+        ds4_json_escape(b, rows[i].title ? rows[i].title : "");
+        ds4_buf_puts(b, ",\"project\":"); ds4_json_escape(b, rows[i].project ? rows[i].project : "");
+        ds4_buf_puts(b, ",\"mode\":"); ds4_json_escape(b, rows[i].mode ? rows[i].mode : (rows[i].project && rows[i].project[0] ? "code" : "chat"));
+        ds4_buf_putc(b, '}');
+        free(rows[i].title); free(rows[i].project); free(rows[i].mode);
     }
     pthread_mutex_unlock(&asst_mu);
     ds4_buf_putc(b, ']');

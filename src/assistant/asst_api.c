@@ -7,7 +7,7 @@
  * 10-12 起工作台有登录(src/studio/studio_auth.c), 闸在主进程最前面, 走到这里的请求都已登录或带本机口令; 登录票(signed_in)在这里等同口令,
  *   所以从别的设备登录后不用再输一遍口令。①② 留着当第二道防线(ds4-server 不带登录, 将来谁把助理挂过去也不至于裸奔)。
  * 出错会怎样: 401/403 带一句原因。 */
-#include "asst_internal.h"
+#include "asst_project.h"
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -106,6 +106,33 @@ int asst_api(const asst_req *rq, ds4_buf *out, const char **ctype) {
         return 200;
     }
     if (!strcmp(r, "sessions")) { asst_sessions_json(out); return 200; }
+    if (!strcmp(r, "projects")) {
+        if (post) { if (!asst_project_op(rq->body, out, err, sizeof err)) return jerr(out, 400, err); return 200; }
+        asst_projects_json(out); return 200;
+    }
+    if (!strcmp(r, "projects/git")) {
+        char pid[ASST_ID_LEN + 8], br[8], fr[8];
+        asst_qget(rq->query, "id", pid, sizeof pid);
+        asst_qget(rq->query, "branches", br, sizeof br);
+        asst_qget(rq->query, "force", fr, sizeof fr);
+        asst_project proj;
+        if (!asst_project_get(pid, &proj)) return jerr(out, 404, "project not found");
+        asst_git_state_json(proj.id, proj.path, !strcmp(fr, "1"), !strcmp(br, "1"), out);
+        return 200;
+    }
+    if (!strcmp(r, "projects/diff")) {
+        char pid[ASST_ID_LEN + 8], rel[ASST_PATH];
+        asst_qget(rq->query, "id", pid, sizeof pid);
+        asst_qget(rq->query, "path", rel, sizeof rel);
+        asst_project proj;
+        if (!asst_project_get(pid, &proj)) return jerr(out, 404, "project not found");
+        if (!asst_git_diff_json(proj.path, rel, out, err, sizeof err)) return jerr(out, 400, err);
+        return 200;
+    }
+    if (!strcmp(r, "fs/browse")) {
+        char path[ASST_PATH]; asst_qget(rq->query, "path", path, sizeof path);
+        return asst_fs_browse(path, out);
+    }
     if (!strcmp(r, "memory")) {
         if (post) { if (!asst_memory_save(rq->body, err, sizeof err)) return jerr(out, 400, err); }
         asst_memory_json(out); return 200;
@@ -145,6 +172,17 @@ int asst_api(const asst_req *rq, ds4_buf *out, const char **ctype) {
         return asst_file_get(path, out, ctype);
     }
     if (!post) return jerr(out, 405, "use POST");
+    if (!strcmp(r, "projects/checkout")) {
+        char *pid = NULL, *br = NULL; bool create = false;
+        asst_jstr(rq->body, "id", &pid); asst_jstr(rq->body, "branch", &br); asst_jbool(rq->body, "create", &create);
+        asst_project proj;
+        if (!pid || !asst_project_get(pid, &proj)) { free(pid); free(br); return jerr(out, 404, "project not found"); }
+        const bool ok = asst_git_checkout(proj.path, br ? br : "", create, err, sizeof err);
+        free(pid); free(br);
+        if (!ok) return jerr(out, 400, err);
+        asst_git_state_json(proj.id, proj.path, true, true, out);
+        return 200;
+    }
     if (!strcmp(r, "policy")) { if (!asst_policy_op(rq->body, err, sizeof err)) return jerr(out, 400, err); ds4_buf_puts(out, "{\"ok\":true}"); return 200; }
     if (!strcmp(r, "preview")) {   /* 网页卡的预览/打开 {path} → {url}: /p/<口令>/… 由主进程接管钩子答(asst_preview.c); POST + 自定义头, 别的网站要不到口令 */
         char *path = NULL; asst_jstr(rq->body, "path", &path);
@@ -201,29 +239,32 @@ int asst_api(const asst_req *rq, ds4_buf *out, const char **ctype) {
     char *sid = NULL; asst_jstr(rq->body, "session", &sid);
     int code = 200;
     if (!strcmp(r, "send")) {
-        char *text = NULL, *client = NULL, *device = NULL, *kind = NULL;
-        asst_jstr(rq->body, "text", &text); asst_jstr(rq->body, "client", &client); asst_jraw(rq->body, "device", &device);
+        char *text = NULL, *client = NULL, *device = NULL, *kind = NULL, *proj_id = NULL;
+        asst_jstr(rq->body, "text", &text); asst_jstr(rq->body, "client", &client); asst_jraw(rq->body, "device", &device); asst_jstr(rq->body, "project", &proj_id);
         if (device) asst_jstr(device, "kind", &kind);
         char caps[256], apps[256], files[4096];
         name_list(rq->body, "caps", caps, sizeof caps, ','); name_list(rq->body, "apps", apps, sizeof apps, ',');   /* 页面报的能力表与 app 表: 只收 [a-z_] 的名字 */
         path_list(rq->body, files, sizeof files);
         const bool phone = kind && !strcmp(kind, "phone");
         char id[ASST_ID_LEN + 1];
+        asst_project proj; memset(&proj, 0, sizeof proj);
+        const bool want_proj = (!sid || !sid[0]) && proj_id && proj_id[0];
         if (!text || !text[0]) code = jerr(out, 400, "empty message");
         else if (sid && sid[0] && !asst_id_ok(sid)) code = jerr(out, 400, "bad session id");
+        else if (want_proj && !asst_project_get(proj_id, &proj)) code = jerr(out, 404, "project not found");
         else if (client && strlen(client) > 32) code = jerr(out, 400, "client id too long");
         else {
             if (sid && sid[0]) snprintf(id, sizeof id, "%s", sid);
             else {
-                const asst_tctx tc = { caps, apps, NULL, false };   /* 新会话的 system 按这条消息的工具表定: 能进用户别的 app 才带"设备与账号"记忆 */
-                const int fl = (phone ? ASST_SYS_PHONE : 0) | (asst_tools_reach(&tc) ? ASST_SYS_ENV : 0);
-                char t[64]; title_of(text, t, sizeof t); if (!asst_session_new(id, t, text, fl)) { free(text); free(sid); free(client); free(device); free(kind); return jerr(out, 500, "cannot create session"); }
+                const asst_tctx tc = { caps, apps, NULL, false, want_proj ? proj.id : NULL, want_proj ? proj.path : NULL };   /* 新会话的 system 按这条消息的工具表定 */
+                const int fl = (phone ? ASST_SYS_PHONE : 0) | (!want_proj && asst_tools_reach(&tc) ? ASST_SYS_ENV : 0);
+                char t[64]; title_of(text, t, sizeof t); if (!asst_session_new_ex(id, t, text, fl, want_proj ? &proj : NULL)) { free(text); free(sid); free(client); free(device); free(kind); free(proj_id); return jerr(out, 500, "cannot create session"); }
             }
             bool ahead = false;
             if (!asst_run_submit(id, text, device, client, caps, apps, files, &ahead, err, sizeof err)) code = jerr(out, 409, err);
-            else ds4_buf_printf(out, "{\"session\":\"%s\",\"queued\":%s}", id, ahead ? "true" : "false");
+            else ds4_buf_printf(out, "{\"session\":\"%s\",\"queued\":%s,\"project\":\"%s\"}", id, ahead ? "true" : "false", want_proj ? proj.id : "");
         }
-        free(text); free(client); free(device); free(kind);
+        free(text); free(client); free(device); free(kind); free(proj_id);
     } else if (!asst_id_ok(sid)) code = jerr(out, 400, "bad or missing session id");
     else if (!strcmp(r, "device")) {   /* 设备工具的文本答复(剪贴板内容 / 失败原因) */
         char *id = NULL, *data = NULL; bool ok = false;

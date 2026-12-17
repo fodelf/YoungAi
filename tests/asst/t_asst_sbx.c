@@ -62,7 +62,7 @@ static char *probe_kill(void *ud) { (void)ud; return strdup(kill(g_victim, SIGTE
 
 static char *bash(const char *cmd, int tmo, asst_sbx_rc *rc) {
     asst_sbx_spec sp = spec_ws(); sp.exec = true; sp.timeout_s = tmo + 3;
-    asst_bash_args a = { cmd, ws, tmo };
+    asst_bash_args a = { cmd, ws, tmo, NULL, NULL };
     char *out = NULL; *rc = asst_sbx_run(&sp, asst_bash_exec, &a, &out);
     return out;
 }
@@ -313,6 +313,7 @@ int main(int argc, char **argv) {
     printf("sandbox: %s\n", asst_sbx_kind());
     test_files(); test_net_signal(); test_bash(); test_fs_tools(); test_tool_args();
     g_fail += asst_test_logic(base);
+    { extern int asst_test_project(const char *base); g_fail += asst_test_project(base); }
     { extern int asst_test_memory(void); g_fail += asst_test_memory(); }   /* 记忆三类 + 交付卡(10-15): 在 logic 之后, 助理根目录与工作区已建好 */
     { extern int asst_test_image(void); g_fail += asst_test_image(); }     /* 改图工具(10-15): 合成图 recolor/crop/draw, 分割模型在就走它 */
     { extern int asst_test_preview(void); g_fail += asst_test_preview(); } /* 网页预览(10-16): 口令子树 / 越界 404 / CSP sandbox 头 */

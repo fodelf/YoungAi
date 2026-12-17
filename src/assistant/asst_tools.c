@@ -5,6 +5,7 @@
  * 执行点: MEM = 主进程直接写 memory/; SBX = asst_guard_spec 给的沙盒规则里 fork 子进程跑; NET = 火狐(tool_browser.c / tool_geo.c); DEV = 用户正在用的那台设备, 页面执行。
  * 可用条件按设备与本机稳定(报了能力 / 装了火狐), 不按 key 有无忽隐忽现: 模型会学到"这个工具有时候没有"然后自己绕路。
  * 网页正文太长时只给模型头 16 KB, 全文落工作区 .web/ 下, 模型要更多就 read_file 分页 —— 一页 900 KB 的正文直接塞进上下文是 30 万 token 的预填。 */
+#include "asst_project.h"
 #include "asst_verify.h"
 #include <sys/stat.h>
 #include <time.h>
@@ -46,8 +47,8 @@ static bool has_item(const char *list, const char *item) {   /* 逗号表整词�
 }
 
 static bool build_run(const asst_tctx *c, ds4_buf *b) {
-    (void)c;
-    ds4_buf_puts(b, "{\"type\":\"function\",\"function\":{\"name\":\"run\",\"description\":"); ds4_json_escape(b, asst_toolbox_desc());
+    const char *d = (c && c->project_id && c->project_id[0]) ? asst_toolbox_code_desc() : asst_toolbox_desc();
+    ds4_buf_puts(b, "{\"type\":\"function\",\"function\":{\"name\":\"run\",\"description\":"); ds4_json_escape(b, d);
     ds4_buf_puts(b, ",\"parameters\":{\"type\":\"object\",\"properties\":{" S("command", "Shell command (bash -c)") "," I("timeout_sec", "Timeout in seconds (default 60, max 600)") "},\"required\":[\"command\"]}}}");
     return true;
 }
@@ -99,9 +100,10 @@ static const asst_tool TOOLS[] = {
     { "use_skill", NULL, MEM, 0, NULL, false, asst_skill_build_tool, false },
     /* 连接器(asst_conn.c): 描述里列开着的连接器与各种库怎么查; 一个没开这行就不在 */
     { "query_db", NULL, DB, 0, NULL, false, asst_conn_build_tool, false },
-    { "read_file", TOOL("read_file", "Read a text file with line numbers (up to 400 lines per call). Relative paths are inside the workspace.", S("path", "File path") "," I("start", "First line to show, 1-based (default 1)") "," I("lines", "How many lines (default and max 400)"), "\"path\""), SBX, 0, NULL, false, NULL, false },
-    { "list_dir", TOOL("list_dir", "List a directory. Relative paths are inside the workspace; empty = workspace root.", S("path", "Directory path"), ""), SBX, 0, NULL, false, NULL, false },
-    { "search_files", TOOL("search_files", "Find lines containing a substring in files under a directory (recursive, skips hidden folders).", S("pattern", "Substring to find") "," S("path", "Directory or file to search (default workspace)") "," S("glob", "Only file names matching this pattern, e.g. *.md"), "\"pattern\""), SBX, 0, NULL, false, NULL, false },
+    { "read_file", TOOL("read_file", "Read a text file with line numbers (up to 400 lines per call). Relative paths are inside the workspace or project root.", S("path", "File path") "," I("start", "First line to show, 1-based (default 1)") "," I("lines", "How many lines (default and max 400)"), "\"path\""), SBX, 0, NULL, false, NULL, false },
+    { "list_dir", TOOL("list_dir", "List a directory. Relative paths are inside the workspace or project root; empty = root.", S("path", "Directory path"), ""), SBX, 0, NULL, false, NULL, false },
+    { "find_files", TOOL("find_files", "Find files recursively by glob pattern (skips .git, node_modules, build artifacts).", S("glob", "Filename or path glob, e.g. *.c or src/*.ts (omit to list all files)") "," S("path", "Optional subdirectory path"), ""), SBX, 0, NULL, false, NULL, false },
+    { "search_files", TOOL("search_files", "Find lines matching a literal substring or regex under a directory (recursive, skips .git and build dirs).", S("pattern", "Substring or POSIX regex to find") "," S("path", "Directory or file to search (default root)") "," S("glob", "Only file names matching this pattern, e.g. *.c") "," B("regex", "Treat pattern as POSIX extended regex (default false)") "," B("case_sensitive", "Case-sensitive search (default true)") "," I("context", "Context lines before and after each match, 0..5 (default 0)"), "\"pattern\""), SBX, 0, NULL, false, NULL, false },
     { "write_file", TOOL("write_file", "Create or overwrite a whole text file in the workspace (.md, .txt, .csv, .html, code). For Word use write_document and for Excel use write_xlsx. Parent folders are created; the old version is kept in .trash. Write the path in your answer and the user can download the file under it. An .html file is also shown rendered under your answer, sandboxed with no network: put CSS, JS and images inline or as files in the same folder (or its subfolders) and reference them by relative path; external URLs (CDN scripts, web fonts, remote images) do not load there.", S("path", "File path") "," S("content", "Full file content"), "\"path\",\"content\""), SBX, 0, NULL, false, NULL, false },
     /* 官方产出工具(方案稿 docs/assistant_office.md): 内容一次给够、一轮出文件、版式写死; 和 run 摸 pandoc/python 比省 2~3 轮 */
     { "write_document", TOOL("write_document", "Create a Word (.docx), PDF (.pdf) or PowerPoint (.pptx) file from Markdown; the format comes from the path's extension. Supported Markdown: # ## ### headings, paragraphs, - and 1. lists (two levels), **bold**, *italic*, `code`, fenced code blocks, > quotes, GFM | tables |, links, and images ![alt](workspace path to a .png or .jpg). For .pptx a line `---` starts a new slide; the first heading on a slide is its title; an HTML comment <!-- ... --> on a slide becomes speaker notes; a slide with one image plus text puts the text left and the image right; a first slide with only a heading and one line is a title slide. Slide layouts are chosen from the content (the pptx skill explains each): a slide with only a heading is a section divider; a heading plus a 2-5 column table with exactly one data row becomes big-number cards; a heading plus 2-6 bullets that each start with **bold** text becomes a card grid; two ### subheadings become two columns; a lone > quote becomes a quote slide; a table whose first header cell is bar, line or pie becomes a native chart (header = series names, rows = category + numbers); a title or section slide with one image puts that photo over the right half, cropped to fill; in a card grid an image placed right before a bullet's **bold** phrase becomes that card's icon. Pages are A4 (slides 16:9) with a built-in style (fonts, spacing, page numbers), so write content, not layout; for slides pick the look with `theme`. Give the content either as `markdown` or, when it is already in a workspace file (one you wrote earlier, or one the user gave you), as `source` with that file's path: converting an existing file this way takes one short call instead of retyping it. `also` writes the same content in a second format (docx <-> pdf) in the same call. Result: the saved path, size and what it contains. Write the path in your answer and the user can download the file under it.",
@@ -121,7 +123,8 @@ static const asst_tool TOOLS[] = {
     /* 看文件(tool_view.c, 校验相 docs/assistant_verify.md): 像用户那样看任何产物, 模型核自己的活用; 网页要火狐, 没有时结果里直说(不按火狐有无忽隐忽现) */
     { "view_file", TOOL("view_file", "See a file the way the user will see it, to check your own work before you say it is done. A web page (.html/.svg) comes back rendered as pictures at the moments in `times` (default 0 s and 1 s; a moment identical to the one before is not repeated), with the script errors the browser reported and the resources that failed to load (missing files, blocked external URLs); an image comes back as the picture; a video as the frames saved when it was made; .docx/.pptx/.xlsx as their text; .pdf as extracted text when this machine can; anything else as its first lines. It changes nothing.",
                       S("path", "File path (relative = inside the workspace)") "," I("width", "Web pages only: viewport width in pixels, 64-4096 (default 1280)") "," I("height", "Web pages only: viewport height in pixels (default 800)") "," "\"times\":{\"type\":\"array\",\"description\":\"Web pages only: up to 4 moments in seconds to look at, e.g. [0, 2.5, 6] (default [0, 1])\",\"items\":{\"type\":\"number\"}}", "\"path\""), SBX, 0, NULL, false, NULL, false },
-    { "edit_file", TOOL("edit_file", "Replace an exact piece of text in a file. old_string must appear exactly once unless replace_all is true.", S("path", "File path") "," S("old_string", "Exact text to replace") "," S("new_string", "Replacement text") "," B("replace_all", "Replace every occurrence"), "\"path\",\"old_string\",\"new_string\""), SBX, 0, NULL, false, NULL, false },
+    { "edit_file", TOOL("edit_file", "Replace text in a file and return updated surrounding lines + diff. old_string must match once unless replace_all=true; for large blocks you may write head\\n[upto]\\ntail in old_string with unique head and tail anchors.", S("path", "File path") "," S("old_string", "Exact text to replace (or unique head\\n[upto]\\ntail anchors)") "," S("new_string", "Replacement text") "," B("replace_all", "Replace every occurrence"), "\"path\",\"old_string\",\"new_string\""), SBX, 0, NULL, false, NULL, false },
+    { "delete_file", TOOL("delete_file", "Delete a regular file (a backup is kept in .trash).", S("path", "File path"), "\"path\""), SBX, 0, NULL, false, NULL, false },
     { "run", NULL, SBX, 0, NULL, false, build_run, false },
     { "web_search", TOOL("web_search", "Search the web (Bing) and get result titles and links.", S("query", "Search query"), "\"query\""), NET, 0, NULL, true, NULL, false },
     /* 取图(tool_fetch.c): 照片 = Bing 图片搜索下第一张够大的, 图标 = Iconify 开源图标上色; 都经火狐 canvas 转码落工作区, 结果带图回来核对(10-18 用户: "设备图片等等交给 web search") */
@@ -187,10 +190,11 @@ static const asst_tool *find(const char *name) { for (size_t i = 0; i < NTOOLS; 
 
 int asst_device_tool(const char *name) { const asst_tool *t = find(name); return t && t->site == DEV ? (t->wait ? 1 : 2) : 0; }
 
-static const asst_tctx NO_CTX = { "", "", NULL, false };
+static const asst_tctx NO_CTX = { "", "", NULL, false, NULL, NULL };
 
 /* 这条消息有没有这个工具: 能力 / 火狐 / 云手机 三道筛; build 行由 build 自己说了算(拼进 b; b 为 NULL 时拼进临时缓冲再丢) */
 static bool offered(const asst_tool *t, const asst_tctx *ctx, bool phone_on, ds4_buf *b) {
+    if (ctx->project_id && ctx->project_id[0] && !asst_code_tool_offered(t->name)) return false;
     if (t->cap && !has_item(ctx->caps ? ctx->caps : "", t->cap)) return false;
     if (t->need_browser && !asst_browser_kind()[0]) return false;
     if (t->site == PHONE && !phone_on) return false;   /* 危险模式开着且手机 ready 才有(本机状态, 不是页面报的能力: 页面报什么都不该让模型碰到手机) */
@@ -294,17 +298,17 @@ char *asst_tool_args_error(const asst_tctx *ctx, const char *tool, const char *a
 
 static char *arg(const char *args, const char *key) { char *v = NULL; asst_jstr(args, key, &v); return v; }
 
-static char *web_result(const char *text, const char *url) {
+static char *web_result(const char *text, const char *url, const char *scratch) {
     const size_t n = strlen(text);
     if (n <= WEB_HEAD) return strdup(text);
-    char d[ASST_PATH + 16]; snprintf(d, sizeof d, "%s/.web", asst_ws); mkdir(d, 0700);
+    char d[ASST_PATH + 32]; snprintf(d, sizeof d, "%.980s/.web", scratch); mkdir(d, 0700);
     char name[64]; time_t t = time(NULL); strftime(name, sizeof name, "%Y%m%d-%H%M%S", localtime(&t));
-    char p[ASST_PATH + 96]; snprintf(p, sizeof p, "%s/%s-%ld.md", d, name, (long)(n % 100000));
+    char p[ASST_PATH + 128]; snprintf(p, sizeof p, "%.980s/%s-%ld.md", d, name, (long)(n % 100000));
     ds4_buf b = {0};
     size_t cut = WEB_HEAD;   /* 退到字符边界: 按字节切会把一个汉字切成半个, 消息文件里就留下非法 UTF-8(10-13 spark 会话里撞到) */
     while (cut > 0 && ((unsigned char)text[cut] & 0xC0) == 0x80) cut--;
     ds4_buf_append(&b, text, cut);
-    if (asst_write_file(p, text, n, 0600)) ds4_buf_printf(&b, "\n\n[page truncated: showing %zu of %zu bytes; full text of %s saved to %s — use read_file with start to read more]\n", cut, n, url, p + strlen(asst_ws) + 1);
+    if (asst_write_file(p, text, n, 0600)) ds4_buf_printf(&b, "\n\n[page truncated: showing %zu of %zu bytes; full text of %s saved to %s — use read_file with start to read more]\n", cut, n, url, p);
     else ds4_buf_printf(&b, "\n\n[page truncated: showing %zu of %zu bytes]\n", cut, n);
     return ds4_buf_take(&b);
 }
@@ -339,7 +343,12 @@ char *asst_tool_exec(const char *sid, const char *tool, const char *args, const 
     if (t->site == TASK) return asst_task_tool_exec(sid, tool, args, ok);
     if (t->site == PUSH) return asst_notify_tool_exec(sid, args, ok);
     if (t->site == DB) return asst_db_exec(sid, args, ok);
-    char trash[ASST_PATH + 16]; snprintf(trash, sizeof trash, "%s/.trash", asst_ws);
+    char work[ASST_PATH], scratch[ASST_PATH]; asst_project proj;
+    asst_session_roots(sid, work, sizeof work, scratch, sizeof scratch, &proj);
+    const bool is_proj = proj.id[0] != 0;
+    char trash[ASST_PATH + 32];
+    if (is_proj) snprintf(trash, sizeof trash, "%.980s/trash", scratch);
+    else snprintf(trash, sizeof trash, "%.980s/.trash", asst_ws);
     if (!strcmp(tool, "fetch_image")) return asst_fetch_exec(args, g, trash, ok);   /* 主进程驱动火狐搜图 + 转码, 落盘在沙盒子进程(tool_fetch.c) */
     if (!strcmp(tool, "market_data")) return asst_market_exec(args, ok);            /* 主进程驱动火狐取接口 JSON, 不落盘(tool_market.c) */
     if (!strcmp(tool, "lottery_data")) return asst_lottery_exec(args, ok);          /* 同上, 在官网页面里 fetch(tool_lottery.c) */
@@ -347,11 +356,11 @@ char *asst_tool_exec(const char *sid, const char *tool, const char *args, const 
         char err[512] = "";
         char *r = !strcmp(tool, "web_search") ? asst_web_search(g->path, err, sizeof err) : asst_web_visit(g->path, err, sizeof err);
         if (!r) return err_text(err);
-        char *out = web_result(r, g->path); free(r); *ok = 1;
+        char *out = web_result(r, g->path, scratch); free(r); *ok = 1;
         return out;
     }
     const bool exec = !strcmp(tool, "run");
-    asst_sbx_spec sp; asst_guard_spec(g, exec, &sp);
+    asst_sbx_spec sp; asst_guard_spec_for(sid, g, exec, &sp);
     if (asst_office_tool(tool)) return asst_office_exec(tool, args, g, trash, ok);
     if (!strcmp(tool, "edit_image")) return asst_image_exec(args, g, trash, ok);
     if (!strcmp(tool, "view_image")) return asst_image_view(args, g, trash, ok);   /* 分割模型主进程 spawn, 像素工作在沙盒子进程(tool_image.c) */
@@ -364,10 +373,17 @@ char *asst_tool_exec(const char *sid, const char *tool, const char *args, const 
         rc = asst_sbx_run(&sp, asst_fs_read, &a, &out);
     } else if (!strcmp(tool, "list_dir")) {
         rc = asst_sbx_run(&sp, asst_fs_list, (void *)g->path, &out);
+    } else if (!strcmp(tool, "find_files")) {
+        char *glob = arg(args, "glob");
+        asst_find_args a = { g->path, glob };
+        rc = asst_sbx_run(&sp, asst_fs_find, &a, &out);
+        free(glob);
     } else if (!strcmp(tool, "search_files")) {
         char *pat = arg(args, "pattern"), *glob = arg(args, "glob");
-        asst_search_args a = { g->path, pat, glob };
-        rc = asst_sbx_run(&sp, asst_fs_search, &a, &out);
+        bool re = false, cs = true; long ctx = 0;
+        asst_jbool(args, "regex", &re); asst_jbool(args, "case_sensitive", &cs); asst_jint(args, "context", &ctx);
+        asst_csearch_args a = { g->path, pat, glob, re, !cs, (int)ctx, ASST_SEARCH_HITS };
+        rc = asst_sbx_run(&sp, asst_fs_search_code, &a, &out);
         free(pat); free(glob);
     } else if (!strcmp(tool, "write_file")) {
         char *content = arg(args, "content");
@@ -377,14 +393,19 @@ char *asst_tool_exec(const char *sid, const char *tool, const char *args, const 
     } else if (!strcmp(tool, "edit_file")) {
         char *o = arg(args, "old_string"), *n = arg(args, "new_string"); bool all = false; asst_jbool(args, "replace_all", &all);
         asst_edit_args a = { g->path, o, n ? n : "", all, trash };
-        rc = asst_sbx_run(&sp, asst_fs_edit, &a, &out);
+        rc = asst_sbx_run(&sp, asst_fs_edit_code, &a, &out);
         free(o); free(n);
-    } else {   /* run: 沙盒里 bash -c(tool_bash.c); 没有网络、只能写工作区, 所以不审批(10-12 用户定) */
+    } else if (!strcmp(tool, "delete_file")) {
+        asst_del_args a = { g->path, trash };
+        rc = asst_sbx_run(&sp, asst_fs_delete, &a, &out);
+    } else {   /* run: 沙盒里 bash -c(tool_bash.c); 没有网络、只能写工作区/项目区, 所以不审批 */
         char *cmd = arg(args, "command"); long tmo = RUN_TMO_DEFAULT; asst_jint(args, "timeout_sec", &tmo);
         if (tmo < 1) tmo = 1;
         if (tmo > RUN_TMO_MAX) tmo = RUN_TMO_MAX;
         sp.timeout_s = (int)tmo + 5;   /* bash 自己先到点收尾(交回已有输出), 外层墙钟是最后一道 */
-        asst_bash_args a = { cmd ? cmd : "", asst_ws, (int)tmo };
+        char p_home[ASST_PATH + 32], p_tmp[ASST_PATH + 32];
+        if (is_proj) { snprintf(p_home, sizeof p_home, "%.980s/home", scratch); snprintf(p_tmp, sizeof p_tmp, "%.980s/tmp", scratch); }
+        asst_bash_args a = { cmd ? cmd : "", work, (int)tmo, is_proj ? p_home : NULL, is_proj ? p_tmp : NULL };
         rc = asst_sbx_run(&sp, asst_bash_exec, &a, &out);
         free(cmd);
     }

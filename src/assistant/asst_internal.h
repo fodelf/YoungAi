@@ -71,7 +71,7 @@ char *asst_fs_list(void *a);     /* const char *path */
 char *asst_fs_write(void *a);    /* asst_write_args: 原子写(临时文件 + rename), 父目录不存在就建 */
 char *asst_fs_edit(void *a);     /* asst_edit_args: old 必须恰好出现一次(all=true 时全换) */
 char *asst_fs_search(void *a);   /* asst_search_args: 递归找含 pattern(子串)的行 */
-typedef struct { const char *command; const char *cwd; int timeout_s; } asst_bash_args;
+typedef struct { const char *command; const char *cwd; int timeout_s; const char *home; const char *tmpdir; } asst_bash_args;
 char *asst_bash_exec(void *a);   /* 干净环境(PATH/HOME=工作区/TMPDIR/LANG), stdin=/dev/null, 输出头 64 KB */
 char *asst_fs_put_bytes(const char *path, const void *data, size_t n, const char *trash);   /* 二进制产物: 旧版进 .trash + 原子写; 成功 NULL */
 bool asst_jarr_at(const char *arr, int i, char **out);   /* 数组第 i 个元素原文(malloc); 越界 false */
@@ -166,7 +166,7 @@ void asst_memory_json(ds4_buf *b);     /* {profile, habits, env, rules, workspac
 bool asst_memory_save(const char *body, char *err, size_t errn);
 
 /* ---------------- 工具(asst_tools.c): 一张注册表(总纲 docs/assistant_arch.md §2) + 浏览器(tool_browser.c) ---------------- */
-typedef struct { const char *caps, *apps, *task; bool plan; } asst_tctx;   /* 这条消息的上下文: 页面报的设备能力(逗号表) + 能打开的 app(逗号表) + 任务 id(任务会话才有, 否则 NULL) + 这个任务带不带步骤(plan_step 才进表); 工具表按它筛 */
+typedef struct { const char *caps, *apps, *task; bool plan; const char *project_id, *project_path; } asst_tctx;   /* 这条消息的上下文: 页面报的设备能力(逗号表) + 能打开的 app(逗号表) + 任务 id(任务会话才有, 否则 NULL) + 这个任务带不带步骤 + 项目模式(非 NULL 则是编程 Agent); 工具表按它筛 */
 
 /* ---------------- 任务(asst_task.c, 2026-10-14): 一句话 + 专属会话 + 下次跟进时间; 调度线程到点往会话里发"继续这个任务", 周期由模型用 task_check_in 定 ---------------- */
 void asst_task_start(void);                                   /* ds4-train 起时: 建 tasks/ 并开调度线程 */

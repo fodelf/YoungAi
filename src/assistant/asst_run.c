@@ -5,6 +5,7 @@
  * 校验相(10-23, asst_verify.c): 这一趟动过手的运行, 模型第一次不调工具(想收口)时不结束, 先把这趟的账(调了什么 / 产出改动了什么 / 哪些没看过 / 点名却不存在的)
  *   以 user 角色摆回去再给它一步, 最多 ASST_VERIFY_ROUNDS 次; 页面上是一条灰色系统气泡(verify_note 事件), 不是用户说的话。做 → 核 → 答是范式, 不分任务类型。
  * 要审批时线程睡在 asst_cv 上等答复(或停止), 会话状态 waiting_approval; 每个 tool_call id 都必须有一条 tool 结果, 不然下一轮历史就不成对, 停止时没跑的也补"cancelled"。 */
+#include "asst_project.h"
 #include "asst_verify.h"
 #include <time.h>
 #include <unistd.h>
@@ -117,18 +118,21 @@ static void audit_call(const char *sid, const char *tool, const char *args, cons
 static void run_one(const char *sid, const char *text, const char *device, const char *files) {
     ds4_buf b = {0}, full = {0};
     const bool zh = asst_lang_is_zh(text);
+    asst_project proj; const bool is_proj = asst_session_project(sid, &proj);
     char tid[ASST_ID_LEN + 1]; bool task = asst_task_of(sid, tid);   /* 任务会话(asst_task.c): 多一行任务事实、工具表多 task_*、收尾记进展; 普通对话里模型调了 plan_propose 也会变成任务(下面每轮重看) */
     char *ctx = asst_device_line(device, cur_caps, zh, sid), *att = asst_attach_line(files, zh);
     ds4_buf_puts(&full, ctx); ds4_buf_putc(&full, '\n'); free(ctx);   /* 事实行在用户文本前面: 模型看到, 页面不显示(事件里只有 text) */
+    if (is_proj) { char *pl = asst_project_fact_line(&proj, zh); if (pl && pl[0]) { ds4_buf_puts(&full, pl); ds4_buf_putc(&full, '\n'); } free(pl); }
     if (task) { char *tl = asst_task_fact_line(tid, zh); if (tl) { ds4_buf_puts(&full, tl); ds4_buf_putc(&full, '\n'); free(tl); } }
     if (att) { ds4_buf_puts(&full, att); ds4_buf_putc(&full, '\n'); free(att); }
     ds4_buf_puts(&full, text);
     ds4_buf_puts(&b, "{\"role\":\"user\",\"content\":"); asst_content_with_images(&b, full.ptr, files); ds4_buf_putc(&b, '}');   /* 图片附件随消息进模型(asst_image.c) */
     asst_msg(sid, b.ptr); ds4_buf_free(&b); ds4_buf_free(&full);
     ev_str(sid, "user", "text", text);
+    if (is_proj) asst_git_emit_event(sid, &proj);
     char upd[32]; snprintf(upd, sizeof upd, "%ld", (long)time(NULL)); asst_meta_set(sid, "updated", upd);
     char last_sig[512] = ""; int repeat = 0;
-    asst_ledger led; asst_ledger_init(&led);   /* 这一趟的账: 校验相摆事实用 */
+    asst_ledger led; asst_ledger_init_at(&led, is_proj ? proj.path : asst_ws, is_proj);   /* 这一趟的账: 校验相摆事实用 */
     const char *end = "done";
     char *last_text = NULL;   /* 最后一轮的正文: 任务列表里的"上次进展"、通知的正文 */
     const double t_run = now_s();
@@ -137,7 +141,7 @@ static void run_one(const char *sid, const char *text, const char *device, const
         asst_llm_cb cb = { on_text, on_think, want_stop, (void *)sid };
         asst_llm_out o;
         if (!task) task = asst_task_of(sid, tid);   /* 上一轮刚调了 plan_propose: 这一轮起工具表就带 task_* 与 plan_step */
-        const asst_tctx tc = { cur_caps, cur_apps, task ? tid : NULL, task && asst_plan_has(tid) };
+        const asst_tctx tc = { cur_caps, cur_apps, task ? tid : NULL, task && asst_plan_has(tid), is_proj ? proj.id : NULL, is_proj ? proj.path : NULL };
         char *tools = asst_tools_json(&tc);
         const bool good = asst_llm_chat(g_port, msgs, tools, &cb, &o);
         free(msgs); free(tools);
@@ -186,12 +190,14 @@ static void run_one(const char *sid, const char *text, const char *device, const
             asst_ev(sid, e.ptr); ds4_buf_free(&e);
             char decision[16] = "cancelled"; int ok = 0; char *res; asst_gres g; memset(&g, 0, sizeof g);
             const double t0 = now_s();
-            void *snap = !strcmp(name, "run") ? asst_ledger_snap() : NULL;   /* run 能写任何工作区文件: 前后扫一遍比出改了什么 */
+            void *snap = !strcmp(name, "run") ? asst_ledger_snap_at(is_proj ? proj.path : asst_ws, is_proj) : NULL;   /* run 能写任何工作区/项目区文件: 前后扫一遍比出改了什么 */
             if (stopped || want_stop(NULL)) { stopped = true; res = strdup("cancelled: the user stopped the run\n"); }
             else res = run_call(sid, &tc, id, name, args, decision, sizeof decision, &ok, &g);
             if (!strcmp(decision, "cancelled")) stopped = true;
             asst_ledger_note(&led, name, &g, res, ok && !stopped);
             if (snap) asst_ledger_diff(&led, snap, name);
+            if (is_proj && ok && !stopped && (!strcmp(name, "write_file") || !strcmp(name, "edit_file") || !strcmp(name, "delete_file") || !strcmp(name, "run")))
+                asst_git_emit_event(sid, &proj);
             char sig[512]; snprintf(sig, sizeof sig, "%s|%.400s", name, args);
             repeat = !strcmp(sig, last_sig) ? repeat + 1 : 1; snprintf(last_sig, sizeof last_sig, "%s", sig);
             if (repeat >= 3) { ds4_buf r = {0}; ds4_buf_printf(&r, "[note: this is the %d-th identical %s call in a row; if it is not working, change approach or ask the user]\n", repeat, name); ds4_buf_puts(&r, res); free(res); res = ds4_buf_take(&r); }
@@ -222,8 +228,8 @@ static void run_one(const char *sid, const char *text, const char *device, const
         if (stopped) { end = "stopped"; break; }
     }
     snprintf(upd, sizeof upd, "%ld", (long)time(NULL)); asst_meta_set(sid, "updated", upd);
-    /* 终稿里写出的工作区文件 → 交付卡(asst_file.c; 照 ChatGPT 代码解释器的"终稿里写路径就出下载链接"); 在 end 之前发, 页面收到 end 时卡已经在了 */
-    char *fl = asst_file_mentioned(last_text);
+    /* 终稿里写出的工作区文件 → 交付卡(asst_file.c; 项目编程模式下不弹出源码下载卡以免刷屏) */
+    char *fl = is_proj ? NULL : asst_file_mentioned(last_text);
     if (fl) { ds4_buf f = {0}; ds4_buf_printf(&f, "{\"ev\":\"files\",\"paths\":%s}", fl); asst_ev(sid, f.ptr); ds4_buf_free(&f); free(fl); }
     ev_str(sid, "end", "reason", end);
     if (task) asst_task_run_end(tid, end, last_text);

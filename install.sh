@@ -238,13 +238,20 @@ preflight() {
 
 ensure_hf() {
     if command -v hf >/dev/null 2>&1; then HF=hf; return; fi
+    if [ -x "$HOME/.local/bin/hf" ]; then HF="$HOME/.local/bin/hf"; return; fi
     HF="$DIR/.hfenv/bin/hf"
     [ -x "$HF" ] && return
     say "installing Hugging Face CLI into $DIR/.hfenv"
     mkdir -p "$DIR"
     python3 -m venv "$DIR/.hfenv" || die "python3 venv failed (install python3-venv if missing)"
-    "$DIR/.hfenv/bin/pip" install -q ${PIP_INDEX:+-i "$PIP_INDEX"} -U "huggingface_hub[hf_xet]" \
-        || die "pip install huggingface_hub failed (try --pip-index https://pypi.tuna.tsinghua.edu.cn/simple)"
+    if [ -n "$PIP_INDEX" ]; then
+        "$DIR/.hfenv/bin/pip" install -q -i "$PIP_INDEX" -U "huggingface_hub[hf_xet]" \
+            || die "pip install huggingface_hub failed"
+    else
+        "$DIR/.hfenv/bin/pip" install -q -U "huggingface_hub[hf_xet]" \
+            || "$DIR/.hfenv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple -U "huggingface_hub[hf_xet]" \
+            || die "pip install huggingface_hub failed (try --pip-index https://pypi.tuna.tsinghua.edu.cn/simple)"
+    fi
 }
 
 engram_ok() {
@@ -365,6 +372,13 @@ download() {
     [ -n "$ENDPOINT" ] && export HF_ENDPOINT="$ENDPOINT"
     [ "$NO_XET" = 1 ] && export HF_HUB_DISABLE_XET=1
     mkdir -p "$MODEL"
+    if [ -z "$ENDPOINT" ] && [ -z "${HF_ENDPOINT:-}" ]; then
+        if ! curl -sf -m 6 -o /dev/null "https://huggingface.co/api/models/$REPO" && \
+           curl -sf -m 10 -o /dev/null "https://hf-mirror.com/api/models/$REPO"; then
+            export HF_ENDPOINT="https://hf-mirror.com"
+            say "huggingface.co unreachable, auto-switching to https://hf-mirror.com"
+        fi
+    fi
     local ep="${HF_ENDPOINT:-https://huggingface.co}"
     curl -sf -m 15 -o /dev/null "$ep/api/models/$REPO" \
         || die "cannot reach $ep within 15s (network/proxy issue? try --endpoint https://hf-mirror.com)"

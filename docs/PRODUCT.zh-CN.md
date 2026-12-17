@@ -15,7 +15,7 @@ git clone https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
 make cuda-spark && ./ds4-train --host 0.0.0.0 --port 8000
 ```
 
-浏览器打开 `http://<主机>:8000/` → **模型**页下载并加载 → **助理**页直接使用（手机端 HTTPS 与 PWA 接入配置见 [`docs/pwa.md`](pwa.md)）。
+浏览器打开 `http://<主机>:8000/` → **模型**页下载并加载 → **助理**页直接使用（手机端 HTTPS 与 PWA 接入配置见 [`docs/pwa.md`](pwa.md)），或使用原生 WebView 桌面客户端（源码编 `make ds4-client && ./ds4-client`，成品见 [GitHub Releases `v0.6.0`](https://github.com/fodelf/YoungAi/releases/tag/v0.6.0)）。
 
 ---
 
