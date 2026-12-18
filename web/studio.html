@@ -1613,7 +1613,7 @@ const I18N = {
     m_ep_auto: "自动选择（国内魔搭 / 海外 HF）", m_ep_ms: "魔搭社区 (ModelScope)", m_ep_hf: "Hugging Face 官方", m_ep_mirror: "hf-mirror 镜像",
     m_dl: "下载模型", m_cancel: "取消下载", m_dl_resume: "继续下载", m_log_t: "查看日志",
     dl_prog: "已下载 {0} / {1} ({2}%)", dl_paused: "已暂停，点击继续下载",
-    dl_ing_speed: "{0} MB/s · 约剩 {1}", dl_ing: "准备下载中…", dl_dest_hint: "后台下载中，关闭窗口也会继续",
+    dl_ing_speed: "{0} MB/s · 约剩 {1}", dl_ing: "准备下载中…", dl_downloading: "下载中…", dl_syncing: "同步组件 {0}/{1}…", dl_dest_hint: "后台下载中，关闭窗口也会继续",
     m_ready_hint: "模型已下载就绪，点击按钮即可启动对话", m_running_hint: "{0} 正在本机运行，点击「去对话」开始使用",
     dl_note: "一键下载全部所需权重并自动校验，支持断点续传。", dl_lastfail: "上次下载未完成: {0}",
     dl_started: "开始下载 {0}（关闭窗口也会继续）", dl_fail: "无法开始下载: {0}", dl_cancel_confirm: "取消下载? 已下载的内容会保留，之后可随时继续。", dl_cancelled: "已取消下载",
@@ -1817,7 +1817,7 @@ const I18N = {
     m_ep_auto: "Auto (ModelScope in CN / HF)", m_ep_ms: "ModelScope (China)", m_ep_hf: "Hugging Face (official)", m_ep_mirror: "hf-mirror.com mirror",
     m_dl: "Download model", m_cancel: "Cancel download", m_dl_resume: "Resume download", m_log_t: "View log",
     dl_prog: "{0} / {1} ({2}%)", dl_paused: "Paused — click Resume download",
-    dl_ing_speed: "{0} MB/s · ~{1} left", dl_ing: "Starting download…", dl_dest_hint: "Downloading in background",
+    dl_ing_speed: "{0} MB/s · ~{1} left", dl_ing: "Starting download…", dl_downloading: "Downloading…", dl_syncing: "Syncing files {0}/{1}…", dl_dest_hint: "Downloading in background",
     m_ready_hint: "Downloaded and verified. Click Start model to chat.", m_running_hint: "{0} is running locally.",
     dl_note: "One-click resumable download with automatic SHA-256 verification.", dl_lastfail: "Last download didn't finish: {0}",
     dl_started: "Started downloading {0} (continues in background)", dl_fail: "Download didn't start: {0}", dl_cancel_confirm: "Cancel the download? Progress is kept and can be resumed anytime.", dl_cancelled: "Cancelled",
@@ -4507,10 +4507,11 @@ const MODEL_SPECS = [
 ];
 const modelSpecFor = p => MODEL_SPECS.find(s => s.match(p)) || null;
 const prettyModelName = p => { const s = modelSpecFor(p); return s ? s.title : modelName(p); };
+const fmtDlSize = b => !b ? "0 MB" : b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + " KB" : b < 1e9 ? (b / 1e6).toFixed(1) + " MB" : (b / 1e9).toFixed(2) + " GB";
 const hubBytes = (h, k) => h && h[k] ? h[k].bytes || 0 : 0;
 const hubHave = (h, k) => h && h[k] ? h[k].have || 0 : 0;
-const hubTot = h => hubBytes(h, "gguf") + hubBytes(h, "engram") + hubBytes(h, "vision") + hubBytes(h, "seg");
-const hubGot = h => hubHave(h, "gguf") + hubHave(h, "engram") + hubHave(h, "vision") + hubHave(h, "seg");
+const hubTot = h => hubBytes(h, "gguf") + hubBytes(h, "engram") + hubBytes(h, "vision") + hubBytes(h, "seg") + hubBytes(h, "support");
+const hubGot = h => hubHave(h, "gguf") + hubHave(h, "engram") + hubHave(h, "vision") + hubHave(h, "seg") + hubHave(h, "support");
 
 async function loadModels(light) {
   try {
@@ -4528,7 +4529,7 @@ async function loadModels(light) {
     dlPendingId = "";
     const tot = hubTot(ah), have = hubGot(ah), now = performance.now();
     const last = dlSamples.length ? dlSamples[dlSamples.length - 1] : null;
-    if (!last || last.id !== ah.id || have < last.have) {
+    if (!last || last.id !== ah.id || have + 1048576 < last.have) {
       dlSamples = [{ id: ah.id, t: now, have }];
       dlSpeed = 0;
     } else if (have > last.have) {
@@ -4538,6 +4539,13 @@ async function loadModels(light) {
       dlSpeed = now > first.t ? (have - first.have) / ((now - first.t) / 1000) : 0;
     } else if (now - last.t > 25000) {
       dlSpeed = 0;
+    }
+    if (dlSpeed <= 0 && have > 0 && ah.log) {
+      const ms = [...ah.log.matchAll(/([0-9.]+)\s*MB\/s/g)];
+      if (ms.length) {
+        const sp = parseFloat(ms[ms.length - 1][1]);
+        if (isFinite(sp) && sp > 0) dlSpeed = sp * 1e6;
+      }
     }
     $("nav-dl").textContent = $("tab-dl").textContent = tot ? Math.floor(100 * have / tot) + "%" : "";
   } else {
@@ -4606,10 +4614,23 @@ function renderModels() {
       const pw = document.createElement("div");
       const pr = node("div", "progress"), pb = document.createElement("div");
       const pct = tot ? Math.min(100, 100 * have / tot) : 0;
-      pb.style.width = pct + "%"; pr.appendChild(pb); pw.appendChild(pr);
+      const pctStr = have > 0 && pct < 0.1 ? "<0.1" : pct.toFixed(1);
+      pb.style.width = (have > 0 ? Math.max(0.5, pct) : 0) + "%"; pr.appendChild(pb); pw.appendChild(pr);
       const row = node("div", "hm-prog-row");
-      row.appendChild(node("span", null, t("dl_prog", GB(have), GB(tot), pct.toFixed(1))));
-      row.appendChild(node("span", null, isDl ? (dlSpeed > 0 ? t("dl_ing_speed", (dlSpeed / 1e6).toFixed(1), fmtEta((tot - have) / dlSpeed)) : t("dl_ing")) : t("dl_paused")));
+      row.appendChild(node("span", null, t("dl_prog", fmtDlSize(have), GB(tot), pctStr)));
+      let stTxt;
+      if (!isDl) {
+        stTxt = t("dl_paused");
+      } else if (dlSpeed > 0) {
+        const spStr = dlSpeed >= 1e5 ? (dlSpeed / 1e6).toFixed(1) : (dlSpeed / 1e6).toFixed(2);
+        stTxt = t("dl_ing_speed", spStr, fmtEta((tot - have) / dlSpeed));
+      } else {
+        const sm = [...(h.log || "").matchAll(/synced support files:\s*(\d+)\/(\d+)/g)];
+        const lastSm = sm.length ? sm[sm.length - 1] : null;
+        if (lastSm && Number(lastSm[1]) < Number(lastSm[2])) stTxt = t("dl_syncing", lastSm[1], lastSm[2]);
+        else stTxt = have > 0 ? t("dl_downloading") : t("dl_ing");
+      }
+      row.appendChild(node("span", null, stTxt));
       pw.appendChild(row); card.appendChild(pw);
     }
 

@@ -395,6 +395,7 @@ while next_url:
     next_url = m.group(1) if m else ""
 
 todo = []
+total_support = 0
 for f in files:
     if f.get("type") != "file":
         continue
@@ -406,10 +407,17 @@ for f in files:
         continue
     if plat == "linux-aarch64" and p.startswith("bin/darwin-arm64/"):
         continue
+    total_support += sz
     out = os.path.join(dest, p)
     if os.path.isfile(out) and sz > 0 and os.path.getsize(out) == sz:
         continue
     todo.append((p, out, sz))
+
+sb_path = os.path.join(dest, ".support_bytes")
+sb_tmp = sb_path + ".tmp"
+with open(sb_tmp, "w") as fp:
+    fp.write(f"{total_support}\n")
+os.replace(sb_tmp, sb_path)
 
 if not todo:
     print("[youngai] support files already up to date", flush=True)
@@ -430,19 +438,22 @@ def fetch_one(item):
                     if not buf:
                         break
                     fp.write(buf)
+            got = os.path.getsize(tmp)
             os.replace(tmp, out)
-            return
+            return sz if sz > 0 else got
         except Exception:
             if attempt == 3:
                 raise
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
     done = 0
+    done_bytes = 0
     total = len(todo)
-    for _ in ex.map(fetch_one, todo):
+    for got_sz in ex.map(fetch_one, todo):
         done += 1
-        if done == 1 or done % 20 == 0 or done == total:
-            print(f"[youngai] synced support files: {done}/{total}", flush=True)
+        done_bytes += got_sz
+        if done == 1 or done % 5 == 0 or done == total:
+            print(f"[youngai] synced support files: {done}/{total} ({done_bytes/1e6:.1f} MB)", flush=True)
 PY
     pypid=$!
     wait "$pypid"
@@ -470,6 +481,7 @@ with opener.open(req, timeout=20) as r:
     data = json.load(r)
 files = data.get("Data", {}).get("Files", [])
 todo = []
+total_support = 0
 for f in files:
     if f.get("Type") == "tree":
         continue
@@ -481,10 +493,17 @@ for f in files:
         continue
     if plat == "linux-aarch64" and p.startswith("bin/darwin-arm64/"):
         continue
+    total_support += sz
     out = os.path.join(dest, p)
     if os.path.isfile(out) and sz > 0 and os.path.getsize(out) == sz:
         continue
     todo.append((p, out, sz))
+
+sb_path = os.path.join(dest, ".support_bytes")
+sb_tmp = sb_path + ".tmp"
+with open(sb_tmp, "w") as fp:
+    fp.write(f"{total_support}\n")
+os.replace(sb_tmp, sb_path)
 
 def fetch_one(item):
     p, out, sz = item
@@ -501,8 +520,9 @@ def fetch_one(item):
                     if not buf:
                         break
                     fp.write(buf)
+            got = os.path.getsize(tmp)
             os.replace(tmp, out)
-            return
+            return sz if sz > 0 else got
         except Exception:
             if attempt == 3:
                 raise
@@ -512,11 +532,13 @@ if not todo:
 else:
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
         done = 0
+        done_bytes = 0
         total = len(todo)
-        for _ in ex.map(fetch_one, todo):
+        for got_sz in ex.map(fetch_one, todo):
             done += 1
-            if done == 1 or done % 20 == 0 or done == total:
-                print(f"[youngai] synced support files: {done}/{total}", flush=True)
+            done_bytes += got_sz
+            if done == 1 or done % 5 == 0 or done == total:
+                print(f"[youngai] synced support files: {done}/{total} ({done_bytes/1e6:.1f} MB)", flush=True)
 
 # Best-effort fetch of optional posttrain-cal overlay from hf-mirror if absent on ModelScope
 cal_path = os.path.join(dest, cal_dir)
@@ -783,40 +805,38 @@ chat() {
     exec "$BIN_DIR/ds4" -m "$MODEL/$GGUF" ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} ${CHAT_ARGS[@]+"${CHAT_ARGS[@]}"}
 }
 
-incomplete_bytes() {
-    [ -d "$1" ] || { echo 0; return; }
-    find "$1" \( -name '*._____temp' -o -name '*.tmp' -o -name '*.incomplete' \) -type f 2>/dev/null | while read -r f; do fsize_disk "$f"; done | awk '{s += $1} END {print s + 0}'
+support_have_bytes() {
+    [ -d "$MODEL" ] || { echo 0; return; }
+    if stat -f %z "$MODEL" >/dev/null 2>&1; then
+        find "$MODEL" -type f ! -name "$GGUF*" ! -name "$PLE*" ! -name "$VIS*" ! -name '.support_bytes*' -exec stat -L -f %z {} + 2>/dev/null | awk '{s+=$1} END{print s+0}'
+    else
+        find "$MODEL" -type f ! -name "$GGUF*" ! -name "$PLE*" ! -name "$VIS*" ! -name '.support_bytes*' -exec stat -L -c %s {} + 2>/dev/null | awk '{s+=$1} END{print s+0}'
+    fi
 }
 
 probe() {
-    local inc g_have p_have v_have sc_have=0 add
+    local g_have p_have v_have sup_have sup_tot=240000000 sc_have=0
     echo "repo $REPO"
     echo "base $BASE_REPO"
-    inc=$(incomplete_bytes "$MODEL")
     if [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ]; then g_have=$GGUF_BYTES
     else g_have=$(fsize "$MODEL/$GGUF.partdownload"); fi
     if [ "$(fsize "$MODEL/$PLE")" = "$PLE_BYTES" ]; then p_have=$PLE_BYTES
     else p_have=$(fsize "$MODEL/$PLE.partdownload"); fi
     if [ "$(fsize "$MODEL/$VIS")" = "$VIS_BYTES" ]; then v_have=$VIS_BYTES
     else v_have=$(fsize "$MODEL/$VIS.partdownload"); fi
-    if [ "$inc" -gt 0 ] && [ "$g_have" -lt "$GGUF_BYTES" ]; then
-        add=$((GGUF_BYTES - g_have)); [ "$inc" -lt "$add" ] && add=$inc
-        g_have=$((g_have + add)); inc=$((inc - add))
+    sup_have=$(support_have_bytes)
+    if [ -s "$MODEL/.support_bytes" ]; then
+        local sb; sb=$(tr -dc '0-9' <"$MODEL/.support_bytes")
+        [ -n "$sb" ] && [ "$sb" -gt 0 ] 2>/dev/null && sup_tot=$sb
     fi
-    if [ "$inc" -gt 0 ] && [ "$p_have" -lt "$PLE_BYTES" ]; then
-        add=$((PLE_BYTES - p_have)); [ "$inc" -lt "$add" ] && add=$inc
-        p_have=$((p_have + add)); inc=$((inc - add))
-    fi
-    if [ "$inc" -gt 0 ] && [ "$v_have" -lt "$VIS_BYTES" ]; then
-        add=$((VIS_BYTES - v_have)); [ "$inc" -lt "$add" ] && add=$inc
-        v_have=$((v_have + add)); inc=$((inc - add))
-    fi
+    [ "$sup_have" -gt "$sup_tot" ] && sup_tot=$sup_have
     [ "$g_have" -gt "$GGUF_BYTES" ] && g_have=$GGUF_BYTES
     [ "$p_have" -gt "$PLE_BYTES" ] && p_have=$PLE_BYTES
     [ "$v_have" -gt "$VIS_BYTES" ] && v_have=$VIS_BYTES
     echo "gguf $GGUF $GGUF_BYTES $g_have"
     echo "engram $PLE_BYTES $p_have"
     echo "vision $VIS $VIS_BYTES $v_have"
+    echo "support $sup_tot $sup_have"
     [ -d "$MODEL/$RS_DIR" ] && ls "$MODEL/$RS_DIR"/gr_L*.bin >/dev/null 2>&1 && sc_have=1
     echo "sidecar restore $RS_DIR $sc_have"
 }

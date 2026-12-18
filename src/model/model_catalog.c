@@ -232,6 +232,7 @@ static void emit_hub_one(ds4_buf *b, const char *id, const char *sh_name, const 
         else if (sscanf(ln, "engram %lld %lld", &x, &y) == 2) ds4_buf_printf(&tail, ",\"engram\":{\"bytes\":%lld,\"have\":%lld}", x, y);
         else if (sscanf(ln, "vision %511s %lld %lld", a, &x, &y) == 3) { ds4_buf_puts(&tail, ",\"vision\":{\"name\":"); ds4_json_escape(&tail, a); ds4_buf_printf(&tail, ",\"bytes\":%lld,\"have\":%lld}", x, y); }
         else if (sscanf(ln, "seg %511s %lld %lld", a, &x, &y) == 3) { ds4_buf_puts(&tail, ",\"seg\":{\"name\":"); ds4_json_escape(&tail, a); ds4_buf_printf(&tail, ",\"bytes\":%lld,\"have\":%lld}", x, y); }
+        else if (sscanf(ln, "support %lld %lld", &x, &y) == 2) ds4_buf_printf(&tail, ",\"support\":{\"bytes\":%lld,\"have\":%lld}", x, y);
         else if (sscanf(ln, "sidecar %511s %511s %lld", a, c, &x) == 3) {
             ds4_buf_puts(b, nsc++ ? ",{\"domain\":" : "{\"domain\":"); ds4_json_escape(b, a);
             ds4_buf_puts(b, ",\"dir\":"); ds4_json_escape(b, c); ds4_buf_printf(b, ",\"have\":%s}", x ? "true" : "false");

@@ -674,6 +674,7 @@ while next_url:
     next_url = m.group(1) if m else ""
 
 todo = []
+total_support = 0
 for f in files:
     if f.get("type") != "file":
         continue
@@ -685,10 +686,17 @@ for f in files:
         continue
     if plat == "linux-aarch64" and (p.startswith("bin/darwin-arm64/") or p.startswith("metal/")):
         continue
+    total_support += sz
     out = os.path.join(dest, p)
     if os.path.isfile(out) and sz > 0 and os.path.getsize(out) == sz:
         continue
     todo.append((p, out, sz))
+
+sb_path = os.path.join(dest, ".support_bytes")
+sb_tmp = sb_path + ".tmp"
+with open(sb_tmp, "w") as fp:
+    fp.write(f"{total_support}\n")
+os.replace(sb_tmp, sb_path)
 
 if not todo:
     print("[youngai] support files already up to date", flush=True)
@@ -709,19 +717,22 @@ def fetch_one(item):
                     if not buf:
                         break
                     fp.write(buf)
+            got = os.path.getsize(tmp)
             os.replace(tmp, out)
-            return
+            return sz if sz > 0 else got
         except Exception:
             if attempt == 3:
                 raise
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
     done = 0
+    done_bytes = 0
     total = len(todo)
-    for _ in ex.map(fetch_one, todo):
+    for got_sz in ex.map(fetch_one, todo):
         done += 1
-        if done == 1 or done % 20 == 0 or done == total:
-            print(f"[youngai] synced support files: {done}/{total}", flush=True)
+        done_bytes += got_sz
+        if done == 1 or done % 5 == 0 or done == total:
+            print(f"[youngai] synced support files: {done}/{total} ({done_bytes/1e6:.1f} MB)", flush=True)
 PY
     pypid=$!
     wait "$pypid"
@@ -749,6 +760,7 @@ with opener.open(req, timeout=20) as r:
     data = json.load(r)
 files = data.get("Data", {}).get("Files", [])
 todo = []
+total_support = 0
 for f in files:
     if f.get("Type") == "tree":
         continue
@@ -760,10 +772,17 @@ for f in files:
         continue
     if plat == "linux-aarch64" and (p.startswith("bin/darwin-arm64/") or p.startswith("metal/")):
         continue
+    total_support += sz
     out = os.path.join(dest, p)
     if os.path.isfile(out) and sz > 0 and os.path.getsize(out) == sz:
         continue
     todo.append((p, out, sz))
+
+sb_path = os.path.join(dest, ".support_bytes")
+sb_tmp = sb_path + ".tmp"
+with open(sb_tmp, "w") as fp:
+    fp.write(f"{total_support}\n")
+os.replace(sb_tmp, sb_path)
 
 def fetch_one(item):
     p, out, sz = item
@@ -780,8 +799,9 @@ def fetch_one(item):
                     if not buf:
                         break
                     fp.write(buf)
+            got = os.path.getsize(tmp)
             os.replace(tmp, out)
-            return
+            return sz if sz > 0 else got
         except Exception:
             if attempt == 3:
                 raise
@@ -791,11 +811,13 @@ if not todo:
 else:
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
         done = 0
+        done_bytes = 0
         total = len(todo)
-        for _ in ex.map(fetch_one, todo):
+        for got_sz in ex.map(fetch_one, todo):
             done += 1
-            if done == 1 or done % 20 == 0 or done == total:
-                print(f"[youngai] synced support files: {done}/{total}", flush=True)
+            done_bytes += got_sz
+            if done == 1 or done % 5 == 0 or done == total:
+                print(f"[youngai] synced support files: {done}/{total} ({done_bytes/1e6:.1f} MB)", flush=True)
 
 cal_path = os.path.join(dest, cal_dir)
 if cal_dir and not os.path.isfile(os.path.join(cal_path, "base.fnv")):
@@ -993,20 +1015,24 @@ chat() {
     exec "$BIN_DIR/ds4" "${RUNTIME_ARGS[@]}" ${CHAT_ARGS[@]+"${CHAT_ARGS[@]}"}
 }
 
-incomplete_bytes() {
-    [ -d "$1" ] || { echo 0; return; }
-    find "$1" \( -name '*._____temp' -o -name '*.tmp' -o -name '*.incomplete' \) -type f 2>/dev/null | while read -r f; do fsize_disk "$f"; done | awk '{s += $1} END {print s + 0}'
+support_have_bytes() {
+    [ -d "$MODEL" ] || { echo 0; return; }
+    if stat -f %z "$MODEL" >/dev/null 2>&1; then
+        find "$MODEL" -type f ! -name "$GGUF*" ! -name "$VISION*" ! -name '*.part*-of-*' ! -name '.merge-progress*' ! -name '.support_bytes*' -exec stat -L -f %z {} + 2>/dev/null | awk '{s+=$1} END{print s+0}'
+    else
+        find "$MODEL" -type f ! -name "$GGUF*" ! -name "$VISION*" ! -name '*.part*-of-*' ! -name '.merge-progress*' ! -name '.support_bytes*' -exec stat -L -c %s {} + 2>/dev/null | awk '{s+=$1} END{print s+0}'
+    fi
 }
 
 probe() {
-    local have k=0 i d
+    local have k=0 i d sup_have sup_tot=220000000
     echo "repo $REPO"
     echo "base $BASE_REPO"
     echo "shards ${SHARDS[*]}"
     if [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ]; then have=$GGUF_BYTES
     else
         [ -s "$MODEL/.merge-progress" ] && k=$(cat "$MODEL/.merge-progress")
-        have=$(( $(parts_len "$k") + $(fsize "$MODEL/$(part_name $((k + 1)))") + $(fsize "$MODEL/$(part_name $((k + 1))).partdownload") + $(incomplete_bytes "$MODEL") ))
+        have=$(( $(parts_len "$k") + $(fsize "$MODEL/$(part_name $((k + 1)))") + $(fsize "$MODEL/$(part_name $((k + 1))).partdownload") ))
     fi
     echo "gguf $GGUF $GGUF_BYTES $have"
     if [ "$(fsize "$ENGRAM/${SHARDS[0]}")" = "${SHARD_BYTES[0]}" ] && [ "$(fsize "$ENGRAM/${SHARDS[1]}")" = "${SHARD_BYTES[1]}" ]; then
@@ -1014,7 +1040,7 @@ probe() {
     elif [ "$(fsize "$ENGRAM/${ENGRAM_FILES[0]}")" = "${ENGRAM_BYTES[0]}" ] && [ "$(fsize "$ENGRAM/${ENGRAM_FILES[1]}")" = "${ENGRAM_BYTES[1]}" ]; then
         echo "engram $((ENGRAM_BYTES[0] + ENGRAM_BYTES[1])) $((ENGRAM_BYTES[0] + ENGRAM_BYTES[1]))"
     else
-        have=$(incomplete_bytes "$ENGRAM")
+        have=0
         for i in 0 1; do
             if [ "$(fsize "$ENGRAM/${ENGRAM_FILES[$i]}")" = "${ENGRAM_BYTES[$i]}" ]; then
                 have=$((have + ${ENGRAM_BYTES[$i]}))
@@ -1025,6 +1051,13 @@ probe() {
         done
         echo "engram $((ENGRAM_BYTES[0] + ENGRAM_BYTES[1])) $have"
     fi
+    sup_have=$(support_have_bytes)
+    if [ -s "$MODEL/.support_bytes" ]; then
+        local sb; sb=$(tr -dc '0-9' <"$MODEL/.support_bytes")
+        [ -n "$sb" ] && [ "$sb" -gt 0 ] 2>/dev/null && sup_tot=$sb
+    fi
+    [ "$sup_have" -gt "$sup_tot" ] && sup_tot=$sup_have
+    echo "support $sup_tot $sup_have"
     for d in ${DOMAINS//|/}; do
         [ "$d" = none ] && continue
         i=0; [ -s "$MODEL/$(sidecar_of "$d")/manifest.txt" ] && i=1
