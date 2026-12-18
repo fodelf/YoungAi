@@ -25,6 +25,7 @@
 #undef poll
 #undef fcntl
 #undef mkdir
+#undef stat
 #undef lstat
 #undef symlink
 #undef readlink
@@ -163,7 +164,7 @@ ssize_t ds4_win_send(int fd, const void *buf, size_t len, int flags) {
 }
 
 static bool u8_to_w(const char *s, wchar_t *w, int wn) {
-    return s && MultiByteToWideChar(CP_UTF8, 0, s, -1, w, wn) > 0;
+    return s && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, w, wn) > 0;
 }
 static void fill_random(void *buf, size_t len) {
     typedef BOOLEAN (WINAPI *rtl_rng_fn)(PVOID, ULONG);
@@ -196,7 +197,10 @@ int ds4_win_open(const char *path, int flags, ...) {
     int wf = flags | _O_BINARY;
     int pm = (mode & 0400 ? _S_IREAD : 0) | (mode & 0200 ? _S_IWRITE : 0);
     if ((wf & _O_CREAT) && !pm) pm = _S_IREAD | _S_IWRITE;
-    if (u8_to_w(path, wpath, 4096)) return _wopen(wpath, wf, pm);
+    if (u8_to_w(path, wpath, 4096)) {
+        int fd = _wopen(wpath, wf, pm);
+        if (fd >= 0) return fd;
+    }
     return _open(path, wf, pm);
 }
 FILE *ds4_win_fopen(const char *path, const char *mode) {
@@ -210,7 +214,10 @@ FILE *ds4_win_fopen(const char *path, const char *mode) {
         return f;
     }
     wchar_t wp[4096], wm[32];
-    if (u8_to_w(path, wp, 4096) && u8_to_w(mode, wm, 32)) return _wfopen(wp, wm);
+    if (u8_to_w(path, wp, 4096) && u8_to_w(mode, wm, 32)) {
+        FILE *f = _wfopen(wp, wm);
+        if (f) return f;
+    }
     return fopen(path, mode);
 }
 int ds4_win_close(int fd) {
@@ -296,7 +303,31 @@ int ds4_win_mkdir(const char *path) {
     if (u8_to_w(path, w, 4096)) return _wmkdir(w);
     return _mkdir(path);
 }
-int ds4_win_lstat(const char *path, struct stat *st) { return stat(path, st); }
+static time_t ft_to_unix(FILETIME ft) {
+    ULARGE_INTEGER ui;
+    ui.LowPart = ft.dwLowDateTime;
+    ui.HighPart = ft.dwHighDateTime;
+    return (time_t)((ui.QuadPart - 116444736000000000ULL) / 10000000ULL);
+}
+int ds4_win_stat(const char *path, struct stat *st) {
+    if (!path || !st) { errno = EINVAL; return -1; }
+    wchar_t wp[4096];
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    if (u8_to_w(path, wp, 4096) && GetFileAttributesExW(wp, GetFileExInfoStandard, &fa)) {
+        memset(st, 0, sizeof *st);
+        const bool is_dir = (fa.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        const bool ro = (fa.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0;
+        st->st_mode = (is_dir ? _S_IFDIR : _S_IFREG) | 0444 | (ro ? 0 : 0222);
+        st->st_nlink = 1;
+        st->st_size = (off_t)(((uint64_t)fa.nFileSizeHigh << 32) | fa.nFileSizeLow);
+        st->st_atime = ft_to_unix(fa.ftLastAccessTime);
+        st->st_mtime = ft_to_unix(fa.ftLastWriteTime);
+        st->st_ctime = ft_to_unix(fa.ftCreationTime);
+        return 0;
+    }
+    return stat(path, st);
+}
+int ds4_win_lstat(const char *path, struct stat *st) { return ds4_win_stat(path, st); }
 int ds4_win_symlink(const char *target, const char *linkpath) {
     (void)target; (void)linkpath; errno = ENOSYS; return -1;
 }

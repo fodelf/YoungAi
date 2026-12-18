@@ -244,6 +244,12 @@ bool ds4_backend_ensure(ds4_backend *b, const ds4_client_opts *o, const char *da
         return true;
     }
 
+    if (!o->no_spawn) {
+        char pre_root[DS4_CLIENT_PATH], pre_srv[DS4_CLIENT_PATH], pre_run[DS4_CLIENT_PATH];
+        if (ds4_client_resolve_paths(o, pre_root, sizeof pre_root, pre_srv, sizeof pre_srv, NULL, 0, NULL, 0))
+            (void)ds4_os_prepare_runtime_root(pre_root, data_dir, pre_run, sizeof pre_run, NULL, 0);
+    }
+
     if (on_step) on_step("正在检测本地工作台服务…", ud);
     ds4_probe_res pr = ds4_client_probe_studio(o->port, 250);
     if (pr == DS4_PROBE_STUDIO) {

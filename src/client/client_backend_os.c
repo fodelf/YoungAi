@@ -136,16 +136,16 @@ bool ds4_client_data_dir(char *out, size_t n) {
 #endif
 }
 
-ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {
-    if (port <= 0 || port > 65535) return DS4_PROBE_DOWN;
+static int probe_http_get(int port, const char *path, int timeout_ms, char *buf, size_t bufn, int *code_out) {
+    if (port <= 0 || port > 65535 || !buf || bufn < 64) return -1;
     net_init_once();
 #ifdef _WIN32
     SOCKET fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd == INVALID_SOCKET) return DS4_PROBE_DOWN;
+    if (fd == INVALID_SOCKET) return -1;
     u_long nb = 1; ioctlsocket(fd, FIONBIO, &nb);
 #else
     int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) return DS4_PROBE_DOWN;
+    if (fd < 0) return -1;
     int fl = fcntl(fd, F_GETFL, 0);
     if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 #endif
@@ -156,13 +156,13 @@ ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {
 #ifdef _WIN32
     if (rc == SOCKET_ERROR) {
         int we = WSAGetLastError();
-        if (we != WSAEWOULDBLOCK && we != WSAEINPROGRESS) { closesocket(fd); return DS4_PROBE_DOWN; }
+        if (we != WSAEWOULDBLOCK && we != WSAEINPROGRESS) { closesocket(fd); return -1; }
         fd_set ws; FD_ZERO(&ws); FD_SET(fd, &ws);
         struct timeval tv = { timeout_ms / 1000, (timeout_ms % 1000) * 1000 };
         int soerr = 0, slen = (int)sizeof soerr;
         if (select(0, NULL, &ws, NULL, &tv) <= 0 ||
             getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&soerr, &slen) != 0 || soerr != 0) {
-            closesocket(fd); return DS4_PROBE_DOWN;
+            closesocket(fd); return -1;
         }
     }
     nb = 0; ioctlsocket(fd, FIONBIO, &nb);
@@ -170,19 +170,19 @@ ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&rto, sizeof rto);
 #else
     if (rc < 0) {
-        if (errno != EINPROGRESS) { close(fd); return DS4_PROBE_DOWN; }
+        if (errno != EINPROGRESS) { close(fd); return -1; }
         struct pollfd pf = { fd, POLLOUT, 0 };
         int soerr = 0; socklen_t slen = sizeof soerr;
         if (poll(&pf, 1, timeout_ms) <= 0 ||
             getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &slen) != 0 || soerr != 0) {
-            close(fd); return DS4_PROBE_DOWN;
+            close(fd); return -1;
         }
     }
     if (fl >= 0) fcntl(fd, F_SETFL, fl);
 #endif
-    char req[160];
+    char req[256];
     int rlen = snprintf(req, sizeof req,
-        "GET /api/auth/status HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", port);
+        "GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", path, port);
     size_t sent = 0;
     while (sent < (size_t)rlen) {
         int w = (int)send(fd, req + sent, (int)((size_t)rlen - sent), 0);
@@ -192,13 +192,13 @@ ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {
 #else
             close(fd);
 #endif
-            return DS4_PROBE_OTHER;
+            return 0;
         }
         sent += (size_t)w;
     }
-    char buf[16384]; size_t got = 0;
+    size_t got = 0;
     long long deadline = ds4_os_now_ms() + (timeout_ms > 0 ? timeout_ms : 500);
-    while (got + 1 < sizeof buf) {
+    while (got + 1 < bufn) {
 #ifndef _WIN32
         int left = (int)(deadline - ds4_os_now_ms());
         if (left <= 0) break;
@@ -207,7 +207,7 @@ ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {
 #else
         if (ds4_os_now_ms() >= deadline) break;
 #endif
-        int r = (int)recv(fd, buf + got, (int)(sizeof buf - 1 - got), 0);
+        int r = (int)recv(fd, buf + got, (int)(bufn - 1 - got), 0);
         if (r <= 0) break;
         got += (size_t)r;
     }
@@ -217,14 +217,23 @@ ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {
     close(fd);
 #endif
     buf[got] = '\0';
-    if (strncmp(buf, "HTTP/1.", 7) != 0) return DS4_PROBE_OTHER;
-    int code = atoi(buf + 9);
-    const char *body = strstr(buf, "\r\n\r\n");
-    if (!body) return DS4_PROBE_OTHER;
-    body += 4;
-    if (code == 200 && strstr(body, "\"state\"") && strstr(body, "\"file\"")) return DS4_PROBE_STUDIO;
+    if (strncmp(buf, "HTTP/1.", 7) != 0 || !strstr(buf, "\r\n\r\n")) return 0;
+    *code_out = atoi(buf + 9);
+    return 1;
+}
+
+ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {
+    char buf[16384], root_buf[512];
+    int code = 0, rcode = 0;
+    int r = probe_http_get(port, "/api/auth/status", timeout_ms, buf, sizeof buf, &code);
+    if (r < 0) return DS4_PROBE_DOWN;
+    if (r == 0) return DS4_PROBE_OTHER;
+    const char *body = strstr(buf, "\r\n\r\n") + 4;
     if (code == 500 && strstr(body, "\"auth_broken\"")) return DS4_PROBE_STUDIO;
-    return DS4_PROBE_OTHER;
+    if (!(code == 200 && strstr(body, "\"state\"") && strstr(body, "\"file\""))) return DS4_PROBE_OTHER;
+    if (probe_http_get(port, "/", timeout_ms, root_buf, sizeof root_buf, &rcode) == 1 && rcode == 404)
+        return DS4_PROBE_OTHER;
+    return DS4_PROBE_STUDIO;
 }
 
 bool ds4_client_port_free(int port) {

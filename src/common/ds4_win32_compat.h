@@ -176,6 +176,7 @@ ssize_t ds4_win_pread(int fd, void *buf, size_t len, off_t off);
 int ds4_win_poll(struct pollfd *fds, nfds_t nfds, int timeout_ms);
 int ds4_win_fcntl(int fd, int cmd, ...);
 int ds4_win_mkdir(const char *path);
+int ds4_win_stat(const char *path, struct stat *st);
 int ds4_win_lstat(const char *path, struct stat *st);
 int ds4_win_symlink(const char *target, const char *linkpath);
 ssize_t ds4_win_readlink(const char *path, char *buf, size_t bufsiz);
@@ -241,6 +242,7 @@ int ds4_win_socketpair(int domain, int type, int proto, int sv[2]);
 #define poll(p, n, t)         ds4_win_poll(p, n, t)
 #define fcntl(...)            ds4_win_fcntl(__VA_ARGS__)
 #define mkdir(p, m)           ((void)(m), ds4_win_mkdir(p))
+#define stat(p, s)            ds4_win_stat((p), (s))
 #define lstat(p, s)           ds4_win_lstat(p, s)
 #define symlink(a, b)         ds4_win_symlink(a, b)
 #define readlink(a, b, n)     ds4_win_readlink(a, b, n)

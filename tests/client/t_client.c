@@ -18,6 +18,8 @@ typedef struct {
     int lfd;
     int status_code;
     const char *body;
+    int root_status_code;
+    const char *root_body;
     volatile int stop;
     pthread_t th;
 } mock_srv;
@@ -57,11 +59,14 @@ static void *mock_srv_loop(void *arg) {
         }
         char req[1024];
         recv(cfd, req, sizeof req, 0);
+        const bool is_root = m->root_status_code && strstr(req, "GET / ") != NULL;
+        const int code = is_root ? m->root_status_code : m->status_code;
+        const char *body = (is_root && m->root_body) ? m->root_body : m->body;
         char resp[2048];
-        size_t bl = strlen(m->body);
+        size_t bl = strlen(body);
         int n = snprintf(resp, sizeof resp,
             "HTTP/1.1 %d OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
-            m->status_code, bl, m->body);
+            code, bl, body);
         if (n > 0) send(cfd, resp, (size_t)n, 0);
         close(cfd);
     }
@@ -186,6 +191,15 @@ static void test_probe_and_tail(void) {
     CHECK(!ds4_client_port_free(p3), "port_free returns false while bound");
     stop_mock_srv(&m3);
     CHECK(ds4_client_port_free(p3), "port_free returns true after unbind");
+
+    mock_srv m4;
+    int p4 = open_ephemeral_srv(&m4, 200, "{\"state\":\"login\",\"file\":\"/tmp/auth\"}");
+    m4.root_status_code = 404;
+    m4.root_body = "{\"error\":\"没有 web/studio.html(要在仓库根起)\"}";
+    CHECK(p4 > 0, "ephemeral broken-root studio server");
+    pthread_create(&m4.th, NULL, mock_srv_loop, &m4);
+    CHECK(ds4_client_probe_studio(p4, 1000) == DS4_PROBE_OTHER, "probe studio returning 404 on / is OTHER");
+    stop_mock_srv(&m4);
 
     char tmp_path[256];
     snprintf(tmp_path, sizeof tmp_path, "/tmp/ds4_client_tail_%d.log", (int)getpid());

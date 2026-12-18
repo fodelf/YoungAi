@@ -7,6 +7,9 @@
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
+#ifdef _WIN32
+#include <shellapi.h>
+#endif
 
 static int g_port = 8000;
 
@@ -57,6 +60,26 @@ int main(int argc, char **argv) {
     }
     char cwd[TR_PATH], exe[TR_PATH], p[TR_PATH + 64];
     struct stat st;
+#ifdef _WIN32
+    static char win_root[TR_PATH];
+    if (root) {
+        int wargc = 0;
+        LPWSTR *wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+        if (wargv) {
+            for (int i = 1; i + 1 < wargc; i++) {
+                if (wcscmp(wargv[i], L"--root") == 0) {
+                    int un = WideCharToMultiByte(CP_UTF8, 0, wargv[i + 1], -1, win_root, (int)sizeof win_root, NULL, NULL);
+                    if (un > 0) {
+                        for (int k = 0; win_root[k]; k++) if (win_root[k] == '\\') win_root[k] = '/';
+                        root = win_root;
+                    }
+                    break;
+                }
+            }
+            LocalFree(wargv);
+        }
+    }
+#endif
     /* 没给 --root: 先认可执行文件所在目录(发布包解压后用全路径执行也能起, 不要求先 cd 进去), 那里没有页面再认当前目录(源码树里 ./ds4-train) */
     if (!root) {
 #ifdef _WIN32
