@@ -108,7 +108,7 @@ COMMON_FMT_OBJS := src/common/ds4_quantfmt.o src/common/ds4_json.o src/common/ds
 # 模型模块(src/model/, 总纲 docs/modules.md): 模型子进程起停 + 模型清单/侧车 + 后训练作业与选轮 + /api/train|models 路由; ds4-server 与 ds4-train 共用。
 # 要在 ds4-server 的依赖行之前定义 —— 依赖列表在解析时就展开, 定义在后面 Linux 那条 $^ 就是空的(10-10 实撞)
 MODEL_OBJS := src/model/model_api.o src/model/model_train_runs.o src/model/model_proc.o src/model/model_catalog.o \
-              src/model/model_plugins.o src/model/model_child.o src/model/model_serve.o src/model/model_train_job.o src/model/model_train_pick.o
+              src/model/model_plugins.o src/model/model_child.o src/model/model_serve.o src/model/model_train_job.o src/model/model_train_pick.o src/model/model_hw.o
 # 跟模型说话的 HTTP 客户端: 还靠助理的小 JSON 取值(asst_json.c), 只有 ds4-train 链; 小 JSON 并进 src/common 后并入 MODEL_OBJS
 MODEL_CLIENT_OBJS := src/model/model_llm.o
 # 语音识别(src/model/asr/, 方案稿 docs/assistant_asr.md): 住 ds4-server(要 GPU 原语 ds4_gpu_asr.h); ds4_test 的 --asr 门也链。CPU 变体只会报"要 GPU 构建"。

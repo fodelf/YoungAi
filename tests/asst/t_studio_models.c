@@ -302,6 +302,33 @@ int studio_models_test(const char *base) {
         CHECKM(tr_server_port_from_cmd("ds4-server --port bad") == 0,
                "tr_server_port_from_cmd rejects bad port");
     }
+    {
+        long dfree = -1, dtot = -1;
+        tr_disk_info(d, &dfree, &dtot);
+        CHECKM(dfree >= 0 && dtot > 0, "tr_disk_info reports disk space (%ld / %ld MB)", dfree, dtot);
+        tr_req lr; memset(&lr, 0, sizeof lr);
+        snprintf(lr.method, sizeof lr.method, "GET");
+        snprintf(lr.path, sizeof lr.path, "/api/models/list");
+        snprintf(lr.query, sizeof lr.query, "hub=0");
+        out.len = 0;
+        CHECKM(tr_models_api(&lr, &out, 0, 18000) == 200 && out.ptr && strstr(out.ptr, "\"disk_free_mb\":") && strstr(out.ptr, "\"model_dir\":") && strstr(out.ptr, "\"gpu_unified\":"),
+               "models list emits hardware & disk info");
+
+        char hq[4600], hm[4600], hg[4600], hpk[4600], hpt[4600];
+        snprintf(hq, sizeof hq, "%s/gguf/hub-qwen4", d); mk_dir_p(hq);
+        snprintf(hm, sizeof hm, "%s/model", hq); mk_dir_p(hm);
+        snprintf(hg, sizeof hg, "%s/Qwen4-35B-A3B-1bit.gguf", hm);
+        snprintf(hpt, sizeof hpt, "%s/Qwen4-35B-A3B-1bit.gguf.partdownload", hm);
+        CHECKM(sparse(hg), "hub qwen4 sparse fixture");
+        write_str(hpt, "part");
+        snprintf(hpk, sizeof hpk, "%s/gguf/serve_pick.txt", d);
+        { FILE *f = fopen(hpk, "w"); if (f) { fprintf(f, "%s\nnone\n", hg); fclose(f); } }
+        CHECKM(del("{\"gguf\":\"gguf/hub-qwen4/model/Qwen4-35B-A3B-1bit.gguf\"}", 0, &out) == 409,
+               "delete picked without force still returns 409");
+        CHECKM(del("{\"gguf\":\"gguf/hub-qwen4/model/Qwen4-35B-A3B-1bit.gguf\",\"force\":true,\"clean_hub\":true}", 0, &out) == 200,
+               "force + clean_hub delete removes picked hub model: %s", out.ptr ? out.ptr : "");
+        CHECKM(!exists(hg) && !exists(hpt) && !exists(hpk), "force + clean_hub cleared gguf, partdownload, and serve_pick.txt");
+    }
     unlink(ln); unlink(b); unlink(pick);
     ds4_buf_free(&out);
     tr_init(root_save);

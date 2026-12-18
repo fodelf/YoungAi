@@ -515,7 +515,7 @@
   /* ---------- 模型 ---------- */
   .hero-model { width: 100%; max-width: min(100%, 1180px); margin: 0 auto; display: flex; flex-direction: column; gap: 18px; padding: clamp(20px, 2.4vw, 30px) clamp(20px, 2.6vw, 32px); }
   .hm-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .hm-head img { width: 54px; height: 54px; border-radius: 50%; box-shadow: 0 4px 16px rgba(59,124,246,.35); flex: none; }
+  .hm-head img { width: 54px; height: 54px; border-radius: 14px; box-shadow: var(--shadow-sm); flex: none; }
   .hm-meta { flex: 1; min-width: 220px; }
   .hm-title { font-size: clamp(18px, 1.5vw, 22px); font-weight: 650; letter-spacing: .2px; }
   .hm-prog-row { display: flex; justify-content: space-between; gap: 10px; margin-top: 7px; font-size: 12.5px; color: var(--dim); flex-wrap: wrap; }
@@ -530,6 +530,10 @@
   .hm-m .mv { font-size: 15px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hm-m .ms { font-size: 11.5px; color: var(--dim); margin-top: 2px; line-height: 1.35; }
   .hm-advice { font-size: 12.5px; line-height: 1.55; color: var(--dim); background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 13px; }
+  .hm-chk { font-size: 12.5px; line-height: 1.45; border-radius: 9px; padding: 8px 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--dim); }
+  .hm-chk.ok { color: var(--ok-fg); background: var(--ok-bg); border-color: var(--ok-bd); }
+  .hm-chk.warn { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-bd); }
+  .hm-chk.bad { color: var(--err-fg); background: var(--err-bg); border-color: var(--err-bd); }
   @media (max-width: 980px) { .hm-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 520px) { .hm-metrics { grid-template-columns: minmax(0, 1fr); } }
   #v-models a.lnk { color: var(--accent-2); text-decoration: none; }
@@ -1610,21 +1614,34 @@ const I18N = {
     m_card_sub: "本地运行大模型",
     m_sub_ds4: "旗舰本地大模型 · 1M 上下文 · 支持图片与深度思考",
     m_sub_qwen4: "轻量高速多模态模型 · 支持图片与深度思考",
-    m_k_disk: "磁盘空间", m_k_gpu: "独立显卡", m_k_uma: "统一内存推荐", m_k_entry: "入门配置",
+    m_k_disk: "模型体积", m_k_gpu: "独立显卡", m_k_uma: "统一内存推荐", m_k_entry: "入门配置",
     m_k_mac: "Apple Silicon Mac", m_k_gpu_q4: "独立显卡", m_k_ram_boost: "充裕内存加速",
-    m_ds4_v1: "约 226 GB", m_ds4_s1: "建议高速 NVMe SSD",
+    m_ds4_v1: "约 317 GB", m_ds4_s1: "含多级记忆与增强插件 · 建议 SSD",
     m_ds4_v2: "RTX 5090 / A100", m_ds4_s2: "24–80 GB 显存 + 64 GB 内存 + NVMe SSD",
     m_ds4_v3: "128 GB", m_ds4_s3: "DGX Spark / Mac · 整模型常驻最快",
     m_ds4_v4: "16–24 GB 显存", m_ds4_s4: "RTX 4090 / L4 / T4 + 系统内存 + 固态硬盘",
-    m_q4_v1: "约 22 GB", m_q4_s1: "含视觉模块 · 建议 SSD",
+    m_q4_v1: "约 23.8 GB", m_q4_s1: "含视觉与增强插件 · 建议 SSD",
     m_q4_v2: "16 GB+ 统一内存", m_q4_s2: "M1–M5 均可流畅运行，无需换页",
     m_q4_v3: "12–24 GB 显存", m_q4_s3: "RTX 4090 / 5090 / L4 + 16–32 GB 内存",
     m_q4_v4: "32 GB+", m_q4_s4: "DGX Spark / 大内存 Mac · 速度更快",
-    m_advice_tier: "硬件提示：系统会自动结合本机显存、内存与硬盘空间运行模型；内存或显存越大、固态硬盘越快，回复速度越快。",
+    m_advice_tier: "硬件环境：{0}（系统自动结合显存、内存与 SSD 多级缓存运行）",
+    m_hw_uma: "{0} GB 统一内存", m_hw_vram: "{0} GB 显存", m_hw_ram: "{0} GB 内存", m_hw_disk: "可用磁盘 {0}", m_hw_dir: "模型目录 {0}",
+    m_chk_disk_low: "磁盘可用空间不足：下载还需约 {0}，当前模型目录仅剩 {1}，请先清理空间或删除已下载模型。",
+    m_chk_disk_confirm: "磁盘可用空间可能不足（还需约 {0}，当前仅剩 {1}），仍要尝试下载吗？",
+    m_chk_ok_uma: "硬件检查通过：{0} GB 统一内存{1}，可流畅运行。",
+    m_chk_cache_uma: "多级缓存提示：当前 {0} GB 统一内存（建议 128 GB 常驻）{1}，将结合 SSD 换页运行，速度会偏慢。",
+    m_chk_ok_vram: "硬件检查通过：{0} GB 显存 + {1} GB 内存{2}，可高效运行。",
+    m_chk_cache_vram: "多级缓存就绪：{0} GB 显存 + {1} GB 内存{2}，支持显存/内存/SSD 协同加速。",
+    m_chk_low_vram: "显存偏紧：当前 {0} GB（建议 {1} GB+），将大量借助内存与 SSD 换页，响应可能较慢。",
+    m_chk_low_mem: "内存偏紧：当前 {0} GB（建议 {1} GB+），加载或推理可能较慢甚至受限。",
+    m_chk_disk_ok_tail: " · 可用磁盘 {0}",
+    m_chk_load_anyway: "仍要尝试启动该模型吗？",
     ms_serving: "运行中", ms_training: "训练中", ms_loading: "启动中…", ms_downloading: "下载中…", ms_ready: "已就绪", ms_notdl: "未下载",
     m_mem: "本机内存 {0} GB", m_dl_sz: "下载体积约 {0}", m_disk_sz: "占用 {0}",
-    m_inuse: "运行中", m_load: "启动模型", m_switch: "切换并启动", m_go_chat: "去对话", m_del: "删除模型", m_del_using: "模型正在运行，无法删除",
-    m_del_q: "删除 {0}?\n将释放约 {1} 磁盘空间，删后可随时重新下载。", m_del_done: "已删除 {0}，释放 {1}",
+    m_inuse: "运行中", m_load: "启动模型", m_stop: "停止模型", m_stopped: "模型已停止", m_switch: "切换并启动", m_go_chat: "去对话", m_del: "删除模型", m_del_using: "模型正在运行，无法删除",
+    m_del_q: "删除 {0}?\n将清理模型文件并释放约 {1} 磁盘空间，删后可随时重新下载。",
+    m_del_q_running: "{0} 正在运行。\n删除前将先停止当前模型并释放约 {1} 磁盘空间，确定继续？",
+    m_del_done: "已删除 {0}，释放约 {1}",
     m_ep_auto: "自动选择（国内魔搭 / 海外 HF）", m_ep_ms: "魔搭社区 (ModelScope)", m_ep_hf: "Hugging Face 官方", m_ep_mirror: "hf-mirror 镜像",
     m_dl: "下载模型", m_cancel: "取消下载", m_dl_resume: "继续下载", m_log_t: "查看日志",
     dl_prog: "已下载 {0} / {1} ({2}%)", dl_paused: "已暂停，点击继续下载",
@@ -1815,21 +1832,34 @@ const I18N = {
     m_card_sub: "Local AI model",
     m_sub_ds4: "Frontier local model · 1M context · Vision & thinking",
     m_sub_qwen4: "Fast compact multimodal model · Vision & thinking",
-    m_k_disk: "Disk Space", m_k_gpu: "Discrete GPU", m_k_uma: "Unified Memory", m_k_entry: "Entry Setup",
+    m_k_disk: "Model Size", m_k_gpu: "Discrete GPU", m_k_uma: "Unified Memory", m_k_entry: "Entry Setup",
     m_k_mac: "Apple Silicon Mac", m_k_gpu_q4: "Discrete GPU", m_k_ram_boost: "High-RAM Boost",
-    m_ds4_v1: "~226 GB", m_ds4_s1: "Fast NVMe SSD recommended",
+    m_ds4_v1: "~317 GB", m_ds4_s1: "Incl. memory & overlays · SSD recommended",
     m_ds4_v2: "RTX 5090 / A100", m_ds4_s2: "24–80 GB VRAM + 64 GB RAM + NVMe SSD",
     m_ds4_v3: "128 GB", m_ds4_s3: "DGX Spark / Mac · Full resident, fastest",
     m_ds4_v4: "16–24 GB VRAM", m_ds4_s4: "RTX 4090 / L4 / T4 + system RAM + SSD",
-    m_q4_v1: "~22 GB", m_q4_s1: "Incl. vision · SSD recommended",
+    m_q4_v1: "~23.8 GB", m_q4_s1: "Incl. vision & overlays · SSD recommended",
     m_q4_v2: "16 GB+ Unified", m_q4_s2: "M1–M5 · Smooth zero-swap run",
     m_q4_v3: "12–24 GB VRAM", m_q4_s3: "RTX 4090 / 5090 / L4 + 16–32 GB RAM",
     m_q4_v4: "32 GB+", m_q4_s4: "DGX Spark / high-RAM Mac · Faster",
-    m_advice_tier: "Hardware tip: models automatically use your GPU, system memory, and SSD together — more memory and a faster SSD give faster responses.",
+    m_advice_tier: "Environment: {0} (models automatically combine GPU, RAM, and SSD cache)",
+    m_hw_uma: "{0} GB Unified", m_hw_vram: "{0} GB VRAM", m_hw_ram: "{0} GB RAM", m_hw_disk: "{0} disk free", m_hw_dir: "Model dir: {0}",
+    m_chk_disk_low: "Not enough free disk space: need ~{0} more, only {1} free in the model directory.",
+    m_chk_disk_confirm: "Free disk space looks tight (~{0} needed, {1} free). Start download anyway?",
+    m_chk_ok_uma: "Hardware check passed: {0} GB unified memory{1}. Ready to run smoothly.",
+    m_chk_cache_uma: "Tiered cache note: {0} GB unified memory (128 GB recommended){1}; runs via SSD paging and may be slower.",
+    m_chk_ok_vram: "Hardware check passed: {0} GB VRAM + {1} GB RAM{2}.",
+    m_chk_cache_vram: "Tiered cache ready: {0} GB VRAM + {1} GB RAM{2}; GPU + RAM + SSD acceleration active.",
+    m_chk_low_vram: "Low VRAM: {0} GB detected ({1} GB+ recommended); heavy RAM/SSD offloading may make generation slow.",
+    m_chk_low_mem: "Low memory: {0} GB detected ({1} GB+ recommended); loading or inference may be slow or limited.",
+    m_chk_disk_ok_tail: " · {0} disk free",
+    m_chk_load_anyway: "Try starting this model anyway?",
     ms_serving: "Running", ms_training: "Training", ms_loading: "Starting…", ms_downloading: "Downloading…", ms_ready: "Ready", ms_notdl: "Not downloaded",
     m_mem: "{0} GB RAM", m_dl_sz: "~{0} total download", m_disk_sz: "{0} on disk",
-    m_inuse: "Running", m_load: "Start model", m_switch: "Switch & start", m_go_chat: "Open chat", m_del: "Delete model", m_del_using: "Cannot delete while running",
-    m_del_q: "Delete {0}?\nFrees {1} on disk. You can re-download it anytime.", m_del_done: "Deleted {0}, freed {1}",
+    m_inuse: "Running", m_load: "Start model", m_stop: "Stop model", m_stopped: "Model stopped", m_switch: "Switch & start", m_go_chat: "Open chat", m_del: "Delete model", m_del_using: "Cannot delete while running",
+    m_del_q: "Delete {0}?\nRemoves model weights and frees ~{1} on disk. You can re-download anytime.",
+    m_del_q_running: "{0} is currently running.\nStopping it and deleting model files will free ~{1} on disk. Continue?",
+    m_del_done: "Deleted {0}, freed ~{1}",
     m_ep_auto: "Auto (ModelScope in CN / HF)", m_ep_ms: "ModelScope (China)", m_ep_hf: "Hugging Face (official)", m_ep_mirror: "hf-mirror.com mirror",
     m_dl: "Download model", m_cancel: "Cancel download", m_dl_resume: "Resume download", m_log_t: "View log",
     dl_prog: "{0} / {1} ({2}%)", dl_paused: "Paused — click Resume download",
@@ -4570,18 +4600,18 @@ let mdata = null, dlSamples = [], dlSpeed = 0, dlPendingId = "";
 const GB = b => (b / 1e9).toFixed(1) + " GB";
 const modelName = p => (p || "").split("/").pop().replace(/\.gguf$/, "");
 const MODEL_SPECS = [
-  { id: "deepseek-v41", title: "DeepSeek-V4.1-Flash-1214", subKey: "m_sub_ds4", defaultBytes: 113556639424,
+  { id: "deepseek-v41", title: "DeepSeek-V4.1-Flash-1214", subKey: "m_sub_ds4", defaultBytes: 317178396019,
     match: p => /DeepSeek-V4\.1-Flash-1214/i.test(p || ""), hasMirror: true,
     metrics: [
-      { k: "m_k_disk", v: "m_ds4_v1", s: "m_ds4_s1" },
+      { k: "m_k_disk", v: "m_ds4_v1", s: "m_ds4_s1", size: true },
       { k: "m_k_gpu", v: "m_ds4_v2", s: "m_ds4_s2" },
       { k: "m_k_uma", v: "m_ds4_v3", s: "m_ds4_s3" },
       { k: "m_k_entry", v: "m_ds4_v4", s: "m_ds4_s4" },
     ] },
-  { id: "qwen4-35b", title: "Qwen4-35B-A3B-1bit", subKey: "m_sub_qwen4", defaultBytes: 12133591328,
+  { id: "qwen4-35b", title: "Qwen4-35B-A3B-1bit", subKey: "m_sub_qwen4", defaultBytes: 23827802912,
     match: p => /Qwen4-35B-A3B/i.test(p || "") && !/fp-ref/i.test(p || ""), hasMirror: true,
     metrics: [
-      { k: "m_k_disk", v: "m_q4_v1", s: "m_q4_s1" },
+      { k: "m_k_disk", v: "m_q4_v1", s: "m_q4_s1", size: true },
       { k: "m_k_mac", v: "m_q4_v2", s: "m_q4_s2" },
       { k: "m_k_gpu_q4", v: "m_q4_v3", s: "m_q4_s3" },
       { k: "m_k_ram_boost", v: "m_q4_v4", s: "m_q4_s4" },
@@ -4640,6 +4670,40 @@ async function loadModels(light) {
 }
 function lastLines(t, n) { return t.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split(/\r|\n/).filter(x => x.trim()).slice(-n).join("\n"); }
 function fmtEta(s) { return !isFinite(s) || s <= 0 ? "" : fmtDur(s); }
+function modelEnvCheck(spec, lm, h, d, isReady) {
+  const tot = hubTot(h) || spec.defaultBytes, have = hubGot(h);
+  const needBytes = isReady ? 0 : Math.max(0, tot - have);
+  const freeBytes = d && d.disk_free_mb >= 0 ? d.disk_free_mb * 1048576 : -1;
+  const freeTail = freeBytes >= 0 ? t("m_chk_disk_ok_tail", GB(freeBytes)) : "";
+  if (!isReady && freeBytes >= 0 && freeBytes < needBytes + 1e9) {
+    return { level: "bad", diskLow: true, needBytes, freeBytes, msg: t("m_chk_disk_low", GB(needBytes + 1e9), GB(freeBytes)) };
+  }
+  const ramGB = d && d.mem_total_mb > 0 ? d.mem_total_mb / 1024 : 0;
+  const vramGB = d && d.gpu_vram_mb > 0 ? d.gpu_vram_mb / 1024 : 0;
+  const unif = !!(d && d.gpu_unified);
+  if (spec.id === "deepseek-v41") {
+    if (unif && vramGB > 0) {
+      if (vramGB >= 115) return { level: "ok", msg: t("m_chk_ok_uma", vramGB.toFixed(0), freeTail) };
+      if (vramGB >= 32) return { level: "warn", msg: t("m_chk_cache_uma", vramGB.toFixed(0), freeTail) };
+      return { level: "warn", vramLow: true, msg: t("m_chk_low_mem", vramGB.toFixed(0), 128) };
+    }
+    if (vramGB > 0) {
+      if (vramGB >= 24) return { level: "ok", msg: t("m_chk_ok_vram", vramGB.toFixed(0), ramGB.toFixed(0), freeTail) };
+      if (vramGB >= 14) return { level: "ok", msg: t("m_chk_cache_vram", vramGB.toFixed(0), ramGB.toFixed(0), freeTail) };
+      return { level: "warn", vramLow: true, msg: t("m_chk_low_vram", vramGB.toFixed(0), 16) };
+    }
+    if (ramGB > 0) {
+      if (ramGB >= 115) return { level: "ok", msg: t("m_chk_ok_uma", ramGB.toFixed(0), freeTail) };
+      return { level: "warn", msg: t("m_chk_cache_uma", ramGB.toFixed(0), freeTail) };
+    }
+  } else {
+    const effGB = unif ? vramGB : (vramGB > 0 ? vramGB : ramGB);
+    const minGB = (unif || vramGB <= 0) ? 15 : 11;
+    if (effGB > 0 && effGB < minGB) return { level: "warn", vramLow: true, msg: t(vramGB > 0 && !unif ? "m_chk_low_vram" : "m_chk_low_mem", effGB.toFixed(0), minGB + 1) };
+    if (effGB > 0) return { level: "ok", msg: t(unif || vramGB <= 0 ? "m_chk_ok_uma" : "m_chk_ok_vram", effGB.toFixed(0), ramGB.toFixed(0), freeTail) };
+  }
+  return freeBytes >= 0 ? { level: "ok", msg: t("m_hw_disk", GB(freeBytes)) } : null;
+}
 function renderModels() {
   const d = mdata; if (!d) return;
   const box = $("m-cards"); box.replaceChildren();
@@ -4649,8 +4713,16 @@ function renderModels() {
   const hasHubs = !!(d.hubs && d.hubs.length);
   const hubTxt = lastLines(d.hub_log || "", 12), loadTxt = lastLines(d.load_log || "", 14);
   let anyBadDl = false;
-  const tipPrefix = d.mem_total_mb > 0 ? t("m_mem", (d.mem_total_mb / 1024).toFixed(0)) + " · " : "";
-  box.appendChild(node("div", "hm-advice", tipPrefix + t("m_advice_tier")));
+  const envParts = [];
+  if (d.gpu_name) envParts.push(d.gpu_name);
+  if (d.gpu_unified && d.gpu_vram_mb > 0) envParts.push(t("m_hw_uma", (d.gpu_vram_mb / 1024).toFixed(0)));
+  else {
+    if (d.gpu_vram_mb > 0) envParts.push(t("m_hw_vram", (d.gpu_vram_mb / 1024).toFixed(0)));
+    if (d.mem_total_mb > 0) envParts.push(t("m_hw_ram", (d.mem_total_mb / 1024).toFixed(0)));
+  }
+  if (d.disk_free_mb >= 0) envParts.push(t("m_hw_disk", GB(d.disk_free_mb * 1048576)));
+  if (d.model_dir) envParts.push(t("m_hw_dir", d.model_dir));
+  box.appendChild(node("div", "hm-advice", t("m_advice_tier", envParts.join(" · "))));
 
   MODEL_SPECS.forEach(spec => {
     const lm = (d.local || []).find(m => spec.match(m.path)) || null;
@@ -4659,6 +4731,7 @@ function renderModels() {
     const isDl = !!h.downloading || dlPendingId === spec.id || (anyDl && !hasHubs && spec.id === (dlPendingId || "deepseek-v41"));
     const isServing = serving && d.loaded && ((lm && d.loaded.gguf === lm.path) || spec.match(d.loaded.gguf));
     const ready = !!lm && !isDl;
+    const chk = modelEnvCheck(spec, lm, h, d, ready);
 
     const card = node("div", "card hero-model");
     const head = node("div", "hm-head");
@@ -4675,22 +4748,19 @@ function renderModels() {
     head.appendChild(img); head.appendChild(meta); head.appendChild(node("span", "badge " + bcls, t(bkey)));
     card.appendChild(head);
 
-    const chips = node("div", "chips");
-    if (lm) chips.appendChild(node("span", "badge", t("m_disk_sz", GB(tot > lm.bytes ? tot : lm.bytes))));
-    else if (tot > 0) chips.appendChild(node("span", "badge", t("m_dl_sz", GB(tot))));
-    if (chips.childNodes.length) card.appendChild(chips);
-
     if (spec.metrics && spec.metrics.length) {
+      const realSize = lm ? GB(tot > lm.bytes ? tot : lm.bytes) : (tot > 0 ? GB(tot) : "");
       const grid = node("div", "hm-metrics");
       spec.metrics.forEach(m => {
         const it = node("div", "hm-m");
         it.appendChild(node("div", "mk", t(m.k)));
-        it.appendChild(node("div", "mv", t(m.v)));
+        it.appendChild(node("div", "mv", m.size && realSize ? realSize : t(m.v)));
         it.appendChild(node("div", "ms", t(m.s)));
         grid.appendChild(it);
       });
       card.appendChild(grid);
     }
+    if (chk) card.appendChild(node("div", "hm-chk " + chk.level, chk.msg));
 
     if (isDl || (!ready && tot > 0 && have > 0)) {
       const pw = document.createElement("div");
@@ -4730,26 +4800,30 @@ function renderModels() {
     if (!isServing && !isDl) {
       const actBtn = node("button", "primary", t(loading && d.pick && spec.match(d.pick.gguf) ? "ms_loading" : ready ? (serving ? "m_switch" : "m_load") : have > 0 ? "m_dl_resume" : "m_dl"));
       actBtn.disabled = loading || train || (!ready && anyDl);
-      actBtn.onclick = ready ? () => loadModel(lm.path) : () => startDownload(spec, epSel ? epSel.value : "");
+      actBtn.onclick = ready ? () => loadModel(lm.path, chk) : () => startDownload(spec, epSel ? epSel.value : "", chk);
       acts.appendChild(actBtn);
     }
     if (isDl) {
       const canBtn = node("button", "danger", t("m_cancel"));
-      canBtn.onclick = cancelDownload;
+      canBtn.onclick = () => cancelDownload(spec.id);
       acts.appendChild(canBtn);
     }
     if (isServing) {
       const chatBtn = node("button", "primary", t("m_go_chat"));
       chatBtn.onclick = () => { location.hash = "chat"; };
       acts.appendChild(chatBtn);
+      const stopBtn = node("button", "ghost", t("m_stop"));
+      stopBtn.disabled = loading || train;
+      stopBtn.onclick = stopModel;
+      acts.appendChild(stopBtn);
     }
     if (ready) {
       const delBtn = node("button", "ghost hm-del", "");
       delBtn.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
-      delBtn.disabled = isServing || loading || train || anyDl;
-      delBtn.title = t(isServing ? "m_del_using" : "m_del");
+      delBtn.disabled = loading || train || anyDl;
+      delBtn.title = t("m_del");
       delBtn.setAttribute("aria-label", delBtn.title);
-      delBtn.onclick = () => deleteModel(lm, h);
+      delBtn.onclick = () => deleteModel(lm, h, isServing);
       acts.appendChild(delBtn);
     }
     if (epSel) acts.appendChild(epSel);
@@ -4769,7 +4843,8 @@ function renderModels() {
   $("m-log-wrap").style.display = showLog ? "" : "none";
   $("m-log").textContent = showLog;
 }
-async function startDownload(spec, endpoint) {
+async function startDownload(spec, endpoint, chk) {
+  if (chk && chk.diskLow && !(await ask(t("m_chk_disk_confirm", GB(chk.needBytes + 1e9), GB(chk.freeBytes)), true))) return;
   try {
     const body = { model: spec.id };
     if (endpoint) body.endpoint = endpoint;
@@ -4787,22 +4862,32 @@ async function startDownload(spec, endpoint) {
     } else toast(t("dl_fail", r.error), true);
   } catch (e) { toast(t("not_sent", e), true); }
 }
-async function cancelDownload() {
+async function cancelDownload(modelId) {
   if (!(await ask(t("dl_cancel_confirm"), true))) return;
   dlPendingId = "";
-  try { const r = await getJSON("/api/models/cancel", { method: "POST" }); toast(r.ok ? t("dl_cancelled") : t("fail", r.error), !r.ok); } catch (e) { toast(t("not_sent", e), true); }
+  try { const r = await getJSON("/api/models/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: modelId || "" }) }); toast(r.ok ? t("dl_cancelled") : t("fail", r.error), !r.ok); } catch (e) { toast(t("not_sent", e), true); }
   setTimeout(() => loadModels(false), 2000);
 }
-async function deleteModel(m, h) {
-  const tot = h ? hubTot(h) : m.bytes;
-  if (!(await ask(t("m_del_q", prettyModelName(m.path), GB(tot > m.bytes ? tot : m.bytes)), true, t("ask_del")))) return;
+async function stopModel() {
   try {
-    const r = await getJSON("/api/models/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gguf: m.path }) });
-    if (r.ok) toast(t("m_del_done", prettyModelName(m.path), GB(m.bytes))); else toast(t("fail", r.error), true);
+    const r = await getJSON("/api/models/stop", { method: "POST" });
+    if (r.ok) toast(t("m_stopped")); else toast(t("fail", r.error), true);
   } catch (e) { toast(t("not_sent", e), true); }
-  loadModels();
+  setTimeout(() => { poll(); loadModels(false); }, 600);
 }
-async function loadModel(gguf) {
+async function deleteModel(m, h, isServing) {
+  const tot = h ? hubTot(h) : m.bytes;
+  const freed = tot > m.bytes ? tot : m.bytes;
+  if (!(await ask(t(isServing ? "m_del_q_running" : "m_del_q", prettyModelName(m.path), GB(freed)), true, t("ask_del")))) return;
+  try {
+    const r = await getJSON("/api/models/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gguf: m.path, force: true, clean_hub: !!m.hub }) });
+    if (r.ok) toast(t("m_del_done", prettyModelName(m.path), GB(freed))); else toast(t("fail", r.error), true);
+  } catch (e) { toast(t("not_sent", e), true); }
+  poll();
+  loadModels(false);
+}
+async function loadModel(gguf, chk) {
+  if (chk && chk.vramLow && !(await ask(chk.msg + "\n\n" + t("m_chk_load_anyway")))) return;
   const mode = status ? status.mode : "";
   if (mode === "serving" && !(await ask(t("ld_confirm", prettyModelName(gguf))))) return;
   try {

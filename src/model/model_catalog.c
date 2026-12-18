@@ -17,9 +17,6 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#ifdef __APPLE__
-#include <sys/sysctl.h>
-#endif
 
 #define MODEL_MIN_BYTES (8ull << 30)
 #define MAX_SIDECARS 64
@@ -28,22 +25,6 @@
 #define FNV_SCAN_LAYERS 64
 
 tr_live_t tr_live;
-
-static long mem_total_mb(void) {
-#ifdef _WIN32
-    return ds4_win_mem_total_mb();
-#elif defined(__APPLE__)
-    uint64_t b = 0; size_t l = sizeof b;
-    return sysctlbyname("hw.memsize", &b, &l, NULL, 0) == 0 ? (long)(b >> 20) : -1;
-#else
-    FILE *f = fopen("/proc/meminfo", "r");
-    if (!f) return -1;
-    char ln[256]; long kb = -1;
-    while (fgets(ln, sizeof ln, f)) if (sscanf(ln, "MemTotal: %ld kB", &kb) == 1) break;
-    fclose(f);
-    return kb >= 0 ? kb / 1024 : -1;
-#endif
-}
 
 static bool ends_with(const char *s, const char *suf) { const size_t a = strlen(s), b = strlen(suf); return a >= b && !strcmp(s + a - b, suf); }
 static bool is_dir(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
@@ -281,8 +262,16 @@ static int api_list(ds4_buf *b, bool with_hub) {
     char g[TR_PATH * 2 + 8], z[TR_PATH * 2 + 8], pt[TR_PATH * 2 + 8], cal[TR_PATH * 2 + 8], gg[TR_PATH + 16], serr[256], lg[TR_PATH * 2 + 8], bases[2][256];
     int pending = 0;
     tr_procs p; tr_proc_scan(&p);
-    ds4_buf_printf(b, "{\"mem_total_mb\":%ld,\"mem_avail_mb\":%ld,\"downloading\":%s,\"live\":%s", mem_total_mb(), tr_mem_avail_mb(),
-                   p.dl ? "true" : "false", tr_live.request ? "true" : "false");
+    const long mt = tr_mem_total_mb();
+    long dfree = -1, dtot = -1, vram = 0; bool unif = false; char gname[128] = "";
+    snprintf(gg, sizeof gg, "%s/gguf", tr_root);
+    tr_disk_info(gg, &dfree, &dtot);
+    tr_gpu_info(mt, gname, sizeof gname, &vram, &unif);
+    ds4_buf_printf(b, "{\"mem_total_mb\":%ld,\"mem_avail_mb\":%ld,\"disk_free_mb\":%ld,\"disk_total_mb\":%ld,\"gpu_vram_mb\":%ld,\"gpu_unified\":%s,\"gpu_name\":",
+                   mt, tr_mem_avail_mb(), dfree, dtot, vram, unif ? "true" : "false");
+    ds4_json_escape(b, gname);
+    ds4_buf_puts(b, ",\"model_dir\":"); ds4_json_escape(b, gg);
+    ds4_buf_printf(b, ",\"downloading\":%s,\"live\":%s", p.dl ? "true" : "false", tr_live.request ? "true" : "false");
     current_quad(g, sizeof g, z, sizeof z, pt, sizeof pt, cal, sizeof cal, &pending, serr, sizeof serr); emit_quad(b, "loaded", g, z, pt, cal);
     snprintf(lg, sizeof lg, "%s", g);
     ds4_buf_printf(b, ",\"switch\":{\"pending\":%s,\"error\":", pending ? "true" : "false"); ds4_json_escape(b, serr); ds4_buf_putc(b, '}');
@@ -436,12 +425,26 @@ static int api_plugins(const tr_req *rq, ds4_buf *out, int serving) {
     return reply(out, true, false, "", 200);
 }
 
-/* 删本机模型(只在主进程): 只删 GGUF 本体。侧车目录留着 —— 每个几十 MB, 是反修跑出来的(可能几个小时), 同名 GGUF 放回来自动配上;
- * n-gram 表几个模型共用, 也不动。正在用 / 下次要装(serve_pick.txt) / 训练或加载中 / 下载包下载中, 一律拒: 删了起服就找不到文件 */
+static int api_stop(ds4_buf *out, int serving) {
+    if (serving) return reply(out, false, false, "这是模型子进程; 停止模型要从主进程 ds4-train 的页面操作", 409);
+    const tr_model_phase mp = tr_model_state();
+    if (mp == TR_MODEL_STARTING || mp == TR_MODEL_STOPPING) return reply(out, false, false, "模型正在启动或停止中, 请稍候", 409);
+    tr_job_info j; tr_job_status(&j);
+    if (j.active) return reply(out, false, false, "正在训练, 请先停止训练", 409);
+    tr_model_stop_sync(stderr);
+    return reply(out, true, false, "", 200);
+}
+
+/* 删本机模型(只在主进程): 只删 GGUF 本体(force 时先停运行并清 serve_pick.txt; clean_hub 时同步清理 hub 权重目录)。
+ * 正在训练或加载中 / 下载包下载中, 一律拒 */
 static int api_delete(const tr_req *rq, ds4_buf *out, int serving) {
-    char g[TR_PATH], ga[TR_PATH * 2 + 8], err[256] = "";
+    char g[TR_PATH], fstr[16] = "", chstr[16] = "", ga[TR_PATH * 2 + 8], err[256] = "";
     if (serving) return reply(out, false, false, "这是模型子进程; 删模型要从主进程 ds4-train 的页面操作", 409);
     tr_body_get(rq, "gguf", g, sizeof g);
+    tr_body_get(rq, "force", fstr, sizeof fstr);
+    tr_body_get(rq, "clean_hub", chstr, sizeof chstr);
+    const bool force = !strcmp(fstr, "true") || !strcmp(fstr, "1");
+    const bool clean_hub = !strcmp(chstr, "true") || !strcmp(chstr, "1");
     snprintf(ga, sizeof ga, "%s/%s", tr_root, g);
     struct stat st;   /* lstat: 软链(ds4flash.gguf 这类别名)不删, 只认真文件 */
     if (!tr_clean(g, "._/-") || strstr(g, "..") || strncmp(g, "gguf/", 5) || !ends_with(g, ".gguf") || lstat(ga, &st) || !S_ISREG(st.st_mode))
@@ -452,13 +455,19 @@ static int api_delete(const tr_req *rq, ds4_buf *out, int serving) {
     if (mp == TR_MODEL_STARTING || mp == TR_MODEL_STOPPING) return reply(out, false, false, "正在加载模型, 等它装完再删", 409);
     char lg[TR_PATH * 2 + 8], lz[TR_PATH * 2 + 8], lp[TR_PATH * 2 + 8], lc[TR_PATH * 2 + 8], serr[256]; int pending = 0;
     current_quad(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp, lc, sizeof lc, &pending, serr, sizeof serr);
-    if (tr_model_live() && lg[0] && !strcmp(tr_rel(lg), g)) return reply(out, false, false, "这个模型正在用, 先换成别的再删", 409);
+    if (tr_model_live() && lg[0] && !strcmp(tr_rel(lg), g)) {
+        if (!force) return reply(out, false, false, "这个模型正在用, 先换成别的再删", 409);
+        tr_model_stop_sync(stderr);
+    }
     tr_pick_read_all(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp, lc, sizeof lc);
-    if (lg[0] && !strcmp(tr_rel(lg), g)) return reply(out, false, false, "这是下次要装的模型(serve_pick.txt), 先换成别的再删", 409);
+    const bool is_picked = lg[0] && !strcmp(tr_rel(lg), g);
+    if (is_picked && !force) return reply(out, false, false, "这是下次要装的模型(serve_pick.txt), 先换成别的再删", 409);
     tr_procs p; tr_proc_scan(&p);
     if ((p.dl_ds4 && !strncmp(g, "gguf/hub/", 9)) || (p.dl_qwen4 && !strncmp(g, "gguf/hub-qwen4/", 15)))
         return reply(out, false, false, "下载包正在下载, 先取消或等它下完", 409);
     if (unlink(ga)) { snprintf(err, sizeof err, "删不掉 %s: %s", g, strerror(errno)); return reply(out, false, false, err, 500); }
+    if (is_picked) { char pk[TR_PATH + 32]; snprintf(pk, sizeof pk, "%s/gguf/serve_pick.txt", tr_root); unlink(pk); }
+    if (clean_hub) tr_clean_hub_bundle(ga);
     tr_logf(stderr, "ds4-train: 删了模型 %s (%lld 字节)", g, (long long)st.st_size);
     return reply(out, true, false, "", 200);
 }
@@ -467,12 +476,18 @@ int tr_models_api(const tr_req *rq, ds4_buf *out, int serving, int port) {
     if (strncmp(rq->path, "/api/models/", 12)) return -1;
     const char *op = rq->path + 12;
     const bool post = !strcmp(rq->method, "POST");
-    char err[256] = "", hub[TR_PATH + 16];
+    char err[256] = "", hub[TR_PATH + 32], mdl[64] = "";
     if (!strcmp(op, "list")) { char h[8]; tr_query_get(rq->query, "hub", h, sizeof h); return api_list(out, strcmp(h, "0") != 0); }
     if (!post) { ds4_buf_puts(out, "{\"error\":\"要 POST\"}"); return 405; }
     if (!strcmp(op, "download")) return api_download(rq, out);
-    if (!strcmp(op, "cancel")) { snprintf(hub, sizeof hub, "%s/gguf/hub", tr_root); const bool ok = tr_cancel_download(hub, err, sizeof err); return reply(out, ok, false, err, 409); }
+    if (!strcmp(op, "cancel")) {
+        tr_body_get(rq, "model", mdl, sizeof mdl);
+        snprintf(hub, sizeof hub, "%s/gguf/%s", tr_root, !strcmp(mdl, "qwen4-35b") ? "hub-qwen4" : "hub");
+        const bool ok = tr_cancel_download(hub, err, sizeof err);
+        return reply(out, ok, false, err, 409);
+    }
     if (!strcmp(op, "load")) return api_load(rq, out, serving, port);
+    if (!strcmp(op, "stop")) return api_stop(out, serving);
     if (!strcmp(op, "plugins")) return api_plugins(rq, out, serving);
     if (!strcmp(op, "delete")) return api_delete(rq, out, serving);
     ds4_buf_puts(out, "{\"error\":\"没有这个路径\"}");

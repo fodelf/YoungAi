@@ -133,6 +133,11 @@ void tr_wt2_teacher(const char *mdl, char *out, size_t n);
 
 /* model_catalog.c: 模型页路由; 不是 /api/models/ 开头返回 -1 */
 int tr_models_api(const tr_req *rq, ds4_buf *out, int serving, int port);
+/* model_hw.c: 内存 / 磁盘空间 / GPU 显存检测与模型包清理 */
+long tr_mem_total_mb(void);
+void tr_disk_info(const char *dir, long *free_mb, long *total_mb);
+void tr_gpu_info(long mem_total_mb, char *name, size_t n, long *vram_mb, bool *unified);
+void tr_clean_hub_bundle(const char *gguf_abs);
 /* 活引擎的钩子: ds4-server 起服时填(server_plugins.c), ds4-train 里全空 = 没有装着的模型可热切。
  * 热切换 = 不重装底座, 只换 ②侧车 / ③后训练件(聊天页的切换, 10-10 用户 "chat 页面再加一个切换不同侧车的功能")。 */
 typedef struct {
