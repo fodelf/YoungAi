@@ -280,7 +280,8 @@ bool ds4_backend_ensure(ds4_backend *b, const ds4_client_opts *o, const char *da
 
     int target_port = 0;
     if (o->port_explicit) {
-        if (!ds4_client_port_free(o->port) || !ds4_client_port_free(o->port + 1)) {
+        const bool mp_ok = ds4_client_port_free(o->port + 1) || ds4_client_probe_model_server(o->port + 1, 150);
+        if (!ds4_client_port_free(o->port) || !mp_ok) {
             snprintf(err, err_len, "指定端口 %d 或其模型端口 %d 已被占用", o->port, o->port + 1);
             return false;
         }
@@ -292,7 +293,8 @@ bool ds4_backend_ensure(ds4_backend *b, const ds4_client_opts *o, const char *da
                 set_backend_port(b, p, false);
                 return true;
             }
-            if (rp == DS4_PROBE_DOWN && ds4_client_port_free(p) && ds4_client_port_free(p + 1)) {
+            if (rp == DS4_PROBE_DOWN && ds4_client_port_free(p) &&
+                (ds4_client_port_free(p + 1) || ds4_client_probe_model_server(p + 1, 150))) {
                 target_port = p;
                 break;
             }

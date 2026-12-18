@@ -293,6 +293,14 @@ int studio_models_test(const char *base) {
         ds4 = false; q4 = false;
         tr_proc_match_dl_cmd("tail -f hf_install.sh download", &ds4, &q4);
         CHECKM(!ds4 && !q4, "tail cmd does not match download");
+        CHECKM(tr_server_port_from_cmd("/path/ds4-server --metal -m x.gguf --host 127.0.0.1 --port 8001") == 8001,
+               "tr_server_port_from_cmd parses --port");
+        CHECKM(tr_server_port_from_cmd("ds4-server -p 18001") == 18001,
+               "tr_server_port_from_cmd parses -p");
+        CHECKM(tr_server_port_from_cmd("tail -f ds4-server.log --port 8001") == 0,
+               "tr_server_port_from_cmd ignores non-ds4-server cmd");
+        CHECKM(tr_server_port_from_cmd("ds4-server --port bad") == 0,
+               "tr_server_port_from_cmd rejects bad port");
     }
     unlink(ln); unlink(b); unlink(pick);
     ds4_buf_free(&out);

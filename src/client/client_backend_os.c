@@ -298,6 +298,15 @@ ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {
     return DS4_PROBE_STUDIO;
 }
 
+bool ds4_client_probe_model_server(int port, int timeout_ms) {
+    char buf[8192];
+    int code = 0;
+    if (probe_http_get(port, "/v1/models", timeout_ms, buf, sizeof buf, &code) != 1 || code != 200)
+        return false;
+    const char *body = strstr(buf, "\r\n\r\n");
+    return body && strstr(body + 4, "\"owned_by\":\"ds4.c\"") != NULL;
+}
+
 bool ds4_client_port_free(int port) {
     if (port <= 0 || port > 65535) return false;
     net_init_once();

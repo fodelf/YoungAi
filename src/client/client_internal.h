@@ -80,6 +80,7 @@ bool ds4_client_save_remote_url(const char *data_dir, const char *url);
 bool ds4_os_prepare_runtime_root(const char *app_root, const char *data_dir,
                                  char *out, size_t n, char *err, size_t en);
 ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms);
+bool ds4_client_probe_model_server(int port, int timeout_ms);
 bool ds4_client_backend_downloading(int port, int timeout_ms);
 bool ds4_client_backend_cancel_download(int port, int timeout_ms);
 bool ds4_client_port_free(int port);

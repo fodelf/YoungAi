@@ -205,6 +205,31 @@ bool tr_server_model(char *gguf, size_t gn, char *zch, size_t zn, char *pt, size
     return a.hit;
 }
 
+int tr_server_port_from_cmd(const char *cmd) {
+    if (!cmd || !prog_is(cmd, "ds4-server")) return 0;
+    char pstr[16] = "";
+    copy_arg(cmd, " --port ", pstr, sizeof pstr);
+    if (!pstr[0]) copy_arg(cmd, " -p ", pstr, sizeof pstr);
+    if (!pstr[0]) return 0;
+    char *end = NULL;
+    const long v = strtol(pstr, &end, 10);
+    if (!end || *end != '\0' || v < 1 || v > 65535) return 0;
+    return (int)v;
+}
+
+static void srv_port_fn(pid_t pid, const char *cmd, void *ud) {
+    int *out = ud; (void)pid;
+    if (*out > 0) return;
+    const int p = tr_server_port_from_cmd(cmd);
+    if (p > 0) *out = p;
+}
+
+int tr_server_port(void) {
+    int p = 0;
+    proc_each(srv_port_fn, &p);
+    return p;
+}
+
 /* ui_logs/<tag>_<时间>.log: 逐层建目录(mkdir -p) —— 刚解压的发布包里没有 gguf/v41/posttrain, 只建最后一层会失败, 下载/加载的日志就没处写,
  * 模型页的日志栏一直空着, 加载失败也看不到原因(10-10 发布包实测撞到) */
 bool tr_ui_log_path(const char *tag, char *out, size_t n) {

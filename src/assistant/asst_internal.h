@@ -477,6 +477,7 @@ bool asst_llm_strip_images(ds4_buf *body);   /* 请求体里的 image_url 块 �
 bool asst_sse_feed(ds4_buf *pending, const char *data, size_t n, const asst_llm_cb *cb, asst_llm_out *o);   /* 喂原始字节, 按 \n\n 切事件解析(单测直接喂录好的流) */
 
 /* ---------------- 运行(asst_run.c): 一条工人线程, FIFO ---------------- */
+void asst_run_set_port_fn(int (*fn)(int fallback_port));
 void asst_run_start(int model_port);
 bool asst_run_submit(const char *session, const char *text, const char *device, const char *client, const char *caps, const char *apps, const char *files, bool *ahead, char *err, size_t errn);   /* ahead = 前面有别的会话在跑/在排(页面据此显示排队中); device = 页面报的设备 JSON(可 NULL): 工人线程拼成事实行放在 user content 前(不进页面事件); client = 发消息的页面 id; caps/apps = 它报的能力表与 app 表; files = 附件(换行分隔) */
 void asst_run_stop(const char *session);

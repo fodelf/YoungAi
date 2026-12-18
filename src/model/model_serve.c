@@ -33,6 +33,15 @@ bool tr_model_live(void) {
     return pr.server;
 }
 
+int tr_model_active_port(int fallback_port) {
+    pthread_mutex_lock(&g.mu);
+    const int own = (g.phase == TR_MODEL_UP && g.port > 0) ? g.port : 0;
+    pthread_mutex_unlock(&g.mu);
+    if (own > 0) return own;
+    const int scanned = tr_server_port();
+    return scanned > 0 ? scanned : fallback_port;
+}
+
 bool tr_pick_read(char *g_, size_t gn, char *z, size_t zn, char *extra[], int max_extra, char *storage, size_t sn) {
     char p[TR_PATH + 32]; snprintf(p, sizeof p, "%s/gguf/serve_pick.txt", tr_root);
     g_[0] = z[0] = 0; size_t used = 0; int ne = 0;

@@ -84,6 +84,8 @@ void tr_proc_scan(tr_procs *p);                /* 非 Linux: scanned=false 全 f
 void tr_proc_match_dl_cmd(const char *cmd, bool *ds4, bool *qwen4);
 int tr_proc_kill(const char *prog, int sig);   /* 给名叫 prog 的进程(程序本身或 bash 跑的同名脚本)发信号, 返回个数 */
 bool tr_server_model(char *gguf, size_t gn, char *zch, size_t zn, char *pt, size_t pn, char *cal, size_t cn);   /* 跑着的 ds4-server 的 -m / --zchain / --posttrain / --posttrain-cal; 返回有没有扫到 */
+int tr_server_port_from_cmd(const char *cmd);   /* 从 ds4-server 命令行解析 --port / -p; 无效返回 0 */
+int tr_server_port(void);                       /* 扫在跑的 ds4-server 监听端口; 没扫到返回 0 */
 bool tr_spawn_download(const char *const args[], char *err, size_t errn);   /* bash hf_install.sh download args…, 日志 ui_logs/hub_*.log */
 bool tr_spawn_download_for(const char *model_id, const char *const args[], char *err, size_t errn);
 bool tr_cancel_download(const char *hub, char *err, size_t errn);            /* 杀 hf_install.sh + 它在 hub 下的 hf download; 半截留着续传 */
@@ -107,6 +109,7 @@ bool tr_model_start_sync(int model_port, FILE *log);   /* 同步版(作业线程
 void tr_model_stop_sync(FILE *log);            /* 停模型子进程并等它从 /proc 消失(不删任何文件) */
 tr_model_phase tr_model_state(void);
 bool tr_model_live(void);                      /* 模型子进程在且装完了(冒烟过): 这时才转发 */
+int tr_model_active_port(int fallback_port);    /* 返回当前活着的 ds4-server 实际端口(自管 g.port → 扫命令行 → fallback_port) */
 bool tr_pick_read(char *g, size_t gn, char *z, size_t zn, char *extra[], int max_extra, char *storage, size_t sn);   /* serve_pick.txt: ①, ②(none→空), 第 3 行起的额外参数 */
 
 /* model_train_job.c: 训练作业线程(一次一条) */

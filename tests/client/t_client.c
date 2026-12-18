@@ -208,6 +208,21 @@ static void test_probe_and_tail(void) {
     CHECK(ds4_client_probe_studio(p4, 1000) == DS4_PROBE_OTHER, "probe studio returning 404 on / is OTHER");
     stop_mock_srv(&m4);
 
+    mock_srv mm;
+    int pm_srv = open_ephemeral_srv(&mm, 200, "{\"object\":\"list\",\"data\":[{\"id\":\"qwen4\",\"owned_by\":\"ds4.c\"}]}");
+    CHECK(pm_srv > 0, "ephemeral mock ds4-server");
+    pthread_create(&mm.th, NULL, mock_srv_loop, &mm);
+    CHECK(ds4_client_probe_model_server(pm_srv, 1000), "probe_model_server recognizes ds4.c /v1/models");
+    stop_mock_srv(&mm);
+    CHECK(!ds4_client_probe_model_server(pm_srv, 300), "probe_model_server false after stop");
+
+    mock_srv mf;
+    int pf = open_ephemeral_srv(&mf, 200, "<html>nginx</html>");
+    CHECK(pf > 0, "ephemeral foreign server for model check");
+    pthread_create(&mf.th, NULL, mock_srv_loop, &mf);
+    CHECK(!ds4_client_probe_model_server(pf, 1000), "probe_model_server rejects foreign server");
+    stop_mock_srv(&mf);
+
     char tmp_path[256];
     snprintf(tmp_path, sizeof tmp_path, "/tmp/ds4_client_tail_%d.log", (int)getpid());
     FILE *f = fopen(tmp_path, "wb");

@@ -132,7 +132,7 @@ int tr_http_serve(const char *host, int port, tr_handler h, tr_takeover tk) {
             if (gate) { respond(fd, gate, "application/json; charset=utf-8", &out, &extra); goto done; }
             if (tk && tk(fd, &rq)) { free(raw); continue; }   /* 长连接(助理事件流)归钩子: 不回不关 */
             /* 归模型子进程的路, 子进程装着就转过去(线程接管 fd 与 raw); 没装着就落到自己的路由(/api/models/… 会答"没有装着的模型", /v1 404) */
-            if (tr_proxy_path(rq.path) && tr_model_live()) { tr_proxy_start(fd, raw, raw_len, TR_MODEL_PORT(port)); continue; }
+            if (tr_proxy_path(rq.path) && tr_model_live()) { tr_proxy_start(fd, raw, raw_len, tr_model_active_port(TR_MODEL_PORT(port))); continue; }
             const char *ctype = "application/json; charset=utf-8";
             const int code = h(&rq, &out, &ctype);
             respond(fd, code, ctype, &out, &extra);
