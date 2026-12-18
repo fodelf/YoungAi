@@ -28,15 +28,55 @@ if [[ " $ACTUAL_LIPO " != *" $EXP_LIPO "* ]]; then
     exit 1
 fi
 
+ICON_MASTER="$WORK/icon_1024.png"
+if command -v swift >/dev/null 2>&1 && swift - web/icon-512.png "$ICON_MASTER" >/dev/null 2>&1 <<'SWIFT'
+import AppKit
+
+let srcPath = CommandLine.arguments[1]
+let dstPath = CommandLine.arguments[2]
+guard let src = NSImage(contentsOfFile: srcPath),
+      let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0)
+else { exit(1) }
+
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+NSColor.clear.setFill()
+NSRect(x: 0, y: 0, width: 1024, height: 1024).fill()
+
+let cardRect = NSRect(x: 100, y: 100, width: 824, height: 824)
+let path = NSBezierPath(roundedRect: cardRect, xRadius: 185, yRadius: 185)
+NSGraphicsContext.saveGraphicsState()
+let sh = NSShadow()
+sh.shadowOffset = NSSize(width: 0, height: -10)
+sh.shadowBlurRadius = 18
+sh.shadowColor = NSColor(white: 0, alpha: 0.18)
+sh.set()
+NSColor.white.setFill()
+path.fill()
+NSGraphicsContext.restoreGraphicsState()
+
+path.addClip()
+src.draw(in: NSRect(x: 124, y: 124, width: 776, height: 776),
+         from: .zero, operation: .sourceOver, fraction: 1.0)
+NSGraphicsContext.restoreGraphicsState()
+
+guard let png = rep.representation(using: .png, properties: [:]) else { exit(1) }
+try png.write(to: URL(fileURLWithPath: dstPath))
+SWIFT
+then :; else
+    ICON_MASTER="web/icon-512.png"
+fi
+
 ICONSET="$WORK/AppIcon.iconset"
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
-    sips -z "$s" "$s" web/icon-512.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+    sips -z "$s" "$s" "$ICON_MASTER" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
     d=$((s * 2))
-    [ "$d" -le 512 ] && sips -z "$d" "$d" web/icon-512.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+    sips -z "$d" "$d" "$ICON_MASTER" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
-cp web/icon-512.png "$ICONSET/icon_256x256@2x.png"
-sips -z 1024 1024 web/icon-512.png --out "$ICONSET/icon_512x512@2x.png" >/dev/null
 iconutil -c icns "$ICONSET" -o "$WORK/AppIcon.icns"
 
 DMG_STAGE="$WORK/dmg"
