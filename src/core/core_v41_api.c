@@ -231,8 +231,9 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
         bool ok = true, aborted = false;
         if (is_q4 && dspark && g_ds4_q4_weights.mtp.ready && !qwen4_mtp_alloc(&st, dev_sample ? 1 : 0)) break;
         const uint64_t *isig = imgs ? imgs->sig_of : NULL;   /* 图片位的指纹: 同占位 token 不同图不许接上一条的 KV */
-        const uint32_t reused = is_q4 ? 0u : v41_kvreuse_restore(&st, prompt, np, isig);   /* 提示以上一条的提示开头 ⇒ 从那里接着填(core_v41_kvreuse.c) */
+        const uint32_t reused = v41_kvreuse_restore(&st, prompt, np, isig);   /* 提示以上一条的提示开头 ⇒ 从那里接着填(core_v41_kvreuse.c) */
         st.vimg = imgs;   /* 预填块按位置盖视觉嵌入(core_v41_forward.c); 预填完清掉 */
+        if (is_q4 && !qwen4_prepare_mrope(&st)) { ok = false; break; }
         for (uint32_t c0 = reused; ok && c0 < np; ) {
             ok = v41_prefill_chunk(e, &st, prompt, np, &c0, cap);   /* 分块 / CED / 窗口尾规则在 core_v41_forward.c, 与并发路同一份 */
             /* 回调非 0 = 调用方不要这趟了(服务端: 客户端已挂断)。立刻停, 别把剩下的块算完 —— 13 万 token
@@ -246,7 +247,8 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
         }
         st.vimg = NULL;
         if (!ok || aborted) break;
-        if (!is_q4 && reused < np) v41_kvreuse_save(&st, prompt, np, isig); else if (is_q4) qwen4_maybe_release_prefill_scratch();
+        if (is_q4) qwen4_maybe_release_prefill_scratch();
+        if (reused < np) v41_kvreuse_save(&st, prompt, np, isig);
         const double t1 = now_sec();
         fprintf(stderr, "[v41] prefill %u token %.1fs (%.1f t/s)\n", np - reused, t1 - t0, (double)(np - reused) / (t1 - t0 + 1e-9));
         if (sampling) fprintf(stderr, "[v41] 解码采样(%s) temp %.2f top_p %.2f min_p %.2f top_k %d seed %llu%s dry %.2f/%.2f/%d freq %.2f presence %.2f\n",
@@ -270,9 +272,10 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
         bool stop = false, hit_eos = false;    /* ★停只立标志不改 produced★(09-30 实撞: 投机接受路撞 EOS 曾写 produced=n_predict 跳外圈, 日志报上限 63 而真产出 42, 虚报 48 t/s) */
         if (is_q4 && st.q4 && st.q4->mtp_active) {
             uint32_t sr = 0, so = 0, sa = 0;
-            ok = qwen4_mtp_decode_loop(e, &st, am, tok, n_predict, eos, emit, ud, &produced, &hit_eos, &ok, &sr, &so, &sa);
+            ok = qwen4_mtp_decode_loop(e, &st, am, tok, n_predict, eos, emit, ud, &produced, &hit_eos, &ok, &sr, &so, &sa, fed, &nf, &last_row);
             g_v41_last_spec_rounds = (int)sr; g_v41_last_spec_off = (int)so; g_v41_last_spec_acc = (int)sa;
             const double t2 = now_sec(); const int n_out = produced - (hit_eos ? 1 : 0);
+            if (ok) v41_kvreuse_save_end(&st, prompt, np, isig, fed, nf, last_row);
             if (n_out > 0) fprintf(stderr, "\n[v41] decode %d token %.1fs (%.2f t/s)\n", n_out, t2 - t1, (double)n_out / (t2 - t1 + 1e-9));
             rc = ok ? 0 : 1;
             break;
@@ -481,7 +484,7 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
         g_v41_last_spec_rounds = (int)spec_rounds; g_v41_last_spec_off = (int)spec_off; g_v41_last_spec_acc = (int)spec_acc;
         if (spec) v41_draft_free(&dr);
         const double t2 = now_sec();
-        if (ok && !is_q4) v41_kvreuse_save_end(&st, prompt, np, isig, fed, nf, last_row);   /* 解码结束的检查点: 下一条"提示 + 刚吐的 + 新的一段"从这里接 */
+        if (ok) v41_kvreuse_save_end(&st, prompt, np, isig, fed, nf, last_row);   /* 解码结束的检查点: 下一条"提示 + 刚吐的 + 新的一段"从这里接 */
         const int n_out = produced - (hit_eos ? 1 : 0);   /* 真吐出的 token 数, 与服务端 usage.completion_tokens 同口径 */ if (n_out > 0) fprintf(stderr, "\n[v41] decode %d token %.1fs (%.2f t/s)\n", n_out, t2 - t1, (double)n_out / (t2 - t1 + 1e-9));
         rc = ok ? 0 : 1;
     } while (0);

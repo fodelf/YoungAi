@@ -27,10 +27,10 @@ int asst_test_plan(void) {
     char err[256] = "", sid[ASST_ID_LEN + 1], tid[ASST_ID_LEN + 1], why[256];
     asst_session_new(sid, "十一去日本", "我想十一去日本玩一周, 预算一万五", false);
     /* 工具表 */
-    { const asst_tctx c = { "", "", NULL, false }; char *t = asst_tools_json(&c);
-      CHECK(strstr(t, "\"name\":\"plan_propose\"") && strstr(t, "several steps") && strstr(t, "a start button and a discard button") && !strstr(t, "Start and Discard"), "plan_propose in every tool list, description says when");
-      CHECK(strstr(t, "both parts required") != NULL, "when: description says date and time are both needed (10-15: a date alone cost the model a round)");
-      CHECK(!strstr(t, "\"name\":\"plan_step\""), "no plan_step without a plan"); free(t); }
+    { const asst_tctx c = { "", "", NULL, false }; char *t = asst_tools_json(&c); char *pp = asst_tool_load(&c, "plan_propose");
+      CHECK(strstr(t, "\"plan_propose\"") && pp && strstr(pp, "\"name\":\"plan_propose\"") && strstr(pp, "several steps") && strstr(pp, "a start button and a discard button") && !strstr(pp, "Start and Discard"), "plan_propose in every tool list via use_tool, description says when");
+      CHECK(pp && strstr(pp, "both parts required") != NULL, "when: description says date and time are both needed (10-15: a date alone cost the model a round)");
+      CHECK(!strstr(t, "\"name\":\"plan_step\""), "no plan_step without a plan"); free(t); free(pp); }
     /* 参数不合格 */
     { int ok = 1; char *r = asst_plan_tool_exec(sid, "plan_propose", "{\"steps\":[\"a\"]}", &ok); CHECK(!ok && strstr(r, "title is required"), "no title refused"); free(r); }
     { int ok = 1; char *r = asst_plan_tool_exec(sid, "plan_propose", "{\"title\":\"x\"}", &ok); CHECK(!ok && strstr(r, "steps must be an array"), "no steps refused"); free(r); }

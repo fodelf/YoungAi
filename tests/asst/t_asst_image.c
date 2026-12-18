@@ -20,9 +20,9 @@ int asst_test_image(void) {
     char sid[ASST_ID_LEN + 1]; asst_session_new(sid, "img", "x", false);
     char d[ASST_PATH + 16], p[ASST_PATH + 32]; snprintf(d, sizeof d, "%s/inbox", asst_ws); mkdir(d, 0700);
     snprintf(p, sizeof p, "%s/inbox/t.png", asst_ws); synth_png(p);
-    char *tj = asst_tools_json(NULL);
-    CHECKI(strstr(tj, "\"name\":\"edit_image\"") && strstr(tj, "recolor") && strstr(tj, "\\\"points\\\""), "registry has edit_image with the recolor example");
-    free(tj);
+    char *tj = asst_tools_json(NULL); char *ei = asst_tool_load(NULL, "edit_image");
+    CHECKI(tj && strstr(tj, "\"edit_image\"") && ei && strstr(ei, "\"name\":\"edit_image\"") && strstr(ei, "recolor") && strstr(ei, "\\\"points\\\""), "registry exposes edit_image via use_tool with recolor example");
+    free(ei); free(tj);
     char *att = asst_attach_line("inbox/t.png", false);
     CHECKI(att && strstr(att, "inbox/t.png") && strstr(att, "400x300"), "attachment line carries image size: %s", att ? att : "(null)"); free(att);
     const char *args = "{\"path\":\"inbox/t.png\",\"ops\":[{\"op\":\"recolor\",\"points\":[[60,150],[120,220]],\"avoid\":[[200,90]],\"color\":\"#141414\"}]}";

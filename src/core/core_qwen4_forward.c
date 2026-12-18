@@ -291,6 +291,27 @@ bool qwen4_forward_body(ds4_engine *e, ds4_v41_state *st) {
     return true;
 }
 
+bool qwen4_prepare_mrope(ds4_v41_state *st) {
+    if (!st || !st->q4) return false;
+    ds4_qwen4_state *q = st->q4;
+    if (st->vimg && st->vimg->mrope_pos) {
+        if (st->vimg->np > q->mrope_cap) {
+            if (q->mrope_pos_dev) ds4_gpu_tensor_free(q->mrope_pos_dev);
+            q->mrope_pos_dev = ds4_gpu_tensor_alloc((uint64_t)st->vimg->np * 3u * 4u);
+            if (!q->mrope_pos_dev) return false;
+            q->mrope_cap = st->vimg->np;
+        }
+        if (!ds4_gpu_tensor_write(q->mrope_pos_dev, 0, st->vimg->mrope_pos, (uint64_t)st->vimg->np * 3u * 4u))
+            return false;
+        q->mrope_len = st->vimg->np;
+        q->rope_delta = st->vimg->rope_delta;
+    } else {
+        q->mrope_len = 0u;
+        q->rope_delta = 0;
+    }
+    return true;
+}
+
 bool qwen4_forward(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_t n) {
     if (!e || !st || !st->q4 || n == 0 || n > st->cap_tok || st->n_past + n > st->ctx) return false;
     ds4_qwen4_state *q = st->q4;
@@ -300,23 +321,7 @@ bool qwen4_forward(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_
     memcpy(st->hist + st->pos0, ids, (size_t)n * 4u);
     if (!ds4_gpu_tensor_write(st->tok, 0, ids, (uint64_t)n * 4u)) return false;
     st->vrows_on = 0;
-    if (st->pos0 == 0u) {
-        if (st->vimg && st->vimg->mrope_pos) {
-            if (st->vimg->np > q->mrope_cap) {
-                if (q->mrope_pos_dev) ds4_gpu_tensor_free(q->mrope_pos_dev);
-                q->mrope_pos_dev = ds4_gpu_tensor_alloc((uint64_t)st->vimg->np * 3u * 4u);
-                if (!q->mrope_pos_dev) return false;
-                q->mrope_cap = st->vimg->np;
-            }
-            if (!ds4_gpu_tensor_write(q->mrope_pos_dev, 0, st->vimg->mrope_pos, (uint64_t)st->vimg->np * 3u * 4u))
-                return false;
-            q->mrope_len = st->vimg->np;
-            q->rope_delta = st->vimg->rope_delta;
-        } else {
-            q->mrope_len = 0u;
-            q->rope_delta = 0;
-        }
-    }
+    if (st->pos0 == 0u && !qwen4_prepare_mrope(st)) return false;
     if (st->vimg && !st->graph && !q->spec_verify) {
         if (!v41_vision_encode(e, (struct ds4_v41_images *)st->vimg)) return false;
         int any = 0;

@@ -20,7 +20,7 @@ bool asst_code_tool_offered(const char *name) {
     static const char *const ALLOW[] = {
         "read_file", "edit_file", "write_file", "delete_file", "list_dir",
         "find_files", "search_files", "run", "view_file",
-        "web_search", "visit_page", "use_skill", "plan_propose", "plan_step", NULL
+        "web_search", "visit_page", "use_skill", "use_tool", "plan_propose", "plan_step", NULL
     };
     for (int i = 0; ALLOW[i]; i++) if (!strcmp(name, ALLOW[i])) return true;
     return false;

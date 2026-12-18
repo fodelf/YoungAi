@@ -87,6 +87,13 @@ static char *run_call(const char *sid, const asst_tctx *tc, const char *call_id,
         if (*ok) { char *post = asst_tool_post(sid, tool, r); if (post) { free(r); r = post; } }   /* locate: 反查地址 + 记进会话, 之后的事实行带着它 */
         return r;
     }
+    if (!strcmp(tool, "use_tool")) {
+        char *nm = NULL; asst_jstr(args, "name", &nm);
+        char *r = asst_tool_load(tc, nm ? nm : "");
+        free(nm);
+        *ok = strncmp(r, "error", 5) != 0;
+        return r;
+    }
     snprintf(cur_call, sizeof cur_call, "%s", call_id);
     char *r = asst_tool_exec(sid, tool, args, g, ok);
     cur_call[0] = 0;

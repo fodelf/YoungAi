@@ -133,8 +133,9 @@ int asst_test_phone(void) {
     const bool on = asst_phone_on();
     if (on) asst_phone_apps_refresh();   /* phone_open 的 schema 要 app 表, 测试进程里没人刷过 */
     const asst_tctx c = { "", "", NULL, false }; char *tools = asst_tools_json(&c);
-    int n = 0; for (const char *p = tools; (p = strstr(p, "\"name\":\"phone_")); p++) n++;
-    CHECK(on ? n == 6 : n == 0, on ? "six phone tools when the phone is ready" : "no phone tools when danger mode is off");
+    int n = 0; for (const char *p = tools; (p = strstr(p, "\"phone_")); p++) n++;
+    CHECK(on ? n == 6 : n == 0, on ? "six phone tools in use_tool when the phone is ready" : "no phone tools when danger mode is off");
+    { char *po = asst_tool_load(&c, "phone_open"); CHECK(on ? (po && strstr(po, "\"name\":\"phone_open\"") != NULL) : (po && !strncmp(po, "error:", 6)), "phone_open load matches danger mode"); free(po); }
     printf("  (phone %s on this machine)\n", on ? "ready" : "off");
     free(tools);
     printf("phone: %d passed, %d failed\n", pass, fail);

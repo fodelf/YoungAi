@@ -203,13 +203,25 @@ static void test_lang(void) {
     CHECKL(t0 && strstr(t0, "Run a shell command inside the sandbox") && strstr(t0, asst_toolbox_desc()[0] ? "no network" : "x"), "run description comes from the toolbox probe");
     CHECKL(t1 && strstr(t1, "\"read_clipboard\"") && strstr(t1, "\"navigate\"") && strstr(t1, "\"locate\"") && !strstr(t1, "\"name\":\"share\"") && !strstr(t1, "pick_file") && !strstr(t1, "open_app"), "caps pick device tools, whole-word match");
     CHECKL(t2 && !strcmp(t2, t0) && t5 && !strcmp(t5, t0), "empty caps == no caps == NULL ctx");
-    CHECKL(t3 && strstr(t3, "\"open_app\"") && strstr(t3, "\"enum\":[\"douyin\",\"wechat\"]"), "open_app lists the device's apps as enum: %.0s", t3);
-    const asst_tctx c6 = { "open_app", "douyin,wechat,dingtalk,alipay,meituan,eleme", NULL, false }; char *t6 = asst_tools_json(&c6);   /* 外卖两行: 枚举带上, 描述告诉模型 query 填店名 */
-    CHECKL(t6 && strstr(t6, "\"enum\":[\"douyin\",\"wechat\",\"dingtalk\",\"alipay\",\"meituan\",\"eleme\"]") && strstr(t6, "meituan and eleme (food delivery) open their search"), "open_app enum carries meituan/eleme, description says query = shop name");
-    free(t6);    CHECKL(t4 && !strstr(t4, "open_app"), "open_app cap without apps → no tool");
+    CHECKL(t3 && strstr(t3, "\"open_app\"") && strstr(t3, "apps: douyin,wechat"), "open_app listed in use_tool with apps summary");
+    char *oa3 = asst_tool_load(&c3, "open_app");
+    CHECKL(oa3 && strstr(oa3, "\"enum\":[\"douyin\",\"wechat\"]"), "use_tool loads open_app enum: %.200s", oa3 ? oa3 : "");
+    free(oa3);
+    const asst_tctx c6 = { "open_app", "douyin,wechat,dingtalk,alipay,meituan,eleme", NULL, false }; char *t6 = asst_tools_json(&c6);
+    CHECKL(t6 && strstr(t6, "\"open_app\"") && strstr(t6, "meituan,eleme"), "open_app listed in use_tool with meituan/eleme");
+    char *oa6 = asst_tool_load(&c6, "open_app");
+    CHECKL(oa6 && strstr(oa6, "\"enum\":[\"douyin\",\"wechat\",\"dingtalk\",\"alipay\",\"meituan\",\"eleme\"]") && strstr(oa6, "meituan and eleme (food delivery) open their search"), "use_tool(open_app) enum carries meituan/eleme, description says query = shop name");
+    free(oa6); free(t6);
+    CHECKL(t4 && !strstr(t4, "open_app"), "open_app cap without apps → no tool");
+    { char *oa4 = asst_tool_load(&c4, "open_app"); CHECKL(oa4 && !strncmp(oa4, "error:", 6), "open_app load without apps refused"); free(oa4); }
     CHECKL(asst_device_tool("locate") == 1 && asst_device_tool("read_clipboard") == 1 && asst_device_tool("share") == 2 && asst_device_tool("open_app") == 2 && asst_device_tool("write_file") == 0 && asst_device_tool("run") == 0, "device tool kinds");
     CHECKL(t0 && (!!strstr(t0, "\"nearby\"") == asst_geo_ready()) && (!!strstr(t0, "\"web_search\"") == asst_geo_ready()), "nearby/web tools listed iff a browser exists (key or not: nearby degrades itself): %s", asst_geo_ready() ? "listed" : "absent");
-    ds4_buf tb = {0}; asst_toolbox_json(&tb); CHECKL(tb.ptr && strstr(tb.ptr, "{\"have\":[") && strstr(tb.ptr, "\"missing\":["), "toolbox json: %s", tb.ptr); ds4_buf_free(&tb);
+    const char *jp = t0;
+    CHECKL(t0 && strlen(t0) < 12000 && json_skip_value(&jp) && !*jp && strstr(t0, "\"name\":\"use_tool\"") && !strstr(t0, "\"name\":\"write_document\"") && !strstr(t0, "\"name\":\"edit_image\""), "tools JSON is compact with use_tool and omits full specialized schemas");
+    { char *ld = asst_tool_load(NULL, "write_document"); CHECKL(ld && strstr(ld, "\"name\":\"write_document\"") && strstr(ld, "Slide look"), "use_tool loads write_document"); free(ld); }
+    { char *bad = asst_tool_args_error(NULL, "write_xlsx", "{\"path\":\"a.xlsx\",\"sheets\":5}"); CHECKL(bad && strstr(bad, "use_tool(name=\"write_xlsx\")"), "invalid deferred tool args points to use_tool: %s", bad ? bad : ""); free(bad); }
+    { asst_gres ug; asst_guard("abcdef123456", "use_tool", "{\"name\":\"write_document\"}", &ug); CHECKL(ug.dec == ASST_ALLOW && !strcmp(ug.cls, "tool"), "guard allows use_tool"); }
+    { ds4_buf tb = {0}; asst_toolbox_json(&tb); CHECKL(tb.ptr && strstr(tb.ptr, "{\"have\":[") && strstr(tb.ptr, "\"missing\":["), "toolbox json: %s", tb.ptr); ds4_buf_free(&tb); }
     free(t0); free(t1); free(t2); free(t3); free(t4); free(t5);
 }
 
@@ -253,10 +265,11 @@ static void test_office(void) {
     char a[600]; snprintf(a, sizeof a, "{\"path\":\"%s/token\",\"markdown\":\"x\"}", asst_root);
     r = G(sid, "write_document", a); CHECKL(r.dec == ASST_DENY, "write_document into control folder: %s", dec_name(r.dec));
     char *tj = asst_tools_json(NULL);
-    CHECKL(strstr(tj, "\"name\":\"write_document\"") && strstr(tj, "\"name\":\"write_xlsx\"") && strstr(tj, "\\\"columns\\\""), "registry has write_document / write_xlsx (xlsx example escaped into the description)");
-    const char *np = strstr(tj, "\"name\":\"write_xlsx\""); const char *q = np ? strstr(np, "\"parameters\"") : NULL; char *pj = q ? strdup(q) : NULL;
+    char *wd = asst_tool_load(NULL, "write_document"), *wx = asst_tool_load(NULL, "write_xlsx");
+    CHECKL(tj && strstr(tj, "\"write_document\"") && strstr(tj, "\"write_xlsx\"") && wd && strstr(wd, "\"name\":\"write_document\"") && wx && strstr(wx, "\"name\":\"write_xlsx\"") && strstr(wx, "\\\"columns\\\""), "registry exposes write_document / write_xlsx via use_tool");
+    const char *np = wx ? strstr(wx, "\"name\":\"write_xlsx\"") : NULL; const char *q = np ? strstr(np, "\"parameters\"") : NULL; char *pj = q ? strdup(q) : NULL;
     if (pj) { char *e = strstr(pj, "}}}"); if (e) e[1] = 0; }
-    CHECKL(pj && strstr(pj, "\"type\":\"array\""), "sheets param is an array schema"); free(pj); free(tj);
+    CHECKL(pj && strstr(pj, "\"type\":\"array\""), "sheets param is an array schema"); free(pj); free(wd); free(wx); free(tj);
     int ok = 0; char *o;
     r = G(sid, "write_document", "{\"path\":\"out/r.docx\",\"markdown\":\"# Hi\\n\\nhello **world**\\n\\n| a | b |\\n|---|---|\\n| 1 | 2 |\"}");
     o = asst_tool_exec(sid, "write_document", "{\"path\":\"out/r.docx\",\"markdown\":\"# Hi\\n\\nhello **world**\\n\\n| a | b |\\n|---|---|\\n| 1 | 2 |\"}", &r, &ok);
@@ -287,7 +300,7 @@ static void test_office(void) {
     const char *pc = "{\"path\":\"out/c.pptx\",\"markdown\":\"# x\"}";
     r = G(sid, "write_document", pc); o = asst_tool_exec(sid, "write_document", pc, &r, &ok);
     CHECKL(ok && o && strstr(o, "theme clean"), "no theme = clean: %s", o ? o : "(null)"); free(o);
-    tj = asst_tools_json(NULL); CHECKL(tj && strstr(tj, "\"theme\":{\"type\":\"string\",\"description\":\"Slide look, .pptx only: clean") && strstr(tj, "tech = dark navy") && strstr(tj, "forest = ") && strstr(tj, "berry = "), "write_document schema has theme with the five looks"); free(tj);
+    tj = asst_tool_load(NULL, "write_document"); CHECKL(tj && strstr(tj, "\"theme\":{\"type\":\"string\",\"description\":\"Slide look, .pptx only: clean") && strstr(tj, "tech = dark navy") && strstr(tj, "forest = ") && strstr(tj, "berry = "), "write_document schema has theme with the five looks"); free(tj);
     /* source: 工作区里现成的 .md 一次短调用转成 pdf + docx, 不用把正文重发一遍 */
     snprintf(p, sizeof p, "%s/out/src.md", asst_ws); { FILE *f = fopen(p, "w"); fputs("# 源文件\n\n第一段。\n\n- 甲\n- 乙\n", f); fclose(f); }
     const char *ps = "{\"path\":\"out/src.pdf\",\"source\":\"out/src.md\",\"also\":\"docx\"}";

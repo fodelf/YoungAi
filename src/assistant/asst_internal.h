@@ -260,7 +260,8 @@ bool asst_conn_test(const char *body, ds4_buf *out);           /* 测试连接 �
 char *asst_db_exec(const char *sid, const char *args, int *ok);   /* query_db: 主进程直连 TCP(sqlite 在沙盒子进程跑 sqlite3); 头 16 KB 给模型, 全量落工作区 db/ */
 bool asst_sqlite_probe(const char *path, char *line, size_t n, char *err, size_t errn);   /* 沙盒里 sqlite3 -readonly 开文件: 版本 + 表数 */
 bool asst_toolbox_has(const char *prog);   /* sbx_toolbox.c: 沙盒 PATH 里有没有这个程序 */
-char *asst_tools_json(const asst_tctx *ctx);   /* OpenAI tools 数组(malloc): 注册表里 avail 为真的行 */
+char *asst_tools_json(const asst_tctx *ctx);   /* OpenAI tools 数组(malloc): 核心工具 + 按需加载的 use_tool */
+char *asst_tool_load(const asst_tctx *ctx, const char *name);   /* use_tool 的执行: 渐进披露某个可用工具的完整 schema 与用法(malloc) */
 bool asst_tools_reach(const asst_tctx *ctx);   /* 工具表里有没有能进用户别的 app/账号的工具(share / open_app / 云手机): 决定 system 带不带"设备与账号"记忆 */
 char *asst_tool_args_error(const asst_tctx *ctx, const char *tool, const char *args);   /* 参数不合这一轮的 schema → "error: invalid arguments …"(malloc); 合规 NULL */
 char *asst_tool_exec(const char *session, const char *tool, const char *args, const asst_gres *g, int *ok);   /* 已过守门; 在沙盒里跑 */

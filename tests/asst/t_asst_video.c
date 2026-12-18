@@ -62,7 +62,7 @@ static char *render(const char *path, const char *html, int w, int h, int *ok) {
 int asst_test_video(const char *base) {
     asst_session_new(vsid, "v", "make a video", false);
     char *tj = asst_tools_json(NULL);
-    const bool listed = strstr(tj, "\"name\":\"make_video\"") != NULL; free(tj);
+    const bool listed = strstr(tj, "\"make_video\"") != NULL; free(tj);
     if (!asst_browser_kind()[0]) { CHECKV(!listed, "make_video absent without Firefox"); printf("SKIP make_video render (no Firefox on this machine)\nasst video: %d passed, %d failed\n", pass, fail); return fail; }
     CHECKV(listed, "make_video listed when Firefox exists");
     char p[4400], outside[4400]; int ok = 0;
@@ -108,8 +108,10 @@ int asst_test_video(const char *base) {
     /* 声音: 工具表 JSON 合法; 两句旁白(中 / 英)+ wav 背景乐; 重叠要报; music 不是 wav 要拒 */
     tj = asst_tools_json(NULL); const char *jp = tj;
     CHECKV(json_skip_value(&jp) && !*jp, "tools JSON stays valid with the make_video builder");
-    CHECKV(!!strstr(tj, "\"narration\"") == !!asst_tts_kind()[0], "narration offered iff this machine has a speech engine (%s)", asst_tts_kind()[0] ? asst_tts_kind() : "none");
     free(tj);
+    char *mv = asst_tool_load(NULL, "make_video"); const char *mp = mv ? strstr(mv, "\n{") : NULL; if (mp) mp++;
+    CHECKV(mv && mp && json_skip_value(&mp) && !!strstr(mv, "\"narration\"") == !!asst_tts_kind()[0], "make_video schema loaded via use_tool with narration iff speech engine (%s)", asst_tts_kind()[0] ? asst_tts_kind() : "none");
+    free(mv);
     { int16_t s[22050]; for (int i = 0; i < 22050; i++) s[i] = (int16_t)(6000 * __builtin_sin(6.2831853 * 330 * i / 22050.0));
       uint8_t hdr[44] = { 'R','I','F','F', 0,0,0,0, 'W','A','V','E', 'f','m','t',' ', 16,0,0,0, 1,0, 1,0, 0x22,0x56,0,0, 0x44,0xAC,0,0, 2,0, 16,0, 'd','a','t','a', 0x88,0x58,0x01,0 };
       ds4_buf w = {0}; ds4_buf_append(&w, hdr, 44); ds4_buf_append(&w, s, sizeof s);
@@ -160,7 +162,7 @@ int asst_test_video(const char *base) {
     CHECKV(!ok && strstr(o, ".wav"), "music that is not a .wav refused: %s", o); free(o);
     ds4_buf_free(&a);
     /* render_image(tool_render.c, 10-18): 同一条火狐路, 一张静态图。守门与参数 / 真截图逐像素 / 旧版进 .trash / 外网图被拦并报进结果 */
-    tj = asst_tools_json(NULL); CHECKV(strstr(tj, "\"name\":\"render_image\"") != NULL, "render_image listed when Firefox exists"); free(tj);
+    tj = asst_tools_json(NULL); CHECKV(strstr(tj, "\"render_image\"") != NULL, "render_image listed when Firefox exists"); free(tj);
     o = render("vt/r.jpg", "<body></body>", 400, 300, &ok); CHECKV(!ok && strstr(o, ".png"), "non-.png path refused: %s", o); free(o);
     o = render("vt/r.png", "", 400, 300, &ok); CHECKV(!ok && strstr(o, "html is required"), "empty html refused: %s", o); free(o);
     o = render("vt/r.png", "<body></body>", 10, 300, &ok); CHECKV(!ok && strstr(o, "between 64 and 4096"), "tiny width refused: %s", o); free(o);
@@ -175,7 +177,7 @@ int asst_test_video(const char *base) {
     o = render("vt/r.png", "<body style='margin:0;background:#fff'><img src='http://example.com/x.png' width=10></body>", 400, 300, &ok);
     CHECKV(ok && strstr(o, "replaced vt/r.png") && strstr(o, ".trash") && strstr(o, "Page errors") && strstr(o, "blocked (no network"), "re-render replaces (old to .trash) and reports the blocked external image: %s", o); free(o);
     /* fetch_image(tool_fetch.c, 10-18): 守门(查询词 / 落点只许工作区 / 读过私有文件后问)与参数检查都在联网之前, 离线能测; 真联网走 ./ds4_asst_test --fetch */
-    tj = asst_tools_json(NULL); CHECKV(strstr(tj, "\"name\":\"fetch_image\"") != NULL, "fetch_image listed when Firefox exists"); free(tj);
+    tj = asst_tools_json(NULL); CHECKV(strstr(tj, "\"fetch_image\"") != NULL, "fetch_image listed when Firefox exists"); free(tj);
     { asst_gres g;
       asst_guard(vsid, "fetch_image", "{\"path\":\"vt/x.jpg\"}", &g); CHECKV(g.dec == ASST_DENY && strstr(g.reason, "requires query"), "fetch without query denied: %s", g.reason);
       asst_guard(vsid, "fetch_image", "{\"query\":\"server\"}", &g); CHECKV(g.dec == ASST_DENY && strstr(g.reason, "requires path"), "fetch without path denied: %s", g.reason);

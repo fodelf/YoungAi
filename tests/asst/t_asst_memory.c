@@ -57,10 +57,13 @@ static void test_tools(void) {
     if (!asst_phone_on()) CHECK(!asst_tools_reach(&none) && !asst_tools_reach(NULL) && !asst_tools_reach(&desk) && !asst_tools_reach(&noapp) && !asst_tools_reach(&wordish), "no share / no apps / no phone → no reach");
     CHECK(asst_tools_reach(&sh) && asst_tools_reach(&app), "share, or open_app with apps → reach");
     char *t = asst_tools_json(&none);
-    CHECK(t && strstr(t, "Write the path in your answer") && !strstr(t, "call share with its path") && !strstr(t, "with share afterwards"), "write tools: write the path in the answer");
+    char *wd = asst_tool_load(&none, "write_document");
+    CHECK(wd && strstr(wd, "Write the path in your answer") && !strstr(wd, "call share with its path") && !strstr(wd, "with share afterwards"), "write tools: write the path in the answer");
+    free(wd);
     CHECK(t && strstr(t, "\"kind\":{\"type\":\"string\",\"enum\":[\"fact\",\"habit\",\"env\"]") && strstr(t, "call it before saying you will remember") && strstr(t, "\"required\":[\"kind\",\"text\"]"), "remember takes a kind, bio-style rules");
     free(t);
-    char *s = asst_tools_json(&sh); CHECK(s && strstr(s, "a file the user only needs to download is already offered under your answer"), "share: only for other apps"); free(s);
+    char *s = asst_tools_json(&sh); CHECK(s && strstr(s, "\"share\""), "share listed when cap present"); free(s);
+    char *sl = asst_tool_load(&sh, "share"); CHECK(sl && strstr(sl, "a file the user only needs to download is already offered under your answer"), "share: only for other apps"); free(sl);
 }
 
 /* 终稿里写出的文件(照 ChatGPT 终稿写 sandbox 链接): 中文句子里贴着写的、反引号里的中文名、markdown 链接、sandbox: 前缀都认;

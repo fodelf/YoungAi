@@ -356,10 +356,38 @@ static bool q4_mtp_chain_exec(ds4_engine *e, ds4_v41_state *st, int32_t tok_in, 
     return true;
 }
 
+static bool q4_mtp_sync_ckpt(ds4_engine *e, ds4_v41_state *st, const int32_t *fed, uint32_t nf, bool *mtp_dirty) {
+    if (!*mtp_dirty) return true;
+    ds4_qwen4_state *q = st->q4;
+    const uint64_t hce_bytes = (uint64_t)g_ds4_qwen4.n_hc * DS4_N_EMBD * 4u;
+    const uint32_t a = (st->n_past > q->mtp_n_past + 1u) ? (st->n_past - 1u - q->mtp_n_past) : 0u;
+    if (a > nf || a >= 10u) return false;
+    if (a > 0u) {
+        if (!ds4_gpu_tensor_write(q->mtp_tok, 0, fed + (nf - a), (uint64_t)a * 4u)) return false;
+        ds4_gpu_tensor *hv = ds4_gpu_tensor_view(q->mtp_hc_main, 0u, (uint64_t)a * hce_bytes);
+        ds4_gpu_tensor *dw = ds4_gpu_tensor_view(q->mtp_hc_work, 0u, (uint64_t)a * hce_bytes);
+        ds4_gpu_tensor *tv = ds4_gpu_tensor_view(q->mtp_tok, 0u, (uint64_t)a * 4u);
+        const bool ok = hv && dw && tv &&
+                        qwen4_mtp_layer_body(e, st, hv, dw, tv, NULL, a, q->mtp_n_past, q->mtp_n_past + a - 1u,
+                                             0, 0u, NULL, NULL, NULL, 0);
+        ds4_gpu_tensor_free(hv);
+        ds4_gpu_tensor_free(dw);
+        ds4_gpu_tensor_free(tv);
+        if (!ok) return false;
+        q->mtp_n_past += a;
+    }
+    if (!ds4_gpu_tensor_copy(q->mtp_prev_hc, 0u, q->mtp_hc_main, (uint64_t)a * hce_bytes, hce_bytes))
+        return false;
+    q->mtp_has_prev = 1;
+    *mtp_dirty = false;
+    return true;
+}
+
 int qwen4_mtp_decode_loop(ds4_engine *e, ds4_v41_state *st, ds4_gpu_tensor *am, int tok,
                           int n_predict, int eos, ds4_v41_emit_fn emit, void *ud,
                           int *produced_io, bool *hit_eos_out, bool *ok_out,
-                          uint32_t *spec_rounds_out, uint32_t *spec_off_out, uint32_t *spec_acc_out) {
+                          uint32_t *spec_rounds_out, uint32_t *spec_off_out, uint32_t *spec_acc_out,
+                          int32_t *fed_out, uint32_t *nf_io, uint32_t *last_row_out) {
     ds4_qwen4_state *q = st->q4;
     const uint64_t hce_bytes = (uint64_t)g_ds4_qwen4.n_hc * DS4_N_EMBD * 4u;
     if (!ds4_gpu_tensor_copy(q->mtp_hc_main, 0, q->mtp_prev_hc, 0, hce_bytes)) { *ok_out = false; return 0; }
@@ -371,7 +399,7 @@ int qwen4_mtp_decode_loop(ds4_engine *e, ds4_v41_state *st, ds4_gpu_tensor *am, 
     const uint32_t K = (cfg_k > DS4_V41_GEMV_MAX_TOK - 1u) ? (DS4_V41_GEMV_MAX_TOK - 1u) : cfg_k;
     uint32_t spec_rounds = 0u, spec_acc = 0u, spec_off = 0u, spec_hist[DS4_MTP_MAX_BLOCK + 1u] = {0};
     double ms_draft = 0.0, ms_verify = 0.0, ms_rb = 0.0;
-    bool stop = false, ok = true;
+    bool stop = false, ok = true, mtp_dirty = false;
 
     while (!stop && *produced_io < n_predict) {
         (*produced_io)++;
@@ -388,12 +416,26 @@ int qwen4_mtp_decode_loop(ds4_engine *e, ds4_v41_state *st, ds4_gpu_tensor *am, 
         if (max_k > room_ctx) max_k = room_ctx;
 
         if (max_k == 0u) {
+            if (!q4_mtp_sync_ckpt(e, st, fed_out, nf_io ? *nf_io : 0u, &mtp_dirty)) { ok = false; break; }
             int32_t nt = 0;
             if (v41_graph_ready(st)) {
                 if (!v41_graph_step(e, st, (int32_t)tok, &nt)) { ok = false; break; }
+                const int32_t t1 = (int32_t)tok;
+                if (fed_out && nf_io) fed_out[(*nf_io)++] = t1;
+                if (last_row_out) *last_row_out = 0u;
+                if (!ds4_gpu_tensor_write(q->mtp_tok, 0, &t1, 4u)) { ok = false; break; }
+                ds4_gpu_tensor *tv1 = ds4_gpu_tensor_view(q->mtp_tok, 0u, 4u);
+                const bool mok = tv1 && qwen4_mtp_layer_body(e, st, q->mtp_prev_hc, q->mtp_hc_work, tv1, NULL,
+                                                              1u, q->mtp_n_past, q->mtp_n_past, 0, 0u, NULL, NULL, NULL, 0);
+                ds4_gpu_tensor_free(tv1);
+                if (!mok || !ds4_gpu_tensor_copy(q->mtp_prev_hc, 0u, q->mtp_hc_main, 0u, hce_bytes)) { ok = false; break; }
+                q->mtp_n_past += 1u;
+                q->mtp_has_prev = 1;
             } else {
                 const int32_t t1 = (int32_t)tok;
                 if (!qwen4_forward(e, st, &t1, 1u) || !v41_device_next(st, am, 0u, 1u, NULL, &nt)) { ok = false; break; }
+                if (fed_out && nf_io) fed_out[(*nf_io)++] = t1;
+                if (last_row_out) *last_row_out = 0u;
             }
             tok = (int)nt;
             continue;
@@ -441,6 +483,9 @@ int qwen4_mtp_decode_loop(ds4_engine *e, ds4_v41_state *st, ds4_gpu_tensor *am, 
         const double tr0 = now_sec();
         if (!qwen4_spec_rollback(e, st, pos_round, 1u + a, nb)) { ok = false; break; }
         ms_rb += (now_sec() - tr0) * 1e3;
+        if (fed_out && nf_io) for (uint32_t i = 0u; i <= a; i++) fed_out[(*nf_io)++] = batch[i];
+        if (last_row_out) *last_row_out = a;
+        mtp_dirty = true;
 
         spec_rounds++; spec_acc += a; spec_off += k;
         if (a <= DS4_MTP_MAX_BLOCK) spec_hist[a]++;
@@ -463,6 +508,7 @@ int qwen4_mtp_decode_loop(ds4_engine *e, ds4_v41_state *st, ds4_gpu_tensor *am, 
         step0_toks[a] = (int32_t)tok_next;
         tok = tok_next;
     }
+    if (ok && mtp_dirty && !q4_mtp_sync_ckpt(e, st, fed_out, nf_io ? *nf_io : 0u, &mtp_dirty)) ok = false;
 
     if (spec_rounds) {
         const double R = (double)spec_rounds, ea = 1.0 + (double)spec_acc / R;

@@ -121,6 +121,7 @@ static void guard_decide(const char *sid, const char *tool, const char *args, as
     memset(r, 0, sizeof *r);
     if (!strcmp(tool, "remember") || !strcmp(tool, "forget")) { snprintf(r->cls, sizeof r->cls, "mem"); set(r, ASST_ALLOW, "memory"); return; }
     if (!strcmp(tool, "use_skill")) { snprintf(r->cls, sizeof r->cls, "skill"); set(r, ASST_ALLOW, "installed skill"); return; }   /* 主进程读 skills/<名>/SKILL.md, 不进沙盒; 用户自己装的, 不置污点 */
+    if (!strcmp(tool, "use_tool")) { snprintf(r->cls, sizeof r->cls, "tool"); set(r, ASST_ALLOW, "tool schema"); return; }
     if (!strcmp(tool, "query_db")) {   /* 用户自己登记的库, 只读(代码保证): 放行不审批; 结果是用户的私有数据, 执行后置 taint_priv(asst_guard_mark), 之后上网只能"仅这次" */
         snprintf(r->cls, sizeof r->cls, "db"); char *cn = NULL; asst_jstr(args, "connector", &cn); snprintf(r->target, sizeof r->target, "%s", cn ? cn : "db"); free(cn);
         set(r, ASST_ALLOW, "the user's own database, read-only"); return;

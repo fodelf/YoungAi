@@ -155,6 +155,7 @@ bool qwen4_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t l
 void qwen4_state_free(ds4_v41_state *st);
 void qwen4_state_reset(ds4_v41_state *st);
 bool qwen4_forward_body(ds4_engine *e, ds4_v41_state *st);
+bool qwen4_prepare_mrope(ds4_v41_state *st);
 bool qwen4_forward(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_t n);
 bool qwen4_ple_open(ds4_engine *e, ds4_v41_state *st);
 void qwen4_ple_close(ds4_qwen4_state *q);
@@ -178,7 +179,8 @@ int  qwen4_mtp_decode_loop(ds4_engine *e, ds4_v41_state *st, ds4_gpu_tensor *am,
                            int n_predict, int eos, ds4_v41_emit_fn emit, void *ud,
                            int *produced_io, bool *hit_eos_out, bool *ok_out,
                            uint32_t *spec_rounds_out, uint32_t *spec_off_out,
-                           uint32_t *spec_acc_out);
+                           uint32_t *spec_acc_out,
+                           int32_t *fed_out, uint32_t *nf_io, uint32_t *last_row_out);
 #endif
 
 #ifdef __cplusplus

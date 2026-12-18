@@ -115,7 +115,7 @@ static void test_exec(void) {
     CHECK(g.dec == ASST_ALLOW && !strcmp(g.cls, "web") && !strcmp(g.target, "market data"), "guard allows a quote as web: %d %s", (int)g.dec, g.cls);
     asst_guard("abcdef123456", "market_data", "{\"what\":\"news\",\"symbols\":\"4111111111111111\"}", &g); CHECK(g.dec == ASST_DENY, "guard refuses a card-number-like keyword");
     char *tj = asst_tools_json(NULL);   /* 这里的助理根没装 finance: 专属工具不该出现(装了之后的有无在 test_seed 里验) */
-    CHECK(!strstr(tj, "\"name\":\"market_data\""), "no finance skill → no market_data");
+    CHECK(!strstr(tj, "\"market_data\""), "no finance skill → no market_data");
     free(tj);
 }
 
@@ -162,13 +162,13 @@ static void test_seed(const char *base) {
     char *body = asst_skill_load("finance"); CHECK(body && strstr(body, "market_data") && strstr(body, "## 按问题选查法"), "finance body loads"); free(body);
     /* 专属工具跟着技能开关走: 装着且开着 → 有火狐就列; 关掉 → 工具表没有、硬调拒(不出网); 再开 → 回来 */
     const bool ff = asst_browser_kind()[0] != 0;
-    char *tj = asst_tools_json(NULL); CHECK((strstr(tj, "\"name\":\"market_data\"") != NULL) == ff, "finance on → market_data offered iff Firefox"); free(tj);
+    char *tj = asst_tools_json(NULL); CHECK((strstr(tj, "\"market_data\"") != NULL) == ff, "finance on → market_data offered iff Firefox"); free(tj);
     CHECK(asst_skill_set_enabled("finance", false), "switch finance off");
-    tj = asst_tools_json(NULL); CHECK(!strstr(tj, "\"name\":\"market_data\""), "finance off → market_data gone from the tool list"); free(tj);
+    tj = asst_tools_json(NULL); CHECK(!strstr(tj, "\"market_data\""), "finance off → market_data gone from the tool list"); free(tj);
     asst_gres g = {0}; int ok = 1; body = asst_tool_exec("abcdef123456", "market_data", "{\"what\":\"market\"}", &g, &ok);
     CHECK(!ok && body && strstr(body, "turned off"), "finance off → calling market_data anyway is refused: %s", body ? body : "(null)"); free(body);
     CHECK(asst_skill_set_enabled("finance", true), "switch finance back on");
-    tj = asst_tools_json(NULL); CHECK((strstr(tj, "\"name\":\"market_data\"") != NULL) == ff, "finance on again → market_data back"); free(tj);
+    tj = asst_tools_json(NULL); CHECK((strstr(tj, "\"market_data\"") != NULL) == ff, "finance on again → market_data back"); free(tj);
     snprintf(asst_root, sizeof asst_root, "%s", saved_root); snprintf(asst_skills, sizeof asst_skills, "%s", saved_sk);
 }
 

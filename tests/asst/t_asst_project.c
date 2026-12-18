@@ -160,6 +160,7 @@ static void test_code_tools_and_sandbox(const char *base, const char *repo, cons
     PCHECK(tools && strstr(tools, "\"find_files\"") && strstr(tools, "\"delete_file\"") && strstr(tools, "\"edit_file\"") && strstr(tools, "\"run\"") &&
            !strstr(tools, "\"market_data\"") && !strstr(tools, "\"make_video\"") && !strstr(tools, "\"share\""),
            "coding mode keeps code tools and filters assistant life tools");
+    { char *ml = asst_tool_load(&tc, "market_data"); PCHECK(ml && !strncmp(ml, "error:", 6), "coding mode refuses loading life tools"); free(ml); }
     free(tools);
 
     asst_gres g = GP(sid, "write_file", "{\"path\":\"src/x.c\",\"content\":\"x\"}");

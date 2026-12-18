@@ -97,8 +97,9 @@ static void test_view(void) {
     char sid[ASST_ID_LEN + 1]; asst_session_new(sid, "v", "校验", 0);
     asst_gres g; asst_guard(sid, "view_file", "{\"path\":\"notes.txt\"}", &g);
     CHECK(g.dec == ASST_ALLOW && !strcmp(g.cls, "read"), "view_file is a read-class tool: %d %s", g.dec, g.cls);
-    asst_tctx tc = { "", "", NULL, false }; char *tools = asst_tools_json(&tc);
-    CHECK(strstr(tools, "\"name\":\"view_file\"") && strstr(tools, "the way the user will see it"), "view_file is in the tool list"); free(tools);
+    asst_tctx tc = { "", "", NULL, false }; char *tools = asst_tools_json(&tc); char *vf = asst_tool_load(&tc, "view_file");
+    CHECK(tools && strstr(tools, "\"view_file\"") && vf && strstr(vf, "\"name\":\"view_file\"") && strstr(vf, "the way the user will see it"), "view_file is available via use_tool");
+    free(tools); free(vf);
     int ok = 0; char *r;
     put("notes.txt", "line one\nline two\n第三行\n");
     r = view(sid, "{\"path\":\"notes.txt\"}", &ok);
