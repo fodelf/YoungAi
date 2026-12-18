@@ -36,16 +36,19 @@ struct ds4_wv {
       didReceiveScriptMessage:(WKScriptMessage *)message {
     (void)ucc;
     struct ds4_wv *w = self.wv;
-    if (!w || !w->on_msg || !message.body) return;
-    if ([message.body isKindOfClass:[NSString class]]) {
-        w->on_msg(w, [(NSString *)message.body UTF8String], w->on_msg_ud);
-    } else if ([NSJSONSerialization isValidJSONObject:message.body]) {
+    if (!w || !message.body) return;
+    NSString *msgStr = [message.body isKindOfClass:[NSString class]] ? (NSString *)message.body : nil;
+    if (!msgStr && [NSJSONSerialization isValidJSONObject:message.body]) {
         NSData *d = [NSJSONSerialization dataWithJSONObject:message.body options:0 error:nil];
-        if (d) {
-            NSString *s = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
-            if (s) w->on_msg(w, [s UTF8String], w->on_msg_ud);
-        }
+        if (d) msgStr = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
     }
+    if (!msgStr) return;
+    if (w->window && [msgStr containsString:@"\"win_drag\""]) {
+        NSEvent *ev = [NSApp currentEvent]; if (ev) [w->window performWindowDragWithEvent:ev];
+        return;
+    }
+    if (w->window && [msgStr containsString:@"\"win_zoom\""]) { [w->window performZoom:nil]; return; }
+    if (w->on_msg) w->on_msg(w, [msgStr UTF8String], w->on_msg_ud);
 }
 @end
 
@@ -353,10 +356,13 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
                                    cfg->width, cfg->height, &win_w, &win_h);
         NSRect rect = NSMakeRect(0, 0, win_w, win_h);
         NSUInteger style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                           NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+                           NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
+                           NSWindowStyleMaskFullSizeContentView;
         NSWindow *win = [[NSWindow alloc] initWithContentRect:rect styleMask:style
                                                       backing:NSBackingStoreBuffered defer:NO];
         win.backgroundColor = [NSColor whiteColor];
+        win.titlebarAppearsTransparent = YES;
+        win.titleVisibility = NSWindowTitleHidden;
         win.minSize = NSMakeSize(720, 520);
         win.title = [NSString stringWithUTF8String:cfg->title ? cfg->title : "YoungAi"];
         win.delegate = del;

@@ -81,6 +81,7 @@ char *tr_slurp(const char *path, size_t *len); /* 整文件读进 malloc 缓冲(
 /* model_proc.c: /proc 扫进程(按程序名认, 不在整条命令行里找子串) */
 typedef struct { bool scanned, ds4, server, dl, dl_ds4, dl_qwen4, training; } tr_procs;   /* ds4 = 任何 ./ds4 --cuda|--metal; training = ds4 --ptrain; server = ds4-server; dl = hf_install.sh/qwen4_install.sh */
 void tr_proc_scan(tr_procs *p);                /* 非 Linux: scanned=false 全 false */
+void tr_proc_match_dl_cmd(const char *cmd, bool *ds4, bool *qwen4);
 int tr_proc_kill(const char *prog, int sig);   /* 给名叫 prog 的进程(程序本身或 bash 跑的同名脚本)发信号, 返回个数 */
 bool tr_server_model(char *gguf, size_t gn, char *zch, size_t zn, char *pt, size_t pn, char *cal, size_t cn);   /* 跑着的 ds4-server 的 -m / --zchain / --posttrain / --posttrain-cal; 返回有没有扫到 */
 bool tr_spawn_download(const char *const args[], char *err, size_t errn);   /* bash hf_install.sh download args…, 日志 ui_logs/hub_*.log */

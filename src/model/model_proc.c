@@ -15,6 +15,21 @@
 #include <tlhelp32.h>
 static long g_win_dl_pid = 0;
 static int g_win_dl_kind = 0; /* 1=ds4, 2=qwen4 */
+static void win_dl_state_path(char *out, size_t n) { snprintf(out, n, "%.900s/gguf/.dl_state", tr_root); }
+static void win_dl_state_save(long pid, int kind) {
+    char p[TR_PATH + 32]; win_dl_state_path(p, sizeof p);
+    FILE *f = fopen(p, "w"); if (!f) return;
+    fprintf(f, "%ld %d\n", pid, kind);
+    fclose(f);
+}
+static void win_dl_state_clear(void) { char p[TR_PATH + 32]; win_dl_state_path(p, sizeof p); remove(p); }
+static void win_dl_state_sync(void) {
+    if (g_win_dl_pid <= 0) {
+        char p[TR_PATH + 32]; win_dl_state_path(p, sizeof p);
+        FILE *f = fopen(p, "r");
+        if (f) { long pid = 0; int kind = 0; if (fscanf(f, "%ld %d", &pid, &kind) == 2) { g_win_dl_pid = pid; g_win_dl_kind = kind; } fclose(f); }
+    }
+}
 #endif
 
 char tr_root[TR_PATH], tr_ftd[TR_PATH], tr_cald[TR_PATH], tr_datad[TR_PATH];
@@ -111,21 +126,44 @@ static bool prog_is(const char *cmd, const char *name) {
     word_base(cmd, 1, w1, sizeof w1);
     return !strcmp(w1, name);
 }
+static bool is_dl_script(const char *cmd, const char *script) {
+    char w0[256];
+    word_base(cmd, 0, w0, sizeof w0);
+    if (strcmp(w0, "bash") && strcmp(w0, "sh") && strcmp(w0, script)) return false;
+    const char *dl = strstr(cmd, " download");
+    if (!dl || (dl[9] && dl[9] != ' ')) return false;
+    const size_t slen = strlen(script);
+    const char *p = cmd;
+    while ((p = strstr(p, script)) != NULL && p < dl) {
+        const char prev = (p == cmd) ? '\0' : p[-1];
+        const char next = p[slen];
+        if ((p == cmd || prev == '/' || prev == ' ' || prev == '\'' || prev == '"') &&
+            (next == ' ' || next == '\'' || next == '"')) return true;
+        p += slen;
+    }
+    return false;
+}
+void tr_proc_match_dl_cmd(const char *cmd, bool *ds4, bool *qwen4) {
+    if (!cmd) return;
+    if (is_dl_script(cmd, "hf_install.sh")) { if (ds4) *ds4 = true; }
+    if (is_dl_script(cmd, "qwen4_install.sh")) { if (qwen4) *qwen4 = true; }
+}
 static void scan_fn(pid_t pid, const char *cmd, void *ud) {
     tr_procs *p = ud; (void)pid;
     if (prog_is(cmd, "ds4") && (strstr(cmd, " --cuda") || strstr(cmd, " --metal"))) p->ds4 = true;
     if (prog_is(cmd, "ds4") && strstr(cmd, " --ptrain ")) p->training = true;
     if (prog_is(cmd, "ds4-server")) p->server = true;
-    if (prog_is(cmd, "hf_install.sh")) { p->dl = true; p->dl_ds4 = true; }
-    if (prog_is(cmd, "qwen4_install.sh")) { p->dl = true; p->dl_qwen4 = true; }
+    tr_proc_match_dl_cmd(cmd, &p->dl_ds4, &p->dl_qwen4);
+    if (p->dl_ds4 || p->dl_qwen4) p->dl = true;
 }
 void tr_proc_scan(tr_procs *p) {
     memset(p, 0, sizeof *p);
     p->scanned = proc_each(scan_fn, p);
 #ifdef _WIN32
+    win_dl_state_sync();
     if (g_win_dl_pid > 0) {
         if (ds4_win_pid_alive(g_win_dl_pid)) { p->dl = true; if (g_win_dl_kind == 2) p->dl_qwen4 = true; else p->dl_ds4 = true; }
-        else { g_win_dl_pid = 0; g_win_dl_kind = 0; }
+        else { g_win_dl_pid = 0; g_win_dl_kind = 0; win_dl_state_clear(); }
     }
 #endif
 }
@@ -194,6 +232,7 @@ bool tr_spawn_download_for(const char *model_id, const char *const args[], char 
     long pid = ds4_win_spawn_log(argv, tr_root, logp, false, true, NULL);
     if (pid <= 0) { snprintf(err, errn, "启动下载失败"); return false; }
     g_win_dl_pid = pid; g_win_dl_kind = q4 ? 2 : 1;
+    win_dl_state_save(g_win_dl_pid, g_win_dl_kind);
     return true;
 #else
     snprintf(script, sizeof script, "%.900s/gguf-tools/scripts/%s", tr_root, q4 ? "qwen4_install.sh" : "hf_install.sh");
@@ -214,18 +253,19 @@ typedef struct { const char *hub; int sig, n; } dl_kill;
 static void dl_kill_fn(pid_t pid, const char *cmd, void *ud) {
     dl_kill *k = ud;
     char w1[64]; word_base(cmd, 1, w1, sizeof w1);   /* hf/modelscope 命令行是 python3 …/bin/hf download …: 第 2 个词是 hf/modelscope */
-    if (prog_is(cmd, "hf_install.sh") || prog_is(cmd, "qwen4_install.sh") ||
+    if (is_dl_script(cmd, "hf_install.sh") || is_dl_script(cmd, "qwen4_install.sh") ||
         ((!strcmp(w1, "hf") || !strcmp(w1, "modelscope")) && strstr(cmd, " download ") && strstr(cmd, k->hub))) { kill(pid, k->sig); k->n++; }
 }
 #endif
 bool tr_cancel_download(const char *hub, char *err, size_t errn) {
 #ifdef _WIN32
     (void)hub;
-    if (g_win_dl_pid <= 0 || !ds4_win_pid_alive(g_win_dl_pid)) { g_win_dl_pid = 0; snprintf(err, errn, "没有在下载"); return false; }
+    win_dl_state_sync();
+    if (g_win_dl_pid <= 0 || !ds4_win_pid_alive(g_win_dl_pid)) { g_win_dl_pid = 0; g_win_dl_kind = 0; win_dl_state_clear(); snprintf(err, errn, "没有在下载"); return false; }
     char pstr[32]; snprintf(pstr, sizeof pstr, "%ld", g_win_dl_pid);
     const char *argv[] = { "taskkill.exe", "/PID", pstr, "/T", "/F", NULL };
     ds4_win_exec_capture(argv, NULL, NULL, 0, NULL, NULL, 0, 10, NULL);
-    g_win_dl_pid = 0;
+    g_win_dl_pid = 0; g_win_dl_kind = 0; win_dl_state_clear();
     return true;
 #else
     dl_kill k = { hub, SIGTERM, 0 };

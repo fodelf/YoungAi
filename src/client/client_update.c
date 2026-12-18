@@ -457,7 +457,7 @@ bool ds4_update_install(const char *target_exe, const ds4_update_info *info,
                         char *err, size_t err_len) {
     if (!info || !info->asset_url[0]) { snprintf(err, err_len, "缺少新版本下载地址"); return false; }
     const char *aname = info->asset_name[0] ? info->asset_name : ds4_client_asset_name();
-    if (ds4_update_is_installer(aname)) { snprintf(err, err_len, "新版为系统安装包 (%s)，请在浏览器下载安装", aname); return false; }
+    const bool is_inst = ds4_update_is_installer(aname);
     if (!info->sha256_url[0]) { snprintf(err, err_len, "Release 缺少 sha256sums 校验文件，已中止升级"); return false; }
     if (!ds4_update_url_allowed(info->asset_url, allow_loopback_http) ||
         !ds4_update_url_allowed(info->sha256_url, allow_loopback_http)) {
@@ -473,8 +473,12 @@ bool ds4_update_install(const char *target_exe, const ds4_update_info *info,
     bool has_h = ds4_update_find_sha256(sums.ptr, aname, exp);
     ds4_buf_free(&sums);
     if (!has_h) { snprintf(err, err_len, "校验清单中未找到 %s 的哈希", aname); return false; }
-    char staged[DS4_CLIENT_PATH + 32];
-    snprintf(staged, sizeof staged, "%s.new.%lu", exe, cur_pid());
+    char staged[DS4_CLIENT_PATH + 160], dd[DS4_CLIENT_PATH] = "";
+    const char *bn = strrchr(aname, '/');
+    bn = bn ? bn + 1 : aname;
+    if (is_inst && ds4_client_data_dir(dd, sizeof dd)) snprintf(staged, sizeof staged, "%s/update-%lu-%s", dd, cur_pid(), bn);
+    else if (is_inst) snprintf(staged, sizeof staged, "/tmp/young-upd-%lu-%s", cur_pid(), bn);
+    else snprintf(staged, sizeof staged, "%s.new.%lu", exe, cur_pid());
     FILE *chk = fopen_u8(staged, "wb");
     if (!chk) { snprintf(err, err_len, "无权写入目标目录(%s): %s", staged, strerror(errno)); return false; }
     fclose(chk);
@@ -484,6 +488,11 @@ bool ds4_update_install(const char *target_exe, const ds4_update_info *info,
     if (on_step) on_step("正在校验 SHA-256…", ud);
     if (!ds4_update_sha256_file(staged, act)) { remove_u8(staged); snprintf(err, err_len, "读取下载文件计算哈希失败"); return false; }
     if (strcmp(exp, act) != 0) { remove_u8(staged); snprintf(err, err_len, "SHA-256 校验失败，已取消替换"); return false; }
+    if (is_inst) {
+        bool ok_i = ds4_update_apply_installer(exe, staged, aname, on_step, ud, err, err_len);
+        if (!ok_i) remove_u8(staged);
+        return ok_i;
+    }
     if (on_step) on_step("正在替换程序文件…", ud);
     if (!ds4_update_replace_exe(exe, staged, err, err_len)) { remove_u8(staged); return false; }
     return true;

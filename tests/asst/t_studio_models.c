@@ -247,6 +247,23 @@ int studio_models_test(const char *base) {
       CHECKM(plug_post("{\"zchain\":\"gguf/m/beta-grrb\",\"posttrain\":\"\",\"posttrain_cal\":\"\"}", &out) == 200 && !m_cal[0], "explicit empty cal detaches");
       tr_live = live_save; }
 
+    {
+        bool ds4 = false, q4 = false;
+        tr_proc_match_dl_cmd("bash '/a/b/hf_install.sh' probe --dir '/a/b/gguf/hub'", &ds4, &q4);
+        CHECKM(!ds4 && !q4, "hf probe is not active download");
+        ds4 = false; q4 = false;
+        tr_proc_match_dl_cmd("bash '/a/b/qwen4_install.sh' probe --dir '/a/b/gguf/hub-qwen4'", &ds4, &q4);
+        CHECKM(!ds4 && !q4, "qwen4 probe is not active download");
+        ds4 = false; q4 = false;
+        tr_proc_match_dl_cmd("bash /Users/u/Application Support/Young/gguf-tools/scripts/qwen4_install.sh download --dir /x/gguf/hub-qwen4", &ds4, &q4);
+        CHECKM(!ds4 && q4, "qwen4 download matches only qwen4");
+        ds4 = false; q4 = false;
+        tr_proc_match_dl_cmd("bash /x/gguf-tools/scripts/hf_install.sh download --dir /x/gguf/hub", &ds4, &q4);
+        CHECKM(ds4 && !q4, "hf download matches only ds4");
+        ds4 = false; q4 = false;
+        tr_proc_match_dl_cmd("tail -f hf_install.sh download", &ds4, &q4);
+        CHECKM(!ds4 && !q4, "tail cmd does not match download");
+    }
     unlink(ln); unlink(b); unlink(pick);
     ds4_buf_free(&out);
     tr_init(root_save);

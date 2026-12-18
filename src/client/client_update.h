@@ -66,4 +66,12 @@ bool ds4_update_replace_exe(const char *target_exe, const char *staged_file,
 void ds4_update_cleanup_old_exe(void);
 bool ds4_update_relaunch(const char *exe_path, char *const *argv);
 
+/* 原地安装包升级与重启切换 (client_update_apply.c) */
+bool ds4_update_find_app_bundle(const char *exe_path, char *out, size_t n);
+bool ds4_update_apply_installer(const char *exe_path, const char *staged_file,
+                                const char *asset_name,
+                                void (*on_step)(const char *msg, void *ud), void *ud,
+                                char *err, size_t err_len);
+bool ds4_update_finish_staged(char *const *argv, bool relaunch);
+
 #endif

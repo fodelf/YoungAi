@@ -299,9 +299,12 @@ static int api_list(ds4_buf *b, bool with_hub) {
     free(s.v);
     ds4_buf_putc(b, ']');
     if (!with_hub) { ds4_buf_putc(b, '}'); return 200; }
-    ds4_buf_puts(b, ",\"hub\":"); emit_hub_one(b, "deepseek-v41", "hf_install.sh", "hf_install.ps1", "gguf/hub", p.dl_ds4);
+    ds4_buf ds4_hub = {0};
+    emit_hub_one(&ds4_hub, "deepseek-v41", "hf_install.sh", "hf_install.ps1", "gguf/hub", p.dl_ds4);
+    ds4_buf_puts(b, ",\"hub\":"); if (ds4_hub.len) ds4_buf_append(b, ds4_hub.ptr, ds4_hub.len);
     ds4_buf_puts(b, ",\"hubs\":[");
-    emit_hub_one(b, "deepseek-v41", "hf_install.sh", "hf_install.ps1", "gguf/hub", p.dl_ds4);
+    if (ds4_hub.len) ds4_buf_append(b, ds4_hub.ptr, ds4_hub.len);
+    ds4_buf_free(&ds4_hub);
     ds4_buf_putc(b, ',');
     emit_hub_one(b, "qwen4-35b", "qwen4_install.sh", "qwen4_install.ps1", "gguf/hub-qwen4", p.dl_qwen4);
     ds4_buf_putc(b, ']');

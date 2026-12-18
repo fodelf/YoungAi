@@ -50,7 +50,11 @@ static void *rel_mock_loop(void *arg) {
             "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
             code, code == 200 ? "OK" : "Not Found", ct, bl);
         if (hn > 0) send(cfd, hdr, (size_t)hn, 0);
-        if (bl > 0) send(cfd, body, bl, 0);
+        for (size_t off = 0; off < bl; ) {
+            ssize_t wr = send(cfd, body + off, bl - off, 0);
+            if (wr <= 0) break;
+            off += (size_t)wr;
+        }
         close(cfd);
     }
     return NULL;
@@ -172,7 +176,13 @@ static void test_release_parse_and_sha256(void) {
     UCHECK(ds4_update_parse_release(jinst, an, false, false, &info, err, sizeof err) &&
            !strcmp(info.asset_name, inst_name), "matches platform native installer asset");
     UCHECK(!ds4_update_install("/tmp/nope", &info, false, NULL, NULL, NULL, err, sizeof err),
-           "ds4_update_install refuses overwriting app with installer");
+           "ds4_update_install without sha256sums fails");
+
+    char app_buf[256];
+    UCHECK(ds4_update_find_app_bundle("/Applications/Young.app/Contents/MacOS/young", app_buf, sizeof app_buf) &&
+           !strcmp(app_buf, "/Applications/Young.app"), "find_app_bundle extracts .app path");
+    UCHECK(!ds4_update_find_app_bundle("/usr/local/bin/young", app_buf, sizeof app_buf),
+           "find_app_bundle rejects non-bundle path");
 }
 
 static void test_cli_update_flags_and_js(void) {
@@ -251,10 +261,83 @@ static void test_mock_upgrade_e2e(void) {
     stop_rel_mock(&m);
 }
 
+#ifdef __APPLE__
+static void test_macos_dmg_inplace_upgrade(void) {
+    char base[256], dst_app[256], dst_bin[320], src_dir[256], src_app[256], src_bin[320], dmg[256], cmd[1024];
+    snprintf(base, sizeof base, "/tmp/ds4_dmg_e2e_%d", (int)getpid());
+    snprintf(dst_app, sizeof dst_app, "%s/Young.app", base);
+    snprintf(dst_bin, sizeof dst_bin, "%s/Contents/MacOS/young", dst_app);
+    snprintf(src_dir, sizeof src_dir, "%s/dmgsrc", base);
+    snprintf(src_app, sizeof src_app, "%s/Young.app", src_dir);
+    snprintf(src_bin, sizeof src_bin, "%s/Contents/MacOS/young", src_app);
+    snprintf(dmg, sizeof dmg, "%s/Young-v99.0.0-macos-arm64.dmg", base);
+
+    snprintf(cmd, sizeof cmd, "rm -rf '%s' && mkdir -p '%s/Contents/MacOS' '%s/Contents/MacOS'", base, dst_app, src_app);
+    UCHECK(system(cmd) == 0, "create fake v1 and v2 app dirs");
+    FILE *f1 = fopen(dst_bin, "wb"); if (f1) { fputs("#!/bin/sh\necho v1\n", f1); fclose(f1); chmod(dst_bin, 0755); }
+    FILE *f2 = fopen(src_bin, "wb"); if (f2) { fputs("#!/bin/sh\necho v2-upgraded\n", f2); fclose(f2); chmod(src_bin, 0755); }
+
+    snprintf(cmd, sizeof cmd, "/usr/bin/hdiutil create -volname YoungUpdTest -srcfolder '%s' -ov -format UDZO '%s' >/dev/null 2>&1", src_dir, dmg);
+    UCHECK(system(cmd) == 0, "create test dmg");
+
+    FILE *df = fopen(dmg, "rb");
+    UCHECK(df != NULL, "open created dmg");
+    char *dbuf = NULL; long dlen = 0;
+    if (df) {
+        fseek(df, 0, SEEK_END); dlen = ftell(df); fseek(df, 0, SEEK_SET);
+        if (dlen > 0) { dbuf = malloc((size_t)dlen); if (dbuf) fread(dbuf, 1, (size_t)dlen, df); }
+        fclose(df);
+    }
+    UCHECK(dbuf && dlen > 0, "read dmg bytes");
+    if (!dbuf || dlen <= 0) { free(dbuf); return; }
+
+    uint8_t dig[32]; ds4_sha256(dbuf, (size_t)dlen, dig);
+    char hex[65]; static const char hx[] = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) { hex[i * 2] = hx[dig[i] >> 4]; hex[i * 2 + 1] = hx[dig[i] & 0xf]; }
+    hex[64] = '\0';
+
+    rel_mock_srv m;
+    int port = start_rel_mock(&m, dbuf, (size_t)dlen);
+    UCHECK(port > 0, "start dmg mock server");
+#if defined(__aarch64__) || defined(_M_ARM64)
+    const char *an = "Young-v99.0.0-macos-arm64.dmg";
+#else
+    const char *an = "Young-v99.0.0-macos-x64.dmg";
+#endif
+    snprintf(m.rel_json, sizeof m.rel_json,
+        "{\"tag_name\":\"v99.0.0\",\"draft\":false,\"prerelease\":false,"
+        "\"html_url\":\"https://github.com/f/Y/releases/v99.0.0\","
+        "\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/bin\",\"size\":%ld},"
+        "{\"name\":\"young-sha256sums.txt\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/sums\"}]}",
+        an, port, dlen, port);
+    snprintf(m.sums_txt, sizeof m.sums_txt, "%s  %s\n", hex, an);
+
+    ds4_client_opts o; memset(&o, 0, sizeof o);
+    snprintf(o.update_url, sizeof o.update_url, "http://127.0.0.1:%d/releases/latest", port);
+    ds4_update_info info; char err[256];
+    UCHECK(ds4_update_check(&o, "v0.6.0", &info, err, sizeof err) && info.has_update, "dmg check detects v99.0.0");
+    UCHECK(ds4_update_install(dst_bin, &info, true, NULL, NULL, NULL, err, sizeof err), "dmg install stages v2 app");
+    UCHECK(ds4_update_finish_staged(NULL, false), "dmg finish_staged swaps app bundle");
+
+    char out[128] = "";
+    FILE *vf = fopen(dst_bin, "rb");
+    if (vf) { size_t n = fread(out, 1, sizeof out - 1, vf); out[n] = '\0'; fclose(vf); }
+    UCHECK(strstr(out, "v2-upgraded") != NULL, "upgraded Young.app contains v2 payload");
+
+    stop_rel_mock(&m);
+    free(dbuf);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", base);
+    (void)system(cmd);
+}
+#endif
+
 void run_client_update_tests(int *pass, int *fail) {
     gp = pass; gf = fail;
     test_semver_and_security();
     test_release_parse_and_sha256();
     test_cli_update_flags_and_js();
     test_mock_upgrade_e2e();
+#ifdef __APPLE__
+    test_macos_dmg_inplace_upgrade();
+#endif
 }

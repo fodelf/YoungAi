@@ -219,12 +219,6 @@ static void run_upd(ds4_app *app) {
             app->upd_info = info;
             app->has_upd_info = true;
         }
-        if (ds4_update_is_installer(info.asset_name)) {
-            ds4_wv_open_external(info.asset_url[0] ? info.asset_url : info.html_url);
-            app->upd_busy = 0;
-            if (!app->cancel) dispatch_upd(app, "uptodate", info.tag, "已在浏览器打开新版安装包下载页", "");
-            return;
-        }
         bool ok = ds4_update_install(NULL, &info, allow_lo_url(&app->opts),
                                      &app->cancel, on_upd_step, app, err, sizeof err);
         if (ok && !app->cancel) {
@@ -378,6 +372,7 @@ static int run_cli_update(const ds4_client_opts *opts) {
         fprintf(stderr, "young: 升级失败: %s\n", err[0] ? err : "未知错误");
         return 1;
     }
+    ds4_update_finish_staged(NULL, false);
     printf("升级完成: %s -> %s，请重新启动 young\n", info.current_version, info.tag);
     return 0;
 }
@@ -451,7 +446,8 @@ int main(int argc, char **argv) {
     ds4_instance_release(app.inst);
     if (app.restart_after_exit) {
         char exe[DS4_CLIENT_PATH];
-        if (ds4_os_exe_path(exe, sizeof exe)) ds4_update_relaunch(exe, argv);
+        if (!ds4_update_finish_staged(argv, true) && ds4_os_exe_path(exe, sizeof exe))
+            ds4_update_relaunch(exe, argv);
     }
     return 0;
 }
