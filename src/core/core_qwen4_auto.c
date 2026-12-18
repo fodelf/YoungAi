@@ -5,8 +5,10 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
+#ifndef DS4_NO_GPU
 static char g_q4_auto_amp[4096];
 static char g_q4_auto_cal[4096];
+#endif
 
 static bool q4_is_reg(const char *p) {
     struct stat st;
@@ -78,6 +80,7 @@ bool qwen4_ple_resolve_path(char *out, size_t cap) {
     return out[0] != '\0';
 }
 
+#ifndef DS4_NO_GPU
 static bool q4_dir_has_sidecar_weights(const char *dir) {
     DIR *d = opendir(dir);
     if (!d) return false;
@@ -191,8 +194,10 @@ static bool q4_find_cal_dir(const char *model_path, const char *amp_dir, char *o
     snprintf(out, cap, "%s", best);
     return true;
 }
+#endif
 
 void qwen4_auto_sidecars(const char *model_path, bool has_explicit_zchain) {
+#ifndef DS4_NO_GPU
     if (!model_path || !model_path[0]) return;
     if (!has_explicit_zchain) {
         g_q4_auto_amp[0] = '\0';
@@ -208,17 +213,17 @@ void qwen4_auto_sidecars(const char *model_path, bool has_explicit_zchain) {
     if (!g_ds4_v41_cal_explicit) {
         if (amp && amp[0] && q4_find_cal_dir(model_path, amp, g_q4_auto_cal, sizeof g_q4_auto_cal)) {
             g_ds4_v41_cal_dir = g_q4_auto_cal;
-#ifndef DS4_NO_GPU
             v41_amp_cache_drop();
-#endif
             fprintf(stderr, "ds4: [自动挂载] 校准外挂 ④: %s (不想挂就 --posttrain-cal off)\n", g_q4_auto_cal);
         } else if (g_ds4_v41_cal_dir == g_q4_auto_cal) {
             g_ds4_v41_cal_dir = NULL;
-#ifndef DS4_NO_GPU
             v41_amp_cache_drop();
-#endif
         }
     }
+#else
+    (void)model_path;
+    (void)has_explicit_zchain;
+#endif
 }
 
 uint32_t qwen4_clamp_ctx_for_mem(uint32_t ctx, uint32_t np, int n_predict) {

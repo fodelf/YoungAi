@@ -37,6 +37,7 @@ typedef struct {
 
 extern ds4_qwen4_weights g_ds4_q4_weights;
 
+#ifndef DS4_NO_GPU
 typedef struct ds4_qwen4_state {
     uint32_t cap_tok, ctx;
     /* Shared dense buffers inside ds4_v41_state are aliased here for convenience; owned buffers: */
@@ -134,6 +135,7 @@ typedef struct ds4_qwen4_state {
     uint32_t        mrope_cap, mrope_len;
     int32_t         rope_delta;
 } ds4_qwen4_state;
+#endif
 
 void qwen4_select_shape(const ds4_qwen4_cfg *c, uint32_t n_layer, uint32_t n_embd,
                         uint32_t n_vocab, uint32_t n_head, uint32_t n_head_kv,
