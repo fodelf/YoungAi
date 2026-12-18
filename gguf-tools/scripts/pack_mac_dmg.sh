@@ -29,7 +29,7 @@ if [[ " $ACTUAL_LIPO " != *" $EXP_LIPO "* ]]; then
 fi
 
 ICON_MASTER="$WORK/icon_1024.png"
-if command -v swift >/dev/null 2>&1 && swift - web/icon-maskable.png "$ICON_MASTER" >/dev/null 2>&1 <<'SWIFT'
+if command -v swift >/dev/null 2>&1 && swift - web/icon-512.png "$ICON_MASTER" >/dev/null 2>&1 <<'SWIFT'
 import AppKit
 
 let srcPath = CommandLine.arguments[1]
@@ -48,18 +48,18 @@ NSRect(x: 0, y: 0, width: 1024, height: 1024).fill()
 
 let cardRect = NSRect(x: 100, y: 100, width: 824, height: 824)
 let path = NSBezierPath(roundedRect: cardRect, xRadius: 185, yRadius: 185)
-NSGraphicsContext.saveGraphicsState()
-let sh = NSShadow()
-sh.shadowOffset = NSSize(width: 0, height: -10)
-sh.shadowBlurRadius = 18
-sh.shadowColor = NSColor(white: 0, alpha: 0.16)
-sh.set()
 NSColor.white.setFill()
 path.fill()
+
+NSGraphicsContext.saveGraphicsState()
+path.addClip()
+src.draw(in: NSRect(x: 140, y: 140, width: 744, height: 744),
+         from: .zero, operation: .sourceOver, fraction: 1.0)
 NSGraphicsContext.restoreGraphicsState()
 
-path.addClip()
-src.draw(in: cardRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+NSColor(white: 0, alpha: 0.08).setStroke()
+path.lineWidth = 2.0
+path.stroke()
 NSGraphicsContext.restoreGraphicsState()
 
 guard let png = rep.representation(using: .png, properties: [:]) else { exit(1) }

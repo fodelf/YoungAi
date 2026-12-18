@@ -316,10 +316,14 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         [NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameAqua]];
-        if (cfg->icon_path && cfg->icon_path[0]) {
-            NSImage *img = [[NSImage alloc] initWithContentsOfFile:
-                            [NSString stringWithUTF8String:cfg->icon_path]];
-            if (img) [NSApp setApplicationIconImage:img];
+        if (![[NSBundle mainBundle] pathForResource:@"AppIcon" ofType:@"icns"] && cfg->icon_path && cfg->icon_path[0]) {
+            NSImage *src = [[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:cfg->icon_path]];
+            if (src) [NSApp setApplicationIconImage:[NSImage imageWithSize:NSMakeSize(512, 512) flipped:NO drawingHandler:^BOOL(NSRect r) {
+                (void)r; NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(50, 50, 412, 412) xRadius:92.5 yRadius:92.5];
+                [[NSColor whiteColor] setFill]; [p fill]; [p addClip];
+                [src drawInRect:NSMakeRect(70, 70, 372, 372) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
+                [[NSColor colorWithWhite:0 alpha:0.08] setStroke]; p.lineWidth = 1.0; [p stroke]; return YES;
+            }]];
         }
         ds4_wv *w = calloc(1, sizeof *w);
         if (!w) { snprintf(err, err_len, "out of memory"); return NULL; }
