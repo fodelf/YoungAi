@@ -90,6 +90,7 @@ void asst_spath(const char *id, const char *file, char *out, size_t n);   /* ses
 #define ASST_SYS_PHONE 1
 #define ASST_SYS_ENV 2
 bool asst_session_new(char id[ASST_ID_LEN + 1], const char *title, const char *first_msg, int sys_flags);   /* first_msg 定会话语言, sys_flags 见上 */
+bool asst_session_recall(const char *id, long turn, char **recalled_text, int *http_code, char *err, size_t errn);
 long asst_ev(const char *id, const char *json);   /* 追加一行事件(页面的唯一真相), 返回行号; 广播 asst_cv */
 void asst_msg(const char *id, const char *json);  /* 追加一条 OpenAI message */
 char *asst_messages(const char *id);              /* "[system, …]": system 取会话创建时冻结的 system.txt */

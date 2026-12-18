@@ -512,13 +512,76 @@ static void test_skills(void) {
     t = asst_tools_json(NULL); CHECKL(t && strstr(t, "\"enum\":[\"pdf-forms\",\"pptx\"]"), "tool enum follows the folder"); free(t);
 }
 
+static void test_recall(void) {
+    char sid[ASST_ID_LEN + 1], err[256], body[512];
+    CHECKL(asst_session_new(sid, "recall", "turn0 prompt", false), "recall session_new");
+    /* turn 0 */
+    asst_msg(sid, "{\"role\":\"user\",\"content\":\"[device: desktop]\\nturn0 prompt\"}");
+    asst_msg(sid, "{\"role\":\"assistant\",\"content\":\"reply 0\"}");
+    asst_ev(sid, "{\"ev\":\"user\",\"text\":\"turn0 prompt\"}");
+    asst_ev(sid, "{\"ev\":\"text\",\"d\":\"reply 0\"}");
+    asst_ev(sid, "{\"ev\":\"end\",\"reason\":\"done\"}");
+    /* turn 1 (with verify_note user message in messages.jsonl) */
+    asst_msg(sid, "{\"role\":\"user\",\"content\":\"[device: desktop]\\nturn1 prompt\"}");
+    asst_msg(sid, "{\"role\":\"assistant\",\"content\":\"draft 1\"}");
+    asst_msg(sid, "{\"role\":\"user\",\"content\":\"[verify before answering \xe2\x80\x94 check 1 of 2. This run so far: 1 tool call]\"}");
+    asst_msg(sid, "{\"role\":\"assistant\",\"content\":\"reply 1\"}");
+    asst_ev(sid, "{\"ev\":\"user\",\"text\":\"turn1 prompt\"}");
+    asst_ev(sid, "{\"ev\":\"text\",\"d\":\"draft 1\"}");
+    asst_ev(sid, "{\"ev\":\"verify_note\",\"round\":1,\"text\":\"[verify before answering \xe2\x80\x94 check 1 of 2]\"}");
+    asst_ev(sid, "{\"ev\":\"text\",\"d\":\"reply 1\"}");
+    asst_ev(sid, "{\"ev\":\"end\",\"reason\":\"done\"}");
+    /* turn 2 (multimodal array content in messages.jsonl) */
+    asst_msg(sid, "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"turn2 prompt\"}]}");
+    asst_msg(sid, "{\"role\":\"assistant\",\"content\":\"reply 2\"}");
+    asst_ev(sid, "{\"ev\":\"user\",\"text\":\"turn2 prompt\"}");
+    asst_ev(sid, "{\"ev\":\"text\",\"d\":\"reply 2\"}");
+    asst_ev(sid, "{\"ev\":\"end\",\"reason\":\"done\"}");
+
+    char *rec = NULL; int code = 0;
+    CHECKL(!asst_session_recall(sid, 3, &rec, &code, err, sizeof err) && code == 400, "recall out-of-range -> 400 (%d)", code);
+    CHECKL(!asst_session_recall(sid, -1, &rec, &code, err, sizeof err) && code == 400, "recall negative -> 400 (%d)", code);
+    CHECKL(!asst_session_recall("000000000000", 0, &rec, &code, err, sizeof err) && code == 404, "recall missing session -> 404 (%d)", code);
+
+    /* Recall turn 2 via HTTP API */
+    ds4_buf o = {0}; const char *ct = "";
+    snprintf(body, sizeof body, "{\"session\":\"%s\",\"turn\":2}", sid);
+    asst_req pr2 = { "POST", "/api/assistant/recall", "", body, strlen(body), true, "localhost", "", "1", true };
+    CHECKL(asst_api(&pr2, &o, &ct) == 200 && o.ptr && strstr(o.ptr, "\"ok\":true") && strstr(o.ptr, "\"text\":\"turn2 prompt\""), "POST recall turn 2: %s", o.ptr ? o.ptr : "(null)");
+    ds4_buf_free(&o); o = (ds4_buf){0};
+    char ep[ASST_PATH + 64]; asst_spath(sid, "events.jsonl", ep, sizeof ep);
+    char *ev = asst_slurp(ep, NULL), *ms = asst_messages(sid);
+    CHECKL(ev && strstr(ev, "turn1 prompt") && !strstr(ev, "turn2 prompt") && strstr(ev, "verify_note"), "events keep turn 0..1 after recall 2");
+    CHECKL(ms && strstr(ms, "turn1 prompt") && !strstr(ms, "turn2 prompt") && strstr(ms, "verify before answering"), "messages keep turn 0..1 after recall 2");
+    free(ev); free(ms);
+
+    /* Recall turn 1 directly (must skip verify_note user message!) */
+    CHECKL(asst_session_recall(sid, 1, &rec, &code, err, sizeof err) && code == 200 && rec && !strcmp(rec, "turn1 prompt"), "recall turn 1: %s", rec ? rec : err);
+    free(rec); rec = NULL;
+    ev = asst_slurp(ep, NULL); ms = asst_messages(sid);
+    CHECKL(ev && strstr(ev, "turn0 prompt") && !strstr(ev, "turn1 prompt") && !strstr(ev, "verify_note"), "events keep only turn 0 after recall 1");
+    CHECKL(ms && strstr(ms, "turn0 prompt") && !strstr(ms, "turn1 prompt") && !strstr(ms, "verify before answering"), "messages drop turn 1 + verify_note after recall 1");
+    free(ev); free(ms);
+
+    /* Recall turn 0 via HTTP API -> empty session */
+    snprintf(body, sizeof body, "{\"session\":\"%s\",\"turn\":0}", sid);
+    asst_req pr0 = { "POST", "/api/assistant/recall", "", body, strlen(body), true, "localhost", "", "1", true };
+    CHECKL(asst_api(&pr0, &o, &ct) == 200 && o.ptr && strstr(o.ptr, "\"text\":\"turn0 prompt\""), "POST recall turn 0: %s", o.ptr ? o.ptr : "(null)");
+    ds4_buf_free(&o); o = (ds4_buf){0};
+    size_t elen = 99; ev = asst_slurp(ep, &elen); ms = asst_messages(sid);
+    CHECKL(elen == 0 && ms && !strstr(ms, "turn0 prompt"), "empty after recall 0 (elen=%zu)", elen);
+    free(ev); free(ms);
+    CHECKL(asst_api(&pr0, &o, &ct) == 400, "recall turn 0 again -> 400");
+    ds4_buf_free(&o);
+}
+
 int asst_test_logic(const char *base) {
     test_json();
     char root[4400], err[256]; snprintf(root, sizeof root, "%s/assist", base);
     if (!asst_init(root, err, sizeof err)) { printf("FAIL asst_init: %s\n", err); return fails + 1; }
     char link[4600], tgt[4600]; snprintf(link, sizeof link, "%s/link_to_secret", asst_ws); snprintf(tgt, sizeof tgt, "%s/outside/secret.txt", base);
     if (symlink(tgt, link)) perror("symlink");
-    test_lang(); test_secret(); test_auth(); test_store_memory(); test_guard(base); test_sse(); test_device_line(); test_device_channel(); test_file(); test_geo(); test_office(); test_skills();
+    test_lang(); test_secret(); test_auth(); test_store_memory(); test_guard(base); test_sse(); test_device_line(); test_device_channel(); test_file(); test_geo(); test_office(); test_skills(); test_recall();
     printf("asst logic: %d passed, %d failed\n", passes, fails);
     return fails;
 }

@@ -125,6 +125,119 @@ long asst_ev(const char *id, const char *json) {
 
 void asst_msg(const char *id, const char *json) { char p[ASST_PATH + 64]; asst_spath(id, "messages.jsonl", p, sizeof p); append_line(p, json); }
 
+static size_t find_turn_cut(char *buf, size_t len, bool is_events, long turn, char **rec_text) {
+    static const char vpfx[] = "[verify before answering \xe2\x80\x94 check ";
+    long seen = 0;
+    size_t pos = 0;
+    while (pos < len) {
+        const size_t line_start = pos;
+        char *nl = memchr(buf + pos, '\n', len - pos);
+        const size_t line_end = nl ? (size_t)(nl - buf) : len;
+        pos = nl ? line_end + 1 : len;
+        if (line_end == line_start) continue;
+        const char saved = buf[line_end];
+        buf[line_end] = 0;
+        const char *ln = buf + line_start;
+        if (is_events) {
+            char *ev = NULL;
+            if (asst_jstr(ln, "ev", &ev) && !strcmp(ev, "user")) {
+                if (seen == turn) {
+                    if (rec_text) asst_jstr(ln, "text", rec_text);
+                    free(ev);
+                    buf[line_end] = saved;
+                    return line_start;
+                }
+                seen++;
+            }
+            free(ev);
+        } else {
+            char *role = NULL;
+            if (asst_jstr(ln, "role", &role) && !strcmp(role, "user")) {
+                char *content = NULL;
+                const bool has_str = asst_jstr(ln, "content", &content);
+                const bool is_verify = has_str && content && !strncmp(content, vpfx, sizeof(vpfx) - 1);
+                free(content);
+                if (!is_verify) {
+                    if (seen == turn) {
+                        free(role);
+                        buf[line_end] = saved;
+                        return line_start;
+                    }
+                    seen++;
+                }
+            }
+            free(role);
+        }
+        buf[line_end] = saved;
+    }
+    return (size_t)-1;
+}
+
+bool asst_session_recall(const char *id, long turn, char **recalled_text, int *http_code, char *err, size_t errn) {
+    if (recalled_text) *recalled_text = NULL;
+    if (http_code) *http_code = 400;
+    if (!asst_id_ok(id)) { snprintf(err, errn, "bad session id"); return false; }
+    if (turn < 0) { snprintf(err, errn, "bad turn index"); return false; }
+    char mp[ASST_PATH + 64], ev_path[ASST_PATH + 64], msg_path[ASST_PATH + 64];
+    asst_spath(id, "meta.json", mp, sizeof mp);
+    struct stat st;
+    if (stat(mp, &st) != 0) {
+        if (http_code) *http_code = 404;
+        snprintf(err, errn, "no such session");
+        return false;
+    }
+    pthread_mutex_lock(&asst_mu);
+    const bool idle = !strcmp(asst_run_state(id), "idle");
+    pthread_mutex_unlock(&asst_mu);
+    if (!idle) {
+        if (http_code) *http_code = 409;
+        snprintf(err, errn, "session is busy");
+        return false;
+    }
+    asst_spath(id, "events.jsonl", ev_path, sizeof ev_path);
+    asst_spath(id, "messages.jsonl", msg_path, sizeof msg_path);
+
+    pthread_mutex_lock(&fmu);
+    size_t ev_len = 0, msg_len = 0;
+    char *ev_all = asst_slurp(ev_path, &ev_len);
+    if (!ev_all || !ev_len) {
+        free(ev_all);
+        pthread_mutex_unlock(&fmu);
+        snprintf(err, errn, "no messages to recall");
+        return false;
+    }
+    char *rec_text = NULL;
+    const size_t ev_cut = find_turn_cut(ev_all, ev_len, true, turn, &rec_text);
+    if (ev_cut == (size_t)-1) {
+        free(rec_text); free(ev_all);
+        pthread_mutex_unlock(&fmu);
+        snprintf(err, errn, "turn out of range");
+        return false;
+    }
+    char *msg_all = asst_slurp(msg_path, &msg_len);
+    const size_t msg_cut = (msg_all && msg_len) ? find_turn_cut(msg_all, msg_len, false, turn, NULL) : (size_t)-1;
+    bool ok = asst_write_file(ev_path, ev_all, ev_cut, 0600);
+    if (ok && msg_all && msg_cut != (size_t)-1) ok = asst_write_file(msg_path, msg_all, msg_cut, 0600);
+    free(ev_all); free(msg_all);
+    pthread_mutex_unlock(&fmu);
+
+    if (!ok) {
+        free(rec_text);
+        if (http_code) *http_code = 500;
+        snprintf(err, errn, "cannot write session files");
+        return false;
+    }
+    char upd[32]; snprintf(upd, sizeof upd, "%ld", (long)time(NULL));
+    asst_meta_set(id, "updated", upd);
+    pthread_mutex_lock(&asst_mu);
+    pthread_cond_broadcast(&asst_cv);
+    pthread_mutex_unlock(&asst_mu);
+    if (recalled_text) *recalled_text = rec_text ? rec_text : strdup("");
+    else free(rec_text);
+    if (http_code) *http_code = 200;
+    return true;
+}
+
 char *asst_messages(const char *id) {
     char p[ASST_PATH + 64]; asst_spath(id, "system.txt", p, sizeof p);
     char *sys = asst_slurp(p, NULL);

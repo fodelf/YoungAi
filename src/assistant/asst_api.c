@@ -295,6 +295,18 @@ int asst_api(const asst_req *rq, ds4_buf *out, const char **ctype) {
         snprintf(d, sizeof d, "%s/trash/sessions", asst_root); mkdir(d, 0700);
         snprintf(from, sizeof from, "%s/sessions/%s", asst_root, sid); snprintf(to, sizeof to, "%s/trash/sessions/%s-%ld", asst_root, sid, (long)time(NULL));
         if (rename(from, to)) code = jerr(out, 404, "no such session"); else ds4_buf_puts(out, "{\"ok\":true}");
+    } else if (!strcmp(r, "recall")) {
+        long turn = -1;
+        if (!asst_jint(rq->body, "turn", &turn) || turn < 0) code = jerr(out, 400, "bad or missing turn");
+        else {
+            char *recalled = NULL; int rc = 400;
+            if (!asst_session_recall(sid, turn, &recalled, &rc, err, sizeof err)) code = jerr(out, rc, err);
+            else {
+                ds4_buf_puts(out, "{\"ok\":true,\"text\":"); ds4_json_escape(out, recalled ? recalled : ""); ds4_buf_putc(out, '}');
+                code = 200;
+            }
+            free(recalled);
+        }
     } else code = jerr(out, 404, "unknown assistant route");
     free(sid);
     return code;

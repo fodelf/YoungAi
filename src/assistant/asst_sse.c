@@ -45,17 +45,26 @@ static void *sse_run(void *arg) {
         FILE *f = fopen(path, "rb");
         bool got = false;
         if (f) {
-            fseek(f, off, SEEK_SET);
-            char buf[65536]; size_t n;
-            while (ok && (n = fread(buf, 1, sizeof buf, f)) > 0) {
-                off += (long)n;
-                for (size_t i = 0; i < n && ok; i++) {
-                    if (buf[i] != '\n') { ds4_buf_putc(&part, buf[i]); continue; }
-                    if (line_no++ >= j->from && part.len) {
-                        ds4_buf m = {0}; ds4_buf_printf(&m, "id: %ld\ndata: ", line_no - 1); ds4_buf_append(&m, part.ptr, part.len); ds4_buf_puts(&m, "\n\n");
-                        ok = send_all(j->fd, m.ptr, m.len); ds4_buf_free(&m); got = true;
+            fseek(f, 0, SEEK_END);
+            const long sz = ftell(f);
+            if (sz >= 0 && sz < off) {
+                const char *rst = "data: {\"ev\":\"reset\"}\n\n";
+                ok = send_all(j->fd, rst, strlen(rst));
+                off = 0; line_no = 0; j->from = 0; part.len = 0; got = true;
+            }
+            if (ok) {
+                fseek(f, off, SEEK_SET);
+                char buf[65536]; size_t n;
+                while (ok && (n = fread(buf, 1, sizeof buf, f)) > 0) {
+                    off += (long)n;
+                    for (size_t i = 0; i < n && ok; i++) {
+                        if (buf[i] != '\n') { ds4_buf_putc(&part, buf[i]); continue; }
+                        if (line_no++ >= j->from && part.len) {
+                            ds4_buf m = {0}; ds4_buf_printf(&m, "id: %ld\ndata: ", line_no - 1); ds4_buf_append(&m, part.ptr, part.len); ds4_buf_puts(&m, "\n\n");
+                            ok = send_all(j->fd, m.ptr, m.len); ds4_buf_free(&m); got = true;
+                        }
+                        part.len = 0;
                     }
-                    part.len = 0;
                 }
             }
             fclose(f);
