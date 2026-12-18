@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pack_mac_dmg.sh — 打包 macOS 原生可直接安装分发的 Young-<ver>-macos-<arch>.dmg (内含签名 YoungAi.app + /Applications 快捷方式)。
+# pack_mac_dmg.sh — 打包 macOS 原生可直接安装分发的 YoungAi-<ver>-macos-<arch>.dmg (内含签名 YoungAi.app + /Applications 快捷方式)。
 # 用法: bash gguf-tools/scripts/pack_mac_dmg.sh <ver> [arm64|x64] [out_dir]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$ROOT"
@@ -12,7 +12,7 @@ mkdir -p "$OUT"
 
 BVER="${VER#v}"
 BUNDLE_VER="${BVER%%-*}"
-DMG_NAME="Young-${VER}-macos-${ARCH}.dmg"
+DMG_NAME="YoungAi-${VER}-macos-${ARCH}.dmg"
 DMG_PATH="$OUT/$DMG_NAME"
 WORK="$(mktemp -d "/tmp/young_dmg_${ARCH}_XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT

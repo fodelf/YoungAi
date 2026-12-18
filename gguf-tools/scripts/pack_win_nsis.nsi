@@ -1,5 +1,5 @@
-; pack_win_nsis.nsi — 打包 Windows 原生完整安装包 Young-<ver>-windows-x64-setup.exe
-; 运行: makensis -DVER=0.6.0 -DOUTFILE=dist\Young-v0.6.0-windows-x64-setup.exe gguf-tools\scripts\pack_win_nsis.nsi
+; pack_win_nsis.nsi — 打包 Windows 原生完整安装包 YoungAi-<ver>-windows-x64-setup.exe
+; 运行: makensis -DVER=0.6.0 -DOUTFILE=dist\YoungAi-v0.6.0-windows-x64-setup.exe gguf-tools\scripts\pack_win_nsis.nsi
 Unicode True
 ManifestDPIAware true
 SetCompressor /SOLID lzma
@@ -10,7 +10,7 @@ SetCompressor /SOLID lzma
   !define VER "0.6.0"
 !endif
 !ifndef OUTFILE
-  !define OUTFILE "..\..\dist\Young-v${VER}-windows-x64-setup.exe"
+  !define OUTFILE "..\..\dist\YoungAi-v${VER}-windows-x64-setup.exe"
 !endif
 
 Name "YoungAi"

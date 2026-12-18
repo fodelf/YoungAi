@@ -149,24 +149,27 @@ static void test_release_parse_and_sha256(void) {
     UCHECK(!strcmp(hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), "NIST abc sha256 match");
     unlink(p);
 
-    UCHECK(ds4_update_is_installer("Young-v0.6.0-macos-arm64.dmg") &&
+    UCHECK(ds4_update_is_installer("YoungAi-v0.6.3-macos-arm64.dmg") &&
+           ds4_update_is_installer("YoungAi-v0.6.3-linux-arm64.deb") &&
+           ds4_update_is_installer("YoungAi-v0.6.3-windows-x64-setup.exe") &&
+           ds4_update_is_installer("Young-v0.6.0-macos-arm64.dmg") &&
            ds4_update_is_installer("young-v0.6.0-linux-arm64.deb") &&
            ds4_update_is_installer("Young-v0.6.0-windows-x64-setup.exe") &&
            !ds4_update_is_installer("young-darwin-arm64"),
            "installer filename detection");
 #ifdef __APPLE__
 #if defined(__aarch64__) || defined(_M_ARM64)
-    const char *inst_name = "Young-v0.7.0-macos-arm64.dmg";
+    const char *inst_name = "YoungAi-v0.7.0-macos-arm64.dmg";
 #else
-    const char *inst_name = "Young-v0.7.0-macos-x64.dmg";
+    const char *inst_name = "YoungAi-v0.7.0-macos-x64.dmg";
 #endif
 #elif defined(_WIN32)
-    const char *inst_name = "Young-v0.7.0-windows-x64-setup.exe";
+    const char *inst_name = "YoungAi-v0.7.0-windows-x64-setup.exe";
 #else
 #if defined(__aarch64__) || defined(_M_ARM64)
-    const char *inst_name = "young-v0.7.0-linux-arm64.deb";
+    const char *inst_name = "YoungAi-v0.7.0-linux-arm64.deb";
 #else
-    const char *inst_name = "young-v0.7.0-linux-amd64.deb";
+    const char *inst_name = "YoungAi-v0.7.0-linux-amd64.deb";
 #endif
 #endif
     char jinst[512];
@@ -270,7 +273,7 @@ static void test_macos_dmg_inplace_upgrade(void) {
     snprintf(src_dir, sizeof src_dir, "%s/dmgsrc", base);
     snprintf(src_app, sizeof src_app, "%s/YoungAi.app", src_dir);
     snprintf(src_bin, sizeof src_bin, "%s/Contents/MacOS/young", src_app);
-    snprintf(dmg, sizeof dmg, "%s/Young-v99.0.0-macos-arm64.dmg", base);
+    snprintf(dmg, sizeof dmg, "%s/YoungAi-v99.0.0-macos-arm64.dmg", base);
 
     snprintf(cmd, sizeof cmd, "rm -rf '%s' && mkdir -p '%s/Contents/MacOS' '%s/Contents/MacOS'", base, dst_app, src_app);
     UCHECK(system(cmd) == 0, "create fake v1 and v2 app dirs");
@@ -300,9 +303,9 @@ static void test_macos_dmg_inplace_upgrade(void) {
     int port = start_rel_mock(&m, dbuf, (size_t)dlen);
     UCHECK(port > 0, "start dmg mock server");
 #if defined(__aarch64__) || defined(_M_ARM64)
-    const char *an = "Young-v99.0.0-macos-arm64.dmg";
+    const char *an = "YoungAi-v99.0.0-macos-arm64.dmg";
 #else
-    const char *an = "Young-v99.0.0-macos-x64.dmg";
+    const char *an = "YoungAi-v99.0.0-macos-x64.dmg";
 #endif
     snprintf(m.rel_json, sizeof m.rel_json,
         "{\"tag_name\":\"v99.0.0\",\"draft\":false,\"prerelease\":false,"

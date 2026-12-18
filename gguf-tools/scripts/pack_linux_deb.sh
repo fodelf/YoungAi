@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pack_linux_deb.sh — 打包 Linux 原生可直接安装分发的 young-<ver>-linux-<arch>.deb (装到 /opt/young + /usr/bin/young + 菜单图标)。
+# pack_linux_deb.sh — 打包 Linux 原生可直接安装分发的 YoungAi-<ver>-linux-<arch>.deb (装到 /opt/young + /usr/bin/young + 菜单图标)。
 # 用法: bash gguf-tools/scripts/pack_linux_deb.sh <ver> [arm64|amd64] [out_dir]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$ROOT"
@@ -17,7 +17,7 @@ OUT="${3:-$ROOT/dist}"
 mkdir -p "$OUT"
 
 DEB_VER="${VER#v}"
-DEB_NAME="young-${VER}-linux-${ARCH}.deb"
+DEB_NAME="YoungAi-${VER}-linux-${ARCH}.deb"
 DEB_PATH="$OUT/$DEB_NAME"
 WORK="$(mktemp -d "/tmp/young_deb_${ARCH}_XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT

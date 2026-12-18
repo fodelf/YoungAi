@@ -53,7 +53,7 @@
 
 ### 方式一：桌面客户端（推荐）
 
-前往 [**GitHub Releases**](https://github.com/fodelf/YoungAi/releases) 下载对应系统的安装包（macOS Apple Silicon / Intel `.dmg`、Linux `.deb`、Windows `.exe`），打开 **Young** 即可在同一界面一键下载、切换、微调与对话。
+前往 [**GitHub Releases**](https://github.com/fodelf/YoungAi/releases) 下载对应系统的安装包（macOS Apple Silicon / Intel `.dmg`、Linux `.deb`、Windows `.exe`），打开 **YoungAi** 即可在同一界面一键下载、切换、微调与对话。
 
 ### 方式二：命令行 / API 一键部署
 

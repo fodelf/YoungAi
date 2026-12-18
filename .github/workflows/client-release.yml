@@ -45,7 +45,7 @@ jobs:
             NVCCFLAGS="-O3 --use_fast_math -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90 -Xcompiler -march=x86-64-v3 -Xcompiler -pthread -I. -default-stream per-thread"
 
           bash gguf-tools/scripts/pack_linux_deb.sh "$VER" amd64 dist
-          DEB="dist/young-${VER}-linux-amd64.deb"
+          DEB="dist/YoungAi-${VER}-linux-amd64.deb"
           dpkg-deb -I "$DEB"
           CONTENTS="$(dpkg-deb -c "$DEB")"
           for req in /opt/young/young /opt/young/ds4-train /opt/young/ds4-server /opt/young/ds4 /opt/young/ds4-seg /opt/young/web/studio.html /opt/young/gguf-tools/scripts/hf_install.sh; do
@@ -77,7 +77,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: young-linux-amd64
-          path: dist/young-*-linux-amd64.deb
+          path: dist/YoungAi-*-linux-amd64.deb
 
   build-windows-x64:
     runs-on: windows-latest
@@ -116,7 +116,7 @@ jobs:
             choco install -y nsis --no-progress
           }
           $verNoV = $env:VER.TrimStart('v')
-          $outExe = Join-Path (Get-Location) "dist\Young-$($env:VER)-windows-x64-setup.exe"
+          $outExe = Join-Path (Get-Location) "dist\YoungAi-$($env:VER)-windows-x64-setup.exe"
           & $makensis "/DVER=$verNoV" "/DOUTFILE=$outExe" "gguf-tools\scripts\pack_win_nsis.nsi"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item $outExe | Format-List Name, Length
@@ -160,4 +160,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: young-windows-x64
-          path: dist/Young-*-windows-x64-setup.exe
+          path: dist/YoungAi-*-windows-x64-setup.exe

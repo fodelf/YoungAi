@@ -53,7 +53,7 @@
 
 ### Option 1: Desktop Workbench App (Recommended)
 
-Download the installer for your OS from [**GitHub Releases**](https://github.com/fodelf/YoungAi/releases) (macOS Apple Silicon / Intel `.dmg`, Linux `.deb`, Windows `.exe`), launch **Young**, and download, switch, chat, or fine-tune models in one UI.
+Download the installer for your OS from [**GitHub Releases**](https://github.com/fodelf/YoungAi/releases) (macOS Apple Silicon / Intel `.dmg`, Linux `.deb`, Windows `.exe`), launch **YoungAi**, and download, switch, chat, or fine-tune models in one UI.
 
 ### Option 2: One-Click CLI & OpenAI/Anthropic API Server
 
