@@ -2,7 +2,7 @@
 
 > **Zero-dependency pure-C inference engine (CUDA / Metal / CPU) + Desktop Workbench (`young` / `ds4-train`)** · 1-bit Vector Quantization (`DQVL`) for **DeepSeek-V4.1-Flash-1214** (128 GB class) and **Qwen4-35B-A3B** (16 GB+ Apple Silicon / 24 GB GPU)
 
-**English** · [中文](README.zh-CN.md) · [DeepSeek-V4.1 Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Qwen4 Technical Details](docs/QWEN4_TECHNICAL.md) · [Studio & Assistant](docs/PRODUCT.md) · [GitHub](https://github.com/fodelf/YoungAi)
+**English** · [中文](README.zh-CN.md) · [DeepSeek-V4.1 Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Qwen4 Technical Details](docs/QWEN4_TECHNICAL.md) · [Studio & Assistant](docs/PRODUCT.md) · [GitHub](https://github.com/fodelf/YoungAi) · [Discord](https://discord.com/channels/1583324651172659283/1583324652313514146)
 
 ## Supported 1-bit Models
 
@@ -113,7 +113,7 @@ bash qwen4_install.sh chat     # interactive CLI chat
 
 ## Support This Project
 
-If you find running these 1-bit models locally helpful, please consider giving a **Star ⭐** on [GitHub](https://github.com/fodelf/YoungAi) and a **Like ❤️** on [Hugging Face](https://huggingface.co/wenzhouwu) / [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)!
+If you find running these 1-bit models locally helpful, please consider giving a **Star ⭐** on [GitHub](https://github.com/fodelf/YoungAi), joining our [Discord](https://discord.com/channels/1583324651172659283/1583324652313514146), and leaving a **Like ❤️** on [Hugging Face](https://huggingface.co/wenzhouwu) / [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)!
 
 ---
 

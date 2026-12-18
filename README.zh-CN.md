@@ -2,7 +2,7 @@
 
 > **零依赖纯 C 原生推理引擎（CUDA / Metal / CPU）+ 桌面工作台（`young` / `ds4-train`）** · 基于 1-bit 矢量量化（`DQVL`），单机本地运行 **DeepSeek-V4.1-Flash-1214**（128 GB 档）与 **Qwen4-35B-A3B**（16 GB+ Apple Silicon / 24 GB 显卡）
 
-[English](README.md) · **中文** · [DeepSeek-V4.1 技术细节](docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md) · [Qwen4 技术细节](docs/QWEN4_TECHNICAL.zh-CN.md) · [工作台与个人助手](docs/PRODUCT.zh-CN.md) · [GitHub 仓库](https://github.com/fodelf/YoungAi)
+[English](README.md) · **中文** · [DeepSeek-V4.1 技术细节](docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md) · [Qwen4 技术细节](docs/QWEN4_TECHNICAL.zh-CN.md) · [工作台与个人助手](docs/PRODUCT.zh-CN.md) · [GitHub 仓库](https://github.com/fodelf/YoungAi) · [Discord 社区](https://discord.com/channels/1583324651172659283/1583324652313514146)
 
 ## 支持的 1-bit 模型
 
@@ -113,7 +113,7 @@ bash qwen4_install.sh chat     # 启动交互式命令行对话
 
 ## 支持项目
 
-如果本项目对你在本地运行这两个 1-bit 大模型有帮助，欢迎到 [GitHub 仓库](https://github.com/fodelf/YoungAi) 点一颗 **Star ⭐**，并在 [Hugging Face](https://huggingface.co/wenzhouwu) 或 [ModelScope 魔搭](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF) 点一个 **赞 ❤️**！
+如果本项目对你在本地运行这两个 1-bit 大模型有帮助，欢迎到 [GitHub 仓库](https://github.com/fodelf/YoungAi) 点一颗 **Star ⭐**，加入 [Discord 社区](https://discord.com/channels/1583324651172659283/1583324652313514146)，并在 [Hugging Face](https://huggingface.co/wenzhouwu) 或 [ModelScope 魔搭](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF) 点一个 **赞 ❤️**！
 
 ---
 
