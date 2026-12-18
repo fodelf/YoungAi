@@ -161,7 +161,7 @@ static int auth_route(const tr_req *rq, auth_state st, const auth_rec *r, ds4_bu
     if (!strcmp(op, "status")) {
         const long ts = st == AUTH_READY && rq->sess[0] ? ticket_ok(r, rq->sess) : -1;
         const bool in = ts > 0 || (st == AUTH_READY && bearer_ok(rq));
-        ds4_buf_printf(out, "{\"state\":\"%s\",\"file\":", st == AUTH_SETUP ? "setup" : in ? "ok" : "login");
+        ds4_buf_printf(out, "{\"state\":\"%s\",\"rev\":2,\"file\":", st == AUTH_SETUP ? "setup" : in ? "ok" : "login");
         ds4_json_escape(out, g_file);
         if (ts > 0 && (long)time(NULL) - ts > TR_AUTH_RENEW_S) put_ticket(out, r);
         ds4_buf_putc(out, '}');

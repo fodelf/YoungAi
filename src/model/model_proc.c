@@ -222,7 +222,7 @@ bool tr_spawn_download_for(const char *model_id, const char *const args[], char 
     if (p.dl) { snprintf(err, errn, "已经在下载"); return false; }
     const bool q4 = model_id && !strcmp(model_id, "qwen4-35b");
     char script[TR_PATH + 64], logp[TR_PATH + 96];
-    tr_ui_log_path("hub", logp, sizeof logp);
+    tr_ui_log_path(q4 ? "hub_qwen4" : "hub_ds4", logp, sizeof logp);
 #ifdef _WIN32
     snprintf(script, sizeof script, "%.900s/gguf-tools/scripts/%s", tr_root, q4 ? "qwen4_install.ps1" : "hf_install.ps1");
     const char *argv[28] = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "download" };

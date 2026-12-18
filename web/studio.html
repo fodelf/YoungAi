@@ -4551,7 +4551,7 @@ function renderModels() {
   const hubs = d.hubs && d.hubs.length ? d.hubs : (d.hub ? [Object.assign({ id: "deepseek-v41", downloading: anyDl }, d.hub)] : []);
   const hasHubs = !!(d.hubs && d.hubs.length);
   const hubTxt = lastLines(d.hub_log || "", 12), loadTxt = lastLines(d.load_log || "", 14);
-  const badDl = !anyDl ? (hubTxt.split("\n").reverse().find(l => /\bERROR:/.test(l)) || "") : "";
+  let anyBadDl = false;
   const tipPrefix = d.mem_total_mb > 0 ? t("m_mem", (d.mem_total_mb / 1024).toFixed(0)) + " · " : "";
   box.appendChild(node("div", "hm-advice", tipPrefix + t("m_advice_tier")));
 
@@ -4645,14 +4645,17 @@ function renderModels() {
     if (epSel) acts.appendChild(epSel);
     card.appendChild(acts);
 
-    const note = node("div", badDl && !ready && !anyDl ? "bad" : "muted");
-    if (badDl && !ready && !anyDl) note.textContent = t("dl_lastfail", badDl.replace(/^.*ERROR:\s*/, ""));
+    const hLogTxt = lastLines(h.log || "", 12);
+    const cardBad = !isDl && !ready ? (hLogTxt.split("\n").reverse().find(l => /\bERROR:/.test(l)) || "") : "";
+    if (cardBad) anyBadDl = true;
+    const note = node("div", cardBad ? "bad" : "muted");
+    if (cardBad) note.textContent = t("dl_lastfail", cardBad.replace(/^.*ERROR:\s*/, ""));
     else note.textContent = isDl ? t("dl_dest_hint") : isServing ? t("m_running_hint", spec.title) : ready ? t("m_ready_hint") : t("dl_note");
     card.appendChild(note);
     box.appendChild(card);
   });
 
-  const showLog = anyDl ? hubTxt : (!serving && (loading || badDl || loadTxt)) ? (loadTxt || hubTxt) : "";
+  const showLog = anyDl ? hubTxt : (!serving && (loading || anyBadDl || loadTxt)) ? (loadTxt || hubTxt) : "";
   $("m-log-wrap").style.display = showLog ? "" : "none";
   $("m-log").textContent = showLog;
 }
@@ -4663,6 +4666,11 @@ async function startDownload(spec, endpoint) {
     const r = await getJSON("/api/models/download", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (r.ok) {
       dlPendingId = spec.id;
+      if (mdata && Array.isArray(mdata.hubs)) {
+        const hh = mdata.hubs.find(x => x.id === spec.id);
+        if (hh) hh.log = "";
+      }
+      renderModels();
       toast(t("dl_started", spec.title));
       setTimeout(() => loadModels(false), 500);
       setTimeout(() => loadModels(false), 1800);

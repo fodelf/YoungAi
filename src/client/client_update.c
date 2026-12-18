@@ -274,7 +274,7 @@ static bool parse_asset_obj(const char **p, const char *target_name, ds4_update_
             snprintf(out->asset_name, sizeof out->asset_name, "%s", name);
             snprintf(out->asset_url, sizeof out->asset_url, "%s", url);
             out->asset_size = sz;
-        } else if (!strcmp(name, "young-sha256sums.txt")) {
+        } else if (!strcmp(name, "YoungAi-sha256sums.txt")) {
             snprintf(out->sha256_url, sizeof out->sha256_url, "%s", url);
         }
     }

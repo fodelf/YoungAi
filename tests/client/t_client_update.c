@@ -117,8 +117,8 @@ static void test_release_parse_and_sha256(void) {
     snprintf(jarr, sizeof jarr,
         "["
         "{\"tag_name\":\"v9.0.0\",\"draft\":true,\"prerelease\":false,\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://example.com/draft\"}]},"
-        "{\"tag_name\":\"v0.8.0-rc1\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://github.com/f/Y/releases/v0.8.0-rc1\",\"body\":null,\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://github.com/rc\"},{\"name\":\"young-sha256sums.txt\",\"browser_download_url\":\"https://github.com/rcsum\"}]},"
-        "{\"tag_name\":\"v0.7.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://github.com/f/Y/releases/v0.7.0\",\"body\":\"Bugfix\",\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://github.com/ok\",\"size\":12345},{\"name\":\"young-sha256sums.txt\",\"browser_download_url\":\"https://github.com/sum\"}]}"
+        "{\"tag_name\":\"v0.8.0-rc1\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://github.com/f/Y/releases/v0.8.0-rc1\",\"body\":null,\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://github.com/rc\"},{\"name\":\"YoungAi-sha256sums.txt\",\"browser_download_url\":\"https://github.com/rcsum\"}]},"
+        "{\"tag_name\":\"v0.7.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://github.com/f/Y/releases/v0.7.0\",\"body\":\"Bugfix\",\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"https://github.com/ok\",\"size\":12345},{\"name\":\"YoungAi-sha256sums.txt\",\"browser_download_url\":\"https://github.com/sum\"}]}"
         "]", an, an, an);
 
     UCHECK(ds4_update_parse_release(jarr, an, false, false, &info, err, sizeof err), "parse stable skips draft+pre");
@@ -225,7 +225,7 @@ static void test_mock_upgrade_e2e(void) {
         "{\"tag_name\":\"v99.0.0\",\"draft\":false,\"prerelease\":false,"
         "\"html_url\":\"https://github.com/f/Y/releases/v99.0.0\",\"body\":\"Release notes\","
         "\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/bin\",\"size\":%zu},"
-        "{\"name\":\"young-sha256sums.txt\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/sums\"}]}",
+        "{\"name\":\"YoungAi-sha256sums.txt\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/sums\"}]}",
         an, port, strlen(new_payload), port);
     snprintf(m.sums_txt, sizeof m.sums_txt,
         "0000000000000000000000000000000000000000000000000000000000000000  %s\n", an);
@@ -311,7 +311,7 @@ static void test_macos_dmg_inplace_upgrade(void) {
         "{\"tag_name\":\"v99.0.0\",\"draft\":false,\"prerelease\":false,"
         "\"html_url\":\"https://github.com/f/Y/releases/v99.0.0\","
         "\"assets\":[{\"name\":\"%s\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/bin\",\"size\":%ld},"
-        "{\"name\":\"young-sha256sums.txt\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/sums\"}]}",
+        "{\"name\":\"YoungAi-sha256sums.txt\",\"browser_download_url\":\"http://127.0.0.1:%d/dl/sums\"}]}",
         an, port, dlen, port);
     snprintf(m.sums_txt, sizeof m.sums_txt, "%s  %s\n", hex, an);
 

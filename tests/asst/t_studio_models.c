@@ -248,6 +248,36 @@ int studio_models_test(const char *base) {
       tr_live = live_save; }
 
     {
+        char ui_logs[4600], log_ds4[4800], log_q4[4800];
+        snprintf(ui_logs, sizeof ui_logs, "%s/gguf/v41/posttrain/ui_logs", d);
+        mk_dir_p(ui_logs);
+        snprintf(log_ds4, sizeof log_ds4, "%s/hub_ds4_20261218_120000.log", ui_logs);
+        snprintf(log_q4, sizeof log_q4, "%s/hub_qwen4_20261218_120001.log", ui_logs);
+        write_str(log_ds4, "[youngai] ERROR: need 236 GB more free space\n");
+        write_str(log_q4, "[youngai] disk ok: 23 GB remaining\n");
+        tr_req r; memset(&r, 0, sizeof r);
+        snprintf(r.method, sizeof r.method, "GET");
+        snprintf(r.path, sizeof r.path, "/api/models/list");
+        out.len = 0;
+        const int rc = tr_models_api(&r, &out, 0, 18000);
+        const char *ds_obj = out.ptr ? strstr(out.ptr, "\"id\":\"deepseek-v41\"") : NULL;
+        const char *q4_obj = out.ptr ? strstr(out.ptr, "\"id\":\"qwen4-35b\"") : NULL;
+        const char *ds_log = ds_obj ? strstr(ds_obj, "\"log\":\"") : NULL;
+        const char *q4_log = q4_obj ? strstr(q4_obj, "\"log\":\"") : NULL;
+        const char *hubs_end = q4_log ? strstr(q4_log, "],") : NULL;
+        const char *q4_bad = q4_log ? strstr(q4_log, "need 236 GB") : NULL;
+        const char *q4_ok = q4_log ? strstr(q4_log, "disk ok") : NULL;
+        CHECKM(rc == 200 && ds_obj && q4_obj && ds_obj < q4_obj && ds_log && ds_log < q4_obj && q4_log && hubs_end,
+               "hubs carry separate per-model log fields");
+        CHECKM(ds_log && strstr(ds_log, "need 236 GB") && strstr(ds_log, "need 236 GB") < q4_obj,
+               "deepseek hub log keeps its own error");
+        CHECKM(q4_ok && q4_ok < hubs_end && (!q4_bad || q4_bad > hubs_end),
+               "qwen4 hub log isolated from deepseek error: %s", q4_log ? q4_log : "");
+        unlink(log_ds4);
+        unlink(log_q4);
+    }
+
+    {
         bool ds4 = false, q4 = false;
         tr_proc_match_dl_cmd("bash '/a/b/hf_install.sh' probe --dir '/a/b/gguf/hub'", &ds4, &q4);
         CHECKM(!ds4 && !q4, "hf probe is not active download");

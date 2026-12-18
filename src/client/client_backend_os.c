@@ -230,7 +230,7 @@ ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {
     if (r == 0) return DS4_PROBE_OTHER;
     const char *body = strstr(buf, "\r\n\r\n") + 4;
     if (code == 500 && strstr(body, "\"auth_broken\"")) return DS4_PROBE_STUDIO;
-    if (!(code == 200 && strstr(body, "\"state\"") && strstr(body, "\"file\""))) return DS4_PROBE_OTHER;
+    if (!(code == 200 && strstr(body, "\"state\"") && strstr(body, "\"file\"") && strstr(body, "\"rev\":2"))) return DS4_PROBE_OTHER;
     if (probe_http_get(port, "/", timeout_ms, root_buf, sizeof root_buf, &rcode) == 1 && rcode == 404)
         return DS4_PROBE_OTHER;
     return DS4_PROBE_STUDIO;

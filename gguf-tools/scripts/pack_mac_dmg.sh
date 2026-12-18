@@ -29,7 +29,7 @@ if [[ " $ACTUAL_LIPO " != *" $EXP_LIPO "* ]]; then
 fi
 
 ICON_MASTER="$WORK/icon_1024.png"
-if command -v swift >/dev/null 2>&1 && swift - web/icon-512.png "$ICON_MASTER" >/dev/null 2>&1 <<'SWIFT'
+if command -v swift >/dev/null 2>&1 && swift - web/icon-maskable.png "$ICON_MASTER" >/dev/null 2>&1 <<'SWIFT'
 import AppKit
 
 let srcPath = CommandLine.arguments[1]
@@ -52,15 +52,14 @@ NSGraphicsContext.saveGraphicsState()
 let sh = NSShadow()
 sh.shadowOffset = NSSize(width: 0, height: -10)
 sh.shadowBlurRadius = 18
-sh.shadowColor = NSColor(white: 0, alpha: 0.18)
+sh.shadowColor = NSColor(white: 0, alpha: 0.16)
 sh.set()
 NSColor.white.setFill()
 path.fill()
 NSGraphicsContext.restoreGraphicsState()
 
 path.addClip()
-src.draw(in: NSRect(x: 124, y: 124, width: 776, height: 776),
-         from: .zero, operation: .sourceOver, fraction: 1.0)
+src.draw(in: cardRect, from: .zero, operation: .sourceOver, fraction: 1.0)
 NSGraphicsContext.restoreGraphicsState()
 
 guard let png = rep.representation(using: .png, properties: [:]) else { exit(1) }

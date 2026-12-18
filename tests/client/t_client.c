@@ -169,12 +169,19 @@ static void test_urls_and_splash(void) {
 
 static void test_probe_and_tail(void) {
     mock_srv m1;
-    int p1 = open_ephemeral_srv(&m1, 200, "{\"state\":\"login\",\"file\":\"/tmp/auth\"}");
+    int p1 = open_ephemeral_srv(&m1, 200, "{\"state\":\"login\",\"rev\":2,\"file\":\"/tmp/auth\"}");
     CHECK(p1 > 0, "ephemeral mock studio server 1");
     pthread_create(&m1.th, NULL, mock_srv_loop, &m1);
     CHECK(ds4_client_probe_studio(p1, 1000) == DS4_PROBE_STUDIO, "probe 200 studio");
     stop_mock_srv(&m1);
     CHECK(ds4_client_probe_studio(p1, 300) == DS4_PROBE_DOWN, "probe closed port is DOWN");
+
+    mock_srv m_old;
+    int p_old = open_ephemeral_srv(&m_old, 200, "{\"state\":\"login\",\"file\":\"/tmp/auth\"}");
+    CHECK(p_old > 0, "ephemeral legacy studio server (no rev:2)");
+    pthread_create(&m_old.th, NULL, mock_srv_loop, &m_old);
+    CHECK(ds4_client_probe_studio(p_old, 1000) == DS4_PROBE_OTHER, "probe legacy studio without rev:2 is OTHER");
+    stop_mock_srv(&m_old);
 
     mock_srv m2;
     int p2 = open_ephemeral_srv(&m2, 500, "{\"error\":\"auth_broken\"}");
@@ -193,7 +200,7 @@ static void test_probe_and_tail(void) {
     CHECK(ds4_client_port_free(p3), "port_free returns true after unbind");
 
     mock_srv m4;
-    int p4 = open_ephemeral_srv(&m4, 200, "{\"state\":\"login\",\"file\":\"/tmp/auth\"}");
+    int p4 = open_ephemeral_srv(&m4, 200, "{\"state\":\"login\",\"rev\":2,\"file\":\"/tmp/auth\"}");
     m4.root_status_code = 404;
     m4.root_body = "{\"error\":\"没有 web/studio.html(要在仓库根起)\"}";
     CHECK(p4 > 0, "ephemeral broken-root studio server");
@@ -234,7 +241,7 @@ static void test_backend_attach_and_spawn(void) {
 
     /* 1. Attach mode */
     mock_srv m;
-    int pm = open_ephemeral_srv(&m, 200, "{\"state\":\"ok\",\"file\":\"/tmp/auth\"}");
+    int pm = open_ephemeral_srv(&m, 200, "{\"state\":\"ok\",\"rev\":2,\"file\":\"/tmp/auth\"}");
     pthread_create(&m.th, NULL, mock_srv_loop, &m);
     ds4_client_opts o;
     ds4_backend b;
@@ -284,7 +291,7 @@ static void test_backend_attach_and_spawn(void) {
             "import http.server, sys\n"
             "class H(http.server.BaseHTTPRequestHandler):\n"
             "  def do_GET(self):\n"
-            "    b = b\"{\\\"state\\\":\\\"setup\\\",\\\"file\\\":\\\"/tmp/a\\\"}\"\n"
+            "    b = b\"{\\\"state\\\":\\\"setup\\\",\\\"rev\\\":2,\\\"file\\\":\\\"/tmp/a\\\"}\"\n"
             "    self.send_response(200); self.send_header(\"Content-Length\", str(len(b))); self.end_headers(); self.wfile.write(b)\n"
             "  def log_message(self, *a): pass\n"
             "http.server.HTTPServer((\"127.0.0.1\", int(sys.argv[1])), H).serve_forever()\n"

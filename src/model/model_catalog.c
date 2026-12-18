@@ -194,7 +194,7 @@ static time_t log_tail(ds4_buf *b, const char *const prefixes[]) {
     return bt;
 }
 
-static void emit_hub_one(ds4_buf *b, const char *id, const char *sh_name, const char *ps_name, const char *hub_rel, bool dl_on) {
+static void emit_hub_one(ds4_buf *b, const char *id, const char *sh_name, const char *ps_name, const char *hub_rel, const char *log_pfx, bool dl_on) {
     char ln[1024], shard0[256] = "", base[256] = "";
     ds4_buf_puts(b, "{\"id\":"); ds4_json_escape(b, id);
     ds4_buf_puts(b, ",\"dir\":"); ds4_json_escape(b, hub_rel);
@@ -253,6 +253,8 @@ static void emit_hub_one(ds4_buf *b, const char *id, const char *sh_name, const 
         if (!stat(p, &st) && S_ISREG(st.st_mode)) snprintf(hint, sizeof hint, "hf/%s", bn);
     }
     ds4_buf_puts(b, ",\"engram_hint\":"); ds4_json_escape(b, hint);
+    const char *lpfx[2] = { log_pfx, NULL };
+    ds4_buf_puts(b, ",\"log\":"); log_tail(b, lpfx);
     ds4_buf_puts(b, "}");
 }
 
@@ -300,15 +302,15 @@ static int api_list(ds4_buf *b, bool with_hub) {
     ds4_buf_putc(b, ']');
     if (!with_hub) { ds4_buf_putc(b, '}'); return 200; }
     ds4_buf ds4_hub = {0};
-    emit_hub_one(&ds4_hub, "deepseek-v41", "hf_install.sh", "hf_install.ps1", "gguf/hub", p.dl_ds4);
+    emit_hub_one(&ds4_hub, "deepseek-v41", "hf_install.sh", "hf_install.ps1", "gguf/hub", "hub_ds4_", p.dl_ds4);
     ds4_buf_puts(b, ",\"hub\":"); if (ds4_hub.len) ds4_buf_append(b, ds4_hub.ptr, ds4_hub.len);
     ds4_buf_puts(b, ",\"hubs\":[");
     if (ds4_hub.len) ds4_buf_append(b, ds4_hub.ptr, ds4_hub.len);
     ds4_buf_free(&ds4_hub);
     ds4_buf_putc(b, ',');
-    emit_hub_one(b, "qwen4-35b", "qwen4_install.sh", "qwen4_install.ps1", "gguf/hub-qwen4", p.dl_qwen4);
+    emit_hub_one(b, "qwen4-35b", "qwen4_install.sh", "qwen4_install.ps1", "gguf/hub-qwen4", "hub_qwen4_", p.dl_qwen4);
     ds4_buf_putc(b, ']');
-    static const char *const hubp[] = { "hub_", NULL }, *const loadp[] = { "cycle_", "serve_", NULL };
+    static const char *const hubp[] = { "hub_ds4_", "hub_qwen4_", "hub_", NULL }, *const loadp[] = { "cycle_", "serve_", NULL };
     ds4_buf_puts(b, ",\"hub_log\":"); log_tail(b, hubp);
     ds4_buf_puts(b, ",\"load_log\":"); log_tail(b, loadp);
     ds4_buf_putc(b, '}');
