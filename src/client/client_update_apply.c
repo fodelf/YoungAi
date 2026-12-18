@@ -94,19 +94,23 @@ static bool mac_apply_dmg(const char *exe_path, const char *dmg_file,
         return false;
     }
     char src_app[DS4_CLIENT_PATH + 64], src_bin[DS4_CLIENT_PATH + 96];
-    snprintf(src_app, sizeof src_app, "%s/Young.app", mnt);
+    snprintf(src_app, sizeof src_app, "%s/YoungAi.app", mnt);
     snprintf(src_bin, sizeof src_bin, "%s/Contents/MacOS/young", src_app);
+    if (!ds4_os_exe_exists(src_bin)) {
+        snprintf(src_app, sizeof src_app, "%s/Young.app", mnt);
+        snprintf(src_bin, sizeof src_bin, "%s/Contents/MacOS/young", src_app);
+    }
     if (!ds4_os_exe_exists(src_bin)) {
         const char *det_av[] = { "/usr/bin/hdiutil", "detach", mnt, "-force", NULL };
         run_wait_argv(det_av); rmdir(mnt);
-        snprintf(err, err_len, "安装包中缺少 Young.app");
+        snprintf(err, err_len, "安装包中缺少 YoungAi.app");
         return false;
     }
     char app_path[DS4_CLIENT_PATH];
     if (ds4_update_find_app_bundle(exe_path, app_path, sizeof app_path)) {
         char parent[DS4_CLIENT_PATH], staged_app[DS4_CLIENT_PATH + 64];
         if (parent_dir_of(app_path, parent, sizeof parent) && access(parent, W_OK) == 0) {
-            snprintf(staged_app, sizeof staged_app, "%s/.Young.app.new.%lu", parent, (unsigned long)getpid());
+            snprintf(staged_app, sizeof staged_app, "%s/.YoungAi.app.new.%lu", parent, (unsigned long)getpid());
         } else {
             snprintf(staged_app, sizeof staged_app, "/tmp/young_upd_app_%lu.app", (unsigned long)getpid());
         }
@@ -123,7 +127,7 @@ static bool mac_apply_dmg(const char *exe_path, const char *dmg_file,
         snprintf(chk_bin, sizeof chk_bin, "%s/Contents/MacOS/young", staged_app);
         if (drc != 0 || !ds4_os_exe_exists(chk_bin)) {
             rm_rf_path(staged_app);
-            snprintf(err, err_len, "解压 Young.app 失败");
+            snprintf(err, err_len, "解压 YoungAi.app 失败");
             return false;
         }
         g_staged_mode = 1;

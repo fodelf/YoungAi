@@ -15,7 +15,7 @@ SetCompressor /SOLID lzma
 
 Name "YoungAi"
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\Young"
+InstallDir "$LOCALAPPDATA\YoungAi"
 InstallDirRegKey HKCU "Software\Young" "InstallDir"
 RequestExecutionLevel user
 
@@ -36,7 +36,7 @@ RequestExecutionLevel user
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 
-Section "Young" SecMain
+Section "YoungAi" SecMain
   SetOutPath "$INSTDIR"
   File "..\..\young.exe"
   File "..\..\ds4-train.exe"

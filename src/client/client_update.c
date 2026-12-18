@@ -101,7 +101,7 @@ static bool asset_matches(const char *name, const char *target) {
     if (!name || !target) return false;
     if (strcmp(name, target) == 0) return true;
     if (strcmp(target, ds4_client_asset_name()) != 0) return false;
-    return (strncmp(name, "Young-", 6) == 0 || strncmp(name, "young-", 6) == 0) &&
+    return (strncmp(name, "YoungAi-", 8) == 0 || strncmp(name, "Young-", 6) == 0 || strncmp(name, "young-", 6) == 0) &&
            str_ends_with(name, native_installer_suffix());
 }
 

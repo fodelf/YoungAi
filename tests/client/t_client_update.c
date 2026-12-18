@@ -179,8 +179,8 @@ static void test_release_parse_and_sha256(void) {
            "ds4_update_install without sha256sums fails");
 
     char app_buf[256];
-    UCHECK(ds4_update_find_app_bundle("/Applications/Young.app/Contents/MacOS/young", app_buf, sizeof app_buf) &&
-           !strcmp(app_buf, "/Applications/Young.app"), "find_app_bundle extracts .app path");
+    UCHECK(ds4_update_find_app_bundle("/Applications/YoungAi.app/Contents/MacOS/young", app_buf, sizeof app_buf) &&
+           !strcmp(app_buf, "/Applications/YoungAi.app"), "find_app_bundle extracts .app path");
     UCHECK(!ds4_update_find_app_bundle("/usr/local/bin/young", app_buf, sizeof app_buf),
            "find_app_bundle rejects non-bundle path");
 }
@@ -265,10 +265,10 @@ static void test_mock_upgrade_e2e(void) {
 static void test_macos_dmg_inplace_upgrade(void) {
     char base[256], dst_app[256], dst_bin[320], src_dir[256], src_app[256], src_bin[320], dmg[256], cmd[1024];
     snprintf(base, sizeof base, "/tmp/ds4_dmg_e2e_%d", (int)getpid());
-    snprintf(dst_app, sizeof dst_app, "%s/Young.app", base);
+    snprintf(dst_app, sizeof dst_app, "%s/YoungAi.app", base);
     snprintf(dst_bin, sizeof dst_bin, "%s/Contents/MacOS/young", dst_app);
     snprintf(src_dir, sizeof src_dir, "%s/dmgsrc", base);
-    snprintf(src_app, sizeof src_app, "%s/Young.app", src_dir);
+    snprintf(src_app, sizeof src_app, "%s/YoungAi.app", src_dir);
     snprintf(src_bin, sizeof src_bin, "%s/Contents/MacOS/young", src_app);
     snprintf(dmg, sizeof dmg, "%s/Young-v99.0.0-macos-arm64.dmg", base);
 

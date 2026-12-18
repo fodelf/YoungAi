@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pack_mac_dmg.sh — 打包 macOS 原生可直接安装分发的 Young-<ver>-macos-<arch>.dmg (内含签名 Young.app + /Applications 快捷方式)。
+# pack_mac_dmg.sh — 打包 macOS 原生可直接安装分发的 Young-<ver>-macos-<arch>.dmg (内含签名 YoungAi.app + /Applications 快捷方式)。
 # 用法: bash gguf-tools/scripts/pack_mac_dmg.sh <ver> [arm64|x64] [out_dir]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$ROOT"
@@ -80,7 +80,7 @@ done
 iconutil -c icns "$ICONSET" -o "$WORK/AppIcon.icns"
 
 DMG_STAGE="$WORK/dmg"
-APP="$DMG_STAGE/Young.app"
+APP="$DMG_STAGE/YoungAi.app"
 MACOS="$APP/Contents/MacOS"
 RES="$APP/Contents/Resources"
 mkdir -p "$MACOS" "$RES/web" "$RES/gguf-tools/scripts"
@@ -125,7 +125,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Young</string>
+    <string>YoungAi</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

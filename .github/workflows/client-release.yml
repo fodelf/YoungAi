@@ -121,11 +121,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item $outExe | Format-List Name, Length
 
-          # Silent install into default $LOCALAPPDATA\Young
+          # Silent install into default $LOCALAPPDATA\YoungAi
           $inst = Start-Process -FilePath $outExe -ArgumentList "/S" -Wait -PassThru
           if ($inst.ExitCode -ne 0) { throw "Silent install failed ($($inst.ExitCode))" }
 
-          $appDir = Join-Path $env:LOCALAPPDATA "Young"
+          $appDir = Join-Path $env:LOCALAPPDATA "YoungAi"
           foreach ($f in @("young.exe", "ds4-train.exe", "ds4-server.exe", "ds4.exe", "web\studio.html", "gguf-tools\scripts\hf_install.ps1", "Uninstall.exe")) {
             $p = Join-Path $appDir $f
             if (-not (Test-Path $p)) { throw "Missing installed file: $p" }
