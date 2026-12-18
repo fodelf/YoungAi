@@ -100,7 +100,7 @@ function Get-EngramPartsLen([int]$idx, [int]$k) {
 function Get-IncompleteBytes([string]$Root) {
     if (-not (Test-Path -LiteralPath $Root)) { return [int64]0 }
     [int64]$sum = 0
-    Get-ChildItem -LiteralPath $Root -Recurse -Depth 3 -File -ErrorAction SilentlyContinue |
+    Get-ChildItem -LiteralPath $Root -Recurse -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -like "*._____temp" -or $_.Name -like "*.tmp" -or $_.Name -like "*.incomplete" -or $_.Name -like "*.partdownload" } |
         ForEach-Object { $sum += $_.Length }
     return $sum
@@ -231,7 +231,11 @@ function Invoke-Download {
 
     $ep = Resolve-Endpoint
     $env:HF_ENDPOINT = $ep
-    if ($NoXet) { $env:HF_HUB_DISABLE_XET = "1" }
+    if ($NoXet -or $ep -ne "https://huggingface.co") { $env:HF_HUB_DISABLE_XET = "1" }
+    $env:PYTHONUNBUFFERED = "1"
+    $env:HF_HUB_DISABLE_PROGRESS_BARS = "0"
+    $env:TQDM_POSITION = "-1"
+    $env:TQDM_MININTERVAL = "2"
     $hfCmd = Get-Command "hf" -ErrorAction SilentlyContinue
     Say "downloading metadata, vision sidecar, and Stage A/B/cal overlays -> $ModelDir"
     Fetch-File "SHA256SUMS" (Join-Path $ModelDir "SHA256SUMS")

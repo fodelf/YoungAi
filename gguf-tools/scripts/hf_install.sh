@@ -149,6 +149,17 @@ INFOF="$DIR/server.info"
 say() { echo "[youngai $(date +%H:%M:%S)] $*"; }
 die() { echo "[youngai] ERROR: $*" >&2; exit 1; }
 fsize() { stat -L -c %s "$1" 2>/dev/null || stat -L -f %z "$1" 2>/dev/null || echo 0; }
+fsize_disk() {
+    local z b
+    z=$(fsize "$1")
+    b=$(stat -L -c %b "$1" 2>/dev/null || stat -L -f %b "$1" 2>/dev/null || echo "")
+    if [ -n "$b" ] && [ "$b" -ge 0 ] 2>/dev/null; then
+        b=$((b * 512))
+        [ "$b" -lt "$z" ] && echo "$b" || echo "$z"
+    else
+        echo "$z"
+    fi
+}
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 part_name() { printf '%s.part%02d-of-%d' "$GGUF" "$1" "$NPART"; }
 parts_len() { local k="$1"; echo $(( k * PART_BASE + (k < PART_EXTRA ? k : PART_EXTRA) )); }
@@ -305,6 +316,78 @@ check_disk() {
     say "disk ok: $((need / 1000000000)) GB remaining to download, $((free / 1000000000)) GB free"
 }
 
+curl_resume() {
+    local rel="$1" dest="$2" expected="$3"
+    if [ "$(fsize "$dest")" = "$expected" ]; then
+        return 0
+    fi
+    mkdir -p "$(dirname "$dest")"
+    local tmp="$dest.partdownload"
+    local cur=$(fsize "$tmp")
+    if [ "$cur" -gt "$expected" ]; then
+        rm -f "$tmp"
+        cur=0
+    elif [ "$cur" -eq "$expected" ]; then
+        mv -f "$tmp" "$dest"
+        return 0
+    fi
+    local ep="${HF_ENDPOINT:-https://huggingface.co}"
+    local url="${ep%/}/${REPO}/resolve/main/${rel}"
+    local auth_args=()
+    [ -n "${HF_TOKEN:-}" ] && auth_args=(-H "Authorization: Bearer ${HF_TOKEN}")
+    if [ "$cur" -gt 0 ]; then
+        say "resuming $rel from $(awk -v c="$cur" -v e="$expected" 'BEGIN{printf "%.2f / %.2f GB (%.1f%%)", c/1e9, e/1e9, 100.0*c/e}')"
+    else
+        say "downloading $rel ($(awk -v e="$expected" 'BEGIN{printf "%.2f GB", e/1e9}'))"
+    fi
+    local attempt=1 cpid="" ppid="" stop=0
+    trap 'stop=1; [ -n "$ppid" ] && kill "$ppid" 2>/dev/null || true; [ -n "$cpid" ] && kill "$cpid" 2>/dev/null || true; trap - INT TERM; return 143 2>/dev/null || exit 143' INT TERM
+    while [ "$attempt" -le 8 ]; do
+        [ "$stop" = 1 ] && { trap - INT TERM; return 143; }
+        curl -fL -sS --connect-timeout 20 --speed-limit 10240 --speed-time 30 -C - \
+            ${auth_args[@]+"${auth_args[@]}"} -o "$tmp" "$url" &
+        cpid=$!
+        (
+            prev=$(fsize "$tmp")
+            while kill -0 "$cpid" 2>/dev/null; do
+                for _ in 1 2 3; do kill -0 "$cpid" 2>/dev/null || exit 0; sleep 1; done
+                cur=$(fsize "$tmp")
+                ts=$(date +%H:%M:%S)
+                awk -v ts="$ts" -v rel="$rel" -v c="$cur" -v e="$expected" -v p="$prev" 'BEGIN{
+                    pct = (e > 0) ? (100.0 * c / e) : 0;
+                    spd = (c > p) ? ((c - p) / 3.0 / 1e6) : 0;
+                    printf "[youngai %s] %s: %.2f / %.2f GB (%.1f%%, %.2f MB/s)\n", ts, rel, c/1e9, e/1e9, pct, spd;
+                }'
+                prev=$cur
+            done
+        ) &
+        ppid=$!
+        wait "$cpid"; local rc=$?
+        kill "$ppid" 2>/dev/null || true
+        wait "$ppid" 2>/dev/null || true
+        cpid=""; ppid=""
+        [ "$stop" = 1 ] && { trap - INT TERM; return 143; }
+        if [ "$rc" -eq 0 ] && [ "$(fsize "$tmp")" = "$expected" ]; then
+            mv -f "$tmp" "$dest"
+            trap - INT TERM
+            return 0
+        fi
+        cur=$(fsize "$tmp")
+        if [ "$cur" -gt "$expected" ]; then
+            rm -f "$tmp"
+        elif [ "$cur" -eq "$expected" ]; then
+            mv -f "$tmp" "$dest"
+            trap - INT TERM
+            return 0
+        fi
+        say "transfer interrupted ($rel, retry $attempt/8 from $(awk -v c="$cur" 'BEGIN{printf "%.1f MB", c/1e6}'))..."
+        attempt=$((attempt + 1))
+        sleep 3
+    done
+    trap - INT TERM
+    die "download of $rel failed after 8 attempts; rerun to resume from $(awk -v c="$(fsize "$tmp")" 'BEGIN{printf "%.1f MB", c/1e6}')"
+}
+
 check_sha_entry() {
     local sumfile="$1" rel="$2" file="$3" want got
     [ -s "$sumfile" ] || return 0
@@ -322,8 +405,9 @@ merge_parts() {
     [ -e "$out" ] && python3 -c "import os,sys; os.truncate(sys.argv[1], int(sys.argv[2]))" "$out" "$(parts_len "$k")"
     for ((i = k + 1; i <= NPART; i++)); do
         p=$(part_name "$i")
+        local pbytes=$(( PART_BASE + (i <= PART_EXTRA ? 1 : 0) ))
         say "② base part $i/$NPART"
-        "$HF" download "$REPO" "$p" --local-dir "$MODEL" >/dev/null || die "download of $p failed; rerun to resume"
+        curl_resume "$p" "$MODEL/$p" "$pbytes"
         check_sha_entry "$MODEL/SHA256SUMS" "$p" "$MODEL/$p"
         cat "$MODEL/$p" >>"$out" || die "cannot append $p (disk full?)"
         echo "$i" >"$prog"
@@ -354,8 +438,9 @@ merge_engram() {
         [ -e "$out" ] && python3 -c "import os,sys; os.truncate(sys.argv[1], int(sys.argv[2]))" "$out" "$(engram_parts_len "$idx" "$k")"
         for ((i = k + 1; i <= ENGRAM_NPART; i++)); do
             p=$(engram_part_name "$idx" "$i")
+            local ebytes=$(( (i == 1 ? ENGRAM_HDR_BYTES : 0) + ${ENGRAM_PART_BASE[$idx]} + (i <= ${ENGRAM_PART_EXTRA[$idx]} ? ENGRAM_ROW_BYTES : 0) ))
             say "③ $fname part $i/$ENGRAM_NPART"
-            "$HF" download "$REPO" "$p" --local-dir "$ENGRAM" >/dev/null || die "download of $p failed; rerun to resume"
+            curl_resume "$p" "$ENGRAM/$p" "$ebytes"
             check_sha_entry "$ENGRAM/SHA256SUMS.engram4" "$p" "$ENGRAM/$p"
             cat "$ENGRAM/$p" >>"$out" || die "cannot append $p (disk full?)"
             echo "$i" >"$prog"
@@ -380,12 +465,17 @@ download() {
         fi
     fi
     local ep="${HF_ENDPOINT:-https://huggingface.co}"
+    if [ "$ep" != "https://huggingface.co" ] && [ -z "${HF_HUB_DISABLE_XET:-}" ]; then
+        export HF_HUB_DISABLE_XET=1
+    fi
     curl -sf -m 15 -o /dev/null "$ep/api/models/$REPO" \
         || die "cannot reach $ep within 15s (network/proxy issue? try --endpoint https://hf-mirror.com)"
-    say "① $REPO ($PLAT): binaries, sidecars, vision, docs → $MODEL"
-    "$HF" download "$REPO" --local-dir "$MODEL" "${EXCLUDE_ARGS[@]}" \
+    export PYTHONUNBUFFERED=1 HF_HUB_DISABLE_PROGRESS_BARS=0 TQDM_POSITION=-1 TQDM_MININTERVAL=2
+    say "① $REPO ($PLAT): binaries, sidecars, docs → $MODEL"
+    "$HF" download "$REPO" --local-dir "$MODEL" "${EXCLUDE_ARGS[@]}" --exclude "$VISION" \
         || die "download failed; run the same command again to resume"
     [ -s "$MODEL/SHA256SUMS" ] || die "SHA256SUMS missing from download"
+    curl_resume "$VISION" "$MODEL/$VISION" "$VISION_BYTES"
     [ -x "$BIN_DIR/ds4" ] || chmod +x "$BIN_DIR/ds4" 2>/dev/null || true
     [ -x "$BIN_DIR/ds4-server" ] || chmod +x "$BIN_DIR/ds4-server" 2>/dev/null || true
     if [ "$PLAT" = "darwin-arm64" ] && command -v xattr >/dev/null 2>&1; then
@@ -517,7 +607,8 @@ chat() {
 }
 
 incomplete_bytes() {
-    find "$1/.cache/huggingface/download" -name '*.incomplete' 2>/dev/null | while read -r f; do fsize "$f"; done | awk '{s += $1} END {print s + 0}'
+    [ -d "$1" ] || { echo 0; return; }
+    find "$1" \( -name '*._____temp' -o -name '*.tmp' -o -name '*.incomplete' \) -type f 2>/dev/null | while read -r f; do fsize_disk "$f"; done | awk '{s += $1} END {print s + 0}'
 }
 
 probe() {
@@ -528,7 +619,7 @@ probe() {
     if [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ]; then have=$GGUF_BYTES
     else
         [ -s "$MODEL/.merge-progress" ] && k=$(cat "$MODEL/.merge-progress")
-        have=$(( $(parts_len "$k") + $(fsize "$MODEL/$(part_name $((k + 1)))") + $(incomplete_bytes "$MODEL") ))
+        have=$(( $(parts_len "$k") + $(fsize "$MODEL/$(part_name $((k + 1)))") + $(fsize "$MODEL/$(part_name $((k + 1))).partdownload") + $(incomplete_bytes "$MODEL") ))
     fi
     echo "gguf $GGUF $GGUF_BYTES $have"
     if [ "$(fsize "$ENGRAM/${SHARDS[0]}")" = "${SHARD_BYTES[0]}" ] && [ "$(fsize "$ENGRAM/${SHARDS[1]}")" = "${SHARD_BYTES[1]}" ]; then
@@ -542,7 +633,7 @@ probe() {
                 have=$((have + ${ENGRAM_BYTES[$i]}))
             else
                 k=0; [ -s "$ENGRAM/.merge-progress-$i" ] && k=$(cat "$ENGRAM/.merge-progress-$i")
-                have=$((have + $(engram_parts_len "$i" "$k") + $(fsize "$ENGRAM/$(engram_part_name "$i" $((k + 1)))")))
+                have=$((have + $(engram_parts_len "$i" "$k") + $(fsize "$ENGRAM/$(engram_part_name "$i" $((k + 1)))") + $(fsize "$ENGRAM/$(engram_part_name "$i" $((k + 1))).partdownload")))
             fi
         done
         echo "engram $((ENGRAM_BYTES[0] + ENGRAM_BYTES[1])) $have"

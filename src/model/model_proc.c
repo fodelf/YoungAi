@@ -63,7 +63,7 @@ static bool proc_each(void (*fn)(pid_t, const char *, void *), void *ud) {
     closedir(d);
     return true;
 #elif defined(__APPLE__)
-    FILE *f = popen("ps -axo pid=,args=", "r");
+    FILE *f = popen("ps -axww -o pid=,args=", "r");
     if (!f) return false;
     const pid_t me = getpid();
     char ln[4096];
@@ -252,8 +252,11 @@ bool tr_spawn_download(const char *const args[], char *err, size_t errn) {
 typedef struct { const char *hub; int sig, n; } dl_kill;
 static void dl_kill_fn(pid_t pid, const char *cmd, void *ud) {
     dl_kill *k = ud;
-    char w1[64]; word_base(cmd, 1, w1, sizeof w1);   /* hf/modelscope 命令行是 python3 …/bin/hf download …: 第 2 个词是 hf/modelscope */
+    char w0[64], w1[64];
+    word_base(cmd, 0, w0, sizeof w0);
+    word_base(cmd, 1, w1, sizeof w1);   /* hf/modelscope 命令行是 python3 …/bin/hf download …: 第 2 个词是 hf/modelscope */
     if (is_dl_script(cmd, "hf_install.sh") || is_dl_script(cmd, "qwen4_install.sh") ||
+        (!strcmp(w0, "curl") && strstr(cmd, k->hub)) ||
         ((!strcmp(w1, "hf") || !strcmp(w1, "modelscope")) && strstr(cmd, " download ") && strstr(cmd, k->hub))) { kill(pid, k->sig); k->n++; }
 }
 #endif

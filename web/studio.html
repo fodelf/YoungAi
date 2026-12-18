@@ -4484,7 +4484,7 @@ $("k-copy").onclick = () => copyText($("k-new-key").textContent, $("k-copy"));
 document.querySelectorAll("#v-api .snip .copy").forEach(b => b.onclick = () => copyText($(b.dataset.snip).textContent, b));
 
 /* ---------------- 模型 (DeepSeek-V4.1-Flash-1214 & Qwen4-35B-A3B-1bit 卡片) ---------------- */
-let mdata = null, dlPrev = null, dlSpeed = 0, dlPendingId = "";
+let mdata = null, dlSamples = [], dlSpeed = 0, dlPendingId = "";
 const GB = b => (b / 1e9).toFixed(1) + " GB";
 const modelName = p => (p || "").split("/").pop().replace(/\.gguf$/, "");
 const MODEL_SPECS = [
@@ -4527,14 +4527,21 @@ async function loadModels(light) {
   if (ah) {
     dlPendingId = "";
     const tot = hubTot(ah), have = hubGot(ah), now = performance.now();
-    if (dlPrev && dlPrev.id === ah.id && now > dlPrev.t) {
-      const v = Math.max(0, (have - dlPrev.have) / ((now - dlPrev.t) / 1000));
-      dlSpeed = dlSpeed ? dlSpeed * 0.7 + v * 0.3 : v;
+    const last = dlSamples.length ? dlSamples[dlSamples.length - 1] : null;
+    if (!last || last.id !== ah.id || have < last.have) {
+      dlSamples = [{ id: ah.id, t: now, have }];
+      dlSpeed = 0;
+    } else if (have > last.have) {
+      dlSamples.push({ id: ah.id, t: now, have });
+      while (dlSamples.length > 2 && now - dlSamples[0].t > 20000) dlSamples.shift();
+      const first = dlSamples[0];
+      dlSpeed = now > first.t ? (have - first.have) / ((now - first.t) / 1000) : 0;
+    } else if (now - last.t > 25000) {
+      dlSpeed = 0;
     }
-    dlPrev = { id: ah.id, t: now, have };
     $("nav-dl").textContent = $("tab-dl").textContent = tot ? Math.floor(100 * have / tot) + "%" : "";
   } else {
-    dlSpeed = 0; dlPrev = null;
+    dlSpeed = 0; dlSamples = [];
     if (!mdata.downloading) dlPendingId = "";
     $("nav-dl").textContent = $("tab-dl").textContent = "";
   }
@@ -4559,7 +4566,7 @@ function renderModels() {
     const lm = (d.local || []).find(m => spec.match(m.path)) || null;
     const h = hubs.find(x => x.id === spec.id) || {};
     const tot = hubTot(h), have = hubGot(h);
-    const isDl = !!h.downloading || (anyDl && !hasHubs && spec.id === (dlPendingId || "deepseek-v41"));
+    const isDl = !!h.downloading || dlPendingId === spec.id || (anyDl && !hasHubs && spec.id === (dlPendingId || "deepseek-v41"));
     const isServing = serving && d.loaded && ((lm && d.loaded.gguf === lm.path) || spec.match(d.loaded.gguf));
     const ready = !!lm && !isDl;
 

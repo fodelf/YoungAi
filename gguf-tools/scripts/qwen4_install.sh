@@ -98,6 +98,17 @@ EXTRA_FLAGS=()
 say() { echo "[youngai $(date +%H:%M:%S)] $*"; }
 die() { echo "[youngai] ERROR: $*" >&2; exit 1; }
 fsize() { stat -L -c %s "$1" 2>/dev/null || stat -L -f %z "$1" 2>/dev/null || echo 0; }
+fsize_disk() {
+    local z b
+    z=$(fsize "$1")
+    b=$(stat -L -c %b "$1" 2>/dev/null || stat -L -f %b "$1" 2>/dev/null || echo "")
+    if [ -n "$b" ] && [ "$b" -ge 0 ] 2>/dev/null; then
+        b=$((b * 512))
+        [ "$b" -lt "$z" ] && echo "$b" || echo "$z"
+    else
+        echo "$z"
+    fi
+}
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 alive() { [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
 
@@ -204,16 +215,97 @@ download() {
         fi
     fi
     local ep="${HF_ENDPOINT:-https://huggingface.co}"
+    if [ "$ep" != "https://huggingface.co" ] && [ -z "${HF_HUB_DISABLE_XET:-}" ]; then
+        export HF_HUB_DISABLE_XET=1
+    fi
     curl -sf -m 15 -o /dev/null "$ep/api/models/$REPO" \
         || die "cannot reach $ep within 15s (network/proxy issue? try --endpoint https://hf-mirror.com)"
-    say "downloading $REPO ($PLAT) → $MODEL"
-    "$HF" download "$REPO" --local-dir "$MODEL" "${EXCLUDE_ARGS[@]}" \
+    export PYTHONUNBUFFERED=1 HF_HUB_DISABLE_PROGRESS_BARS=0 TQDM_POSITION=-1 TQDM_MININTERVAL=2
+    say "downloading $REPO ($PLAT) → $MODEL (sidecars & binaries)"
+    "$HF" download "$REPO" --local-dir "$MODEL" "${EXCLUDE_ARGS[@]}" --exclude "$GGUF" --exclude "$PLE" --exclude "$VIS" \
         || die "download failed; run the same command again to resume"
     [ -s "$MODEL/SHA256SUMS" ] || die "SHA256SUMS missing from download"
+    curl_resume "$GGUF" "$MODEL/$GGUF" "$GGUF_BYTES"
+    curl_resume "$PLE" "$MODEL/$PLE" "$PLE_BYTES"
+    curl_resume "$VIS" "$MODEL/$VIS" "$VIS_BYTES"
     chmod +x "$BIN_DIR/ds4" "$BIN_DIR/ds4-server"
     if [ "$PLAT" = "darwin-arm64" ] && command -v xattr >/dev/null 2>&1; then
         xattr -dr com.apple.quarantine "$BIN_DIR" 2>/dev/null || true
     fi
+}
+
+curl_resume() {
+    local rel="$1" dest="$2" expected="$3"
+    if [ "$(fsize "$dest")" = "$expected" ]; then
+        say "$rel already present ($(awk -v b="$expected" 'BEGIN{printf "%.2f GB", b/1e9}'))"
+        return 0
+    fi
+    mkdir -p "$(dirname "$dest")"
+    local tmp="$dest.partdownload"
+    local cur=$(fsize "$tmp")
+    if [ "$cur" -gt "$expected" ]; then
+        rm -f "$tmp"
+        cur=0
+    elif [ "$cur" -eq "$expected" ]; then
+        mv -f "$tmp" "$dest"
+        return 0
+    fi
+    local ep="${HF_ENDPOINT:-https://huggingface.co}"
+    local url="${ep%/}/${REPO}/resolve/main/${rel}"
+    local auth_args=()
+    [ -n "${HF_TOKEN:-}" ] && auth_args=(-H "Authorization: Bearer ${HF_TOKEN}")
+    if [ "$cur" -gt 0 ]; then
+        say "resuming $rel from $(awk -v c="$cur" -v e="$expected" 'BEGIN{printf "%.2f / %.2f GB (%.1f%%)", c/1e9, e/1e9, 100.0*c/e}')"
+    else
+        say "downloading $rel ($(awk -v e="$expected" 'BEGIN{printf "%.2f GB", e/1e9}'))"
+    fi
+    local attempt=1 cpid="" ppid="" stop=0
+    trap 'stop=1; [ -n "$ppid" ] && kill "$ppid" 2>/dev/null || true; [ -n "$cpid" ] && kill "$cpid" 2>/dev/null || true; trap - INT TERM; return 143 2>/dev/null || exit 143' INT TERM
+    while [ "$attempt" -le 8 ]; do
+        [ "$stop" = 1 ] && { trap - INT TERM; return 143; }
+        curl -fL -sS --connect-timeout 20 --speed-limit 10240 --speed-time 30 -C - \
+            ${auth_args[@]+"${auth_args[@]}"} -o "$tmp" "$url" &
+        cpid=$!
+        (
+            prev=$(fsize "$tmp")
+            while kill -0 "$cpid" 2>/dev/null; do
+                for _ in 1 2 3; do kill -0 "$cpid" 2>/dev/null || exit 0; sleep 1; done
+                cur=$(fsize "$tmp")
+                ts=$(date +%H:%M:%S)
+                awk -v ts="$ts" -v rel="$rel" -v c="$cur" -v e="$expected" -v p="$prev" 'BEGIN{
+                    pct = (e > 0) ? (100.0 * c / e) : 0;
+                    spd = (c > p) ? ((c - p) / 3.0 / 1e6) : 0;
+                    printf "[youngai %s] %s: %.2f / %.2f GB (%.1f%%, %.2f MB/s)\n", ts, rel, c/1e9, e/1e9, pct, spd;
+                }'
+                prev=$cur
+            done
+        ) &
+        ppid=$!
+        wait "$cpid"; local rc=$?
+        kill "$ppid" 2>/dev/null || true
+        wait "$ppid" 2>/dev/null || true
+        cpid=""; ppid=""
+        [ "$stop" = 1 ] && { trap - INT TERM; return 143; }
+        if [ "$rc" -eq 0 ] && [ "$(fsize "$tmp")" = "$expected" ]; then
+            mv -f "$tmp" "$dest"
+            trap - INT TERM
+            say "completed $rel ($(awk -v e="$expected" 'BEGIN{printf "%.2f GB", e/1e9}'))"
+            return 0
+        fi
+        cur=$(fsize "$tmp")
+        if [ "$cur" -gt "$expected" ]; then
+            rm -f "$tmp"
+        elif [ "$cur" -eq "$expected" ]; then
+            mv -f "$tmp" "$dest"
+            trap - INT TERM
+            return 0
+        fi
+        say "transfer interrupted ($rel, retry $attempt/8 from $(awk -v c="$cur" 'BEGIN{printf "%.1f MB", c/1e6}'))..."
+        attempt=$((attempt + 1))
+        sleep 3
+    done
+    trap - INT TERM
+    die "download of $rel failed after 8 attempts; rerun to resume from $(awk -v c="$(fsize "$tmp")" 'BEGIN{printf "%.1f MB", c/1e6}')"
 }
 
 check_sha_entry() {
@@ -308,18 +400,33 @@ chat() {
 }
 
 incomplete_bytes() {
-    find "$1" -maxdepth 3 \( -name '*._____temp' -o -name '*.tmp' -o -name '*.incomplete' \) 2>/dev/null | while read -r f; do fsize "$f"; done | awk '{s += $1} END {print s + 0}'
+    [ -d "$1" ] || { echo 0; return; }
+    find "$1" \( -name '*._____temp' -o -name '*.tmp' -o -name '*.incomplete' \) -type f 2>/dev/null | while read -r f; do fsize_disk "$f"; done | awk '{s += $1} END {print s + 0}'
 }
 
 probe() {
-    local inc g_have p_have v_have sc_have=0
+    local inc g_have p_have v_have sc_have=0 add
     echo "repo $REPO"
     echo "base $BASE_REPO"
     inc=$(incomplete_bytes "$MODEL")
-    g_have=$(fsize "$MODEL/$GGUF")
-    p_have=$(fsize "$MODEL/$PLE")
-    v_have=$(fsize "$MODEL/$VIS")
-    [ "$g_have" -lt "$GGUF_BYTES" ] && [ "$inc" -gt 0 ] && g_have=$((g_have + inc))
+    if [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ]; then g_have=$GGUF_BYTES
+    else g_have=$(fsize "$MODEL/$GGUF.partdownload"); fi
+    if [ "$(fsize "$MODEL/$PLE")" = "$PLE_BYTES" ]; then p_have=$PLE_BYTES
+    else p_have=$(fsize "$MODEL/$PLE.partdownload"); fi
+    if [ "$(fsize "$MODEL/$VIS")" = "$VIS_BYTES" ]; then v_have=$VIS_BYTES
+    else v_have=$(fsize "$MODEL/$VIS.partdownload"); fi
+    if [ "$inc" -gt 0 ] && [ "$g_have" -lt "$GGUF_BYTES" ]; then
+        add=$((GGUF_BYTES - g_have)); [ "$inc" -lt "$add" ] && add=$inc
+        g_have=$((g_have + add)); inc=$((inc - add))
+    fi
+    if [ "$inc" -gt 0 ] && [ "$p_have" -lt "$PLE_BYTES" ]; then
+        add=$((PLE_BYTES - p_have)); [ "$inc" -lt "$add" ] && add=$inc
+        p_have=$((p_have + add)); inc=$((inc - add))
+    fi
+    if [ "$inc" -gt 0 ] && [ "$v_have" -lt "$VIS_BYTES" ]; then
+        add=$((VIS_BYTES - v_have)); [ "$inc" -lt "$add" ] && add=$inc
+        v_have=$((v_have + add)); inc=$((inc - add))
+    fi
     [ "$g_have" -gt "$GGUF_BYTES" ] && g_have=$GGUF_BYTES
     [ "$p_have" -gt "$PLE_BYTES" ] && p_have=$PLE_BYTES
     [ "$v_have" -gt "$VIS_BYTES" ] && v_have=$VIS_BYTES
