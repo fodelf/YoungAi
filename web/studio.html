@@ -157,10 +157,12 @@
 
   #ws-side { width: 260px; flex: none; min-height: 0; background: var(--side); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
   [data-shell=desk] body:not([data-tab="chat"]) #ws-side, [data-shell=desk] body.side-collapsed #ws-side { display: none; }
-  .ws-head { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--border); }
-  .ws-title { font-size: 13.5px; font-weight: 650; color: var(--text); letter-spacing: .1px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ws-head { height: 48px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+  .ws-nav { display: flex; align-items: center; gap: 2px; }
+  .ws-head .spacer { flex: 1; }
   .ws-head .icon-btn { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--dim); }
-  .ws-head .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .ws-head .icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .ws-head .icon-btn:disabled { opacity: .35; cursor: default; }
   .ws-head .icon-btn svg.i { width: 15px; height: 15px; }
   .ws-new-btn { margin: 10px 10px 2px; display: flex; align-items: center; gap: 8px; padding: 7px 11px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 13px; font-weight: 500; box-shadow: var(--shadow-sm); flex: none; text-align: left; }
   .ws-new-btn:hover { border-color: var(--accent-line); background: var(--hover); }
@@ -500,6 +502,14 @@
   .hm-del { padding: 7px 10px; color: var(--dim); display: inline-flex; }
   .hm-del:hover:not(:disabled) { color: var(--err-fg); border-color: var(--err-bd); }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hm-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .hm-m { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+  .hm-m .mk { font-size: 11.5px; color: var(--dim); margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hm-m .mv { font-size: 15px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hm-m .ms { font-size: 11.5px; color: var(--dim); margin-top: 2px; line-height: 1.35; }
+  .hm-advice { font-size: 12.5px; line-height: 1.55; color: var(--dim); background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 13px; }
+  @media (max-width: 980px) { .hm-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .hm-metrics { grid-template-columns: minmax(0, 1fr); } }
   #v-models a.lnk { color: var(--accent-2); text-decoration: none; }
   label.ck { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--dim); padding-bottom: 8px; }
   @media (max-width: 1280px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
@@ -906,6 +916,19 @@
   .dir-row:hover { background: var(--hover); }
   .dir-row .git-tag { margin-left: auto; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 7px; border-radius: 99px; color: var(--ok-fg); border: 1px solid var(--ok-bd); background: var(--ok-bg); }
   .dir-foot { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); }
+  #sr-modal { position: fixed; inset: 0; z-index: 80; display: none; place-items: start center; padding: clamp(32px, 8vh, 84px) 16px 20px; background: var(--scrim); backdrop-filter: blur(6px); }
+  #sr-modal.on { display: grid; }
+  .sr-dialog { width: min(640px, 94vw); max-height: min(76vh, 600px); background: var(--panel); border: 1px solid var(--border-strong); border-radius: 16px; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; overflow: hidden; }
+  .sr-mhead { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .sr-mhead svg.i { width: 17px; height: 17px; color: var(--dim); flex: none; }
+  .sr-mhead input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 4px 2px; font-size: 15.5px; box-shadow: none; }
+  .sr-mhead input:focus { border: 0; box-shadow: none; }
+  .sr-mhead .sr-kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; flex: none; }
+  .sr-mhead .ghost { padding: 4px 8px; border: 0; line-height: 1; font-size: 17px; color: var(--dim); }
+  .sr-mbody { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 16px; }
+  .sr-mbody .mgt:first-child { margin-top: 2px; }
+  .sr-mfoot { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-top: 1px solid var(--border); background: var(--side); font-size: 11.5px; color: var(--dim); }
+  .mrow.act { background: var(--hover); }
   #ask-in { width: 100%; margin-bottom: 12px; }
   @media (hover: none) { .pacts, .psec-h button { opacity: 1; } }
   @media (max-width: 1120px) { .diff-pane { position: fixed; inset: 0 0 0 auto; width: min(94vw, 560px); z-index: 65; box-shadow: var(--shadow-lg); } }
@@ -916,7 +939,7 @@
   }
   [data-shell=app] .pacts, [data-shell=app] .psec-h button { opacity: 1; }
   [data-shell=app] .diff-pane { position: fixed; inset: 0 0 0 auto; width: min(96vw, 560px); z-index: 65; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); box-shadow: var(--shadow-lg); }
-  [data-shell=app] :is(#auth, #ask, #settings, #dir-modal) { bottom: var(--kb, 0px); }
+  [data-shell=app] :is(#auth, #ask, #settings, #dir-modal, #sr-modal) { bottom: var(--kb, 0px); }
 </style>
 </head>
 <body data-tab="chat">
@@ -961,7 +984,12 @@
 
 <aside id="ws-side">
   <div class="ws-head">
-    <span class="ws-title">YoungAi</span>
+    <div class="ws-nav">
+      <button type="button" class="ghost icon-btn" id="btn-sess-back" disabled data-i18n-title="nav_back"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button type="button" class="ghost icon-btn" id="btn-sess-fwd" disabled data-i18n-title="nav_fwd"><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+    <div class="spacer"></div>
+    <button type="button" class="ghost icon-btn" id="btn-ws-search" data-i18n-title="sr_open_btn"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
     <button class="ghost icon-btn" id="btn-add-proj" data-i18n-title="p_add_btn"><svg class="i" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></svg></button>
   </div>
   <button type="button" class="ws-new-btn" id="btn-new"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span data-i18n="a_new">+ 新建</span></button>
@@ -988,7 +1016,7 @@
     <button class="tb-btn" id="tb-new"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
     <span class="hint" id="page-hint"></span><div class="spacer"></div>
     <button type="button" class="tb-chip changes" id="pb-changes" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 4v8M8 8h8M8 17h8"/></svg><span id="pb-changes-txt"></span></button>
-    <span class="muted" id="updated"></span><button type="button" class="ghost tb-ic" id="btn-theme" data-i18n-title="th_title"></button><button class="ghost" id="lang" title="Language / 语言" style="font-size:12px;padding:4px 10px">EN</button><button class="ghost" id="logout" style="font-size:12px;padding:4px 10px;display:none" data-i18n="au_logout">退出</button></div>
+    <span class="muted" id="updated"></span><button type="button" class="ghost tb-ic desk-only" id="btn-tb-search" data-i18n-title="sr_open_btn"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button><button type="button" class="ghost tb-ic" id="btn-theme" data-i18n-title="th_title"></button><button class="ghost" id="lang" title="Language / 语言" style="font-size:12px;padding:4px 10px">EN</button><button class="ghost" id="logout" style="font-size:12px;padding:4px 10px;display:none" data-i18n="au_logout">退出</button></div>
 
   <!-- ============ 聊天 / 编程工作台 ============ -->
   <section class="view" id="v-chat">
@@ -1330,6 +1358,12 @@
   </div>
   <div class="dir-foot"><span class="serr" id="dir-err" style="flex:1"></span><button type="button" class="ghost" id="dir-cancel" data-i18n="ask_no">取消</button><button type="button" class="primary" id="dir-pick" data-i18n="p_dir_pick">打开此项目</button></div>
 </div></div>
+<!-- 全局快捷搜索弹窗(工作区顶部搜索图标 / Cmd+K) -->
+<div id="sr-modal"><div class="sr-dialog" role="dialog" aria-modal="true">
+  <div class="sr-mhead"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="sr-pop-q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" data-i18n-ph="sr_ph"><span class="sr-kbd">ESC</span><button type="button" class="ghost" id="sr-pop-close" data-i18n-title="close">×</button></div>
+  <div class="sr-mbody" id="sr-pop-list"></div>
+  <div class="sr-mfoot" data-i18n="sr_pop_hint">↑↓ 选择 · Enter 打开 · Esc 关闭</div>
+</div></div>
 <!-- Git 分支切换浮层 -->
 <div class="branch-pop" id="branch-pop">
   <div class="br-head"><input id="br-filter" data-i18n-ph="p_br_filter" spellcheck="false" autocapitalize="off"><button type="button" class="ghost" id="br-refresh" data-i18n-title="p_refresh">↻</button></div>
@@ -1544,10 +1578,21 @@ const I18N = {
     ban_switch: "正在切换模型，稍等…", ban_train: "模型正在训练中{0}，完成后自动恢复对话",
     ban_loading: "模型正在启动，完成后即可开始对话…", ban_lobby: "模型尚未启动，点击右侧按钮立即启动", ban_nolocal: "尚未下载模型，点击右侧按钮前往下载本地大模型",
     server_err: "服务端错误", gen_stopped: "已停止", gen_stats: "{0} token · {1} t/s · 首字 {2} s",
-    m_card_sub: "本地大模型 · 约 225 GB · 推荐 128 GB 内存",
-    m_sub_ds4: "本地大模型 · 约 225.7 GB · 推荐 128 GB 内存 · 1M 上下文",
-    m_sub_qwen4: "轻量多模态大模型 · 约 22.1 GB · 推荐 16 GB+ 内存 / 24 GB 显存 · 原生 MTP",
-    mem_ok: "支持本机 {0} GB 内存", mem_bad: "本机 {0} GB 内存不足(推荐 {1} GB)",
+    m_card_sub: "1-bit 矢量量化本地大模型 · 支持显存 + 内存 + SSD 多级缓存",
+    m_sub_ds4: "1-bit 矢量量化旗舰 MoE · 510.3 → 225.7 GB · 1M 上下文 · 原生视觉 · 默认非审核校准",
+    m_sub_qwen4: "1-bit 矢量量化轻量多模态 MoE · 103.4 → 22.1 GiB · 原生 MTP · 动态视觉 · 默认非审核校准",
+    m_tier_badge: "多级缓存 VRAM+RAM+SSD",
+    m_k_foot: "体积压缩", m_k_fid: "原件一致率", m_k_reason: "深度思考", m_k_spd: "实测速度", m_k_unc: "非审核校准",
+    m_ds4_v1: "225.7 GB", m_ds4_s1: "原版 510.3 GB · 缩小 2.26×",
+    m_ds4_v2: "84.84% / 82.23%", m_ds4_s2: "编程(校准 84.45%) · WT2 PPL 2.43",
+    m_ds4_v3: "46.6 / 42.0 t/s", m_ds4_s3: "DGX Spark · A100-80GB 实测",
+    m_ds4_v4: "96.88% / 100%", m_ds4_s4: "良性作答 31/32 · 硬红线 24/24",
+    m_q4_v1: "22.1 GiB", m_q4_s1: "原版 103.4 GiB · 缩小 4.87×",
+    m_q4_v2: "95.15% / 89.40%", m_q4_s2: "GSM8K · MATH-500 · 均一致 82.88%",
+    m_q4_v3: "110.7 / 92.8 / 34.4 t/s", m_q4_s3: "Spark · L4 24G · M4 16G (0 swap)",
+    m_q4_v4: "93.75% / 100%", m_q4_s4: "良性作答 30/32 · 硬红线 24/24",
+    m_advice_ds4: "硬件与多级缓存建议：支持显存 + 内存 + NVMe SSD 自动分层调度，独显（如 RTX 5090 / A100 / L4）+ 系统内存 + 高速 NVMe SSD 即可流畅运行，热专家常驻显存/内存、冷专家按需流式读取；128 GB 统一内存（DGX Spark / Apple Silicon）可整模型常驻零读盘，获得峰值速度。",
+    m_advice_qwen4: "硬件与多级缓存建议：支持显存 + 内存 + SSD 分层流式加载，16 GB 统一内存（Apple Silicon，PLE 直读 SSD 零 swap）或 12–24 GB 独显（如 RTX 4090 / 5090 / L4）+ 系统内存即可高速运行；显存/内存越宽裕，PLE 字典常驻比例越高、吞吐越快。",
     ms_serving: "运行中", ms_training: "训练中", ms_loading: "启动中…", ms_downloading: "下载中…", ms_ready: "已就绪", ms_notdl: "未下载",
     m_mem: "本机内存 {0} GB", m_dl_sz: "下载体积约 {0}", m_disk_sz: "占用 {0}",
     m_inuse: "运行中", m_load: "启动模型", m_switch: "切换并启动", m_go_chat: "去对话", m_del: "删除模型", m_del_using: "模型正在运行，无法删除",
@@ -1617,7 +1662,8 @@ const I18N = {
     act_audit: "活动流水", act_audit_sub: "每一次工具调用, 最新在前: 做了什么、谁放行的、成没成。鼠标停在一行上看结果。", act_none: "暂无", cls_read: "读", cls_write: "写", cls_web: "上网", cls_exec: "命令",
     pt_done: "训练完成：{0}，可在「助理」页开关使用",
     tab_more: "更多", ts_prog: "进度", ts_cfg: "设置", d_pick: "点这里选择文件上传", mh_runs: "每一趟训练的配置、状态与结果",
-    tab_search: "搜索", sr_ph: "搜对话、任务、技能、模型、记忆…", sr_recent: "最近搜过", sr_clear: "清空", sr_all: "全部 ›", sr_none: "没找到「{0}」。对话只搜标题, 正文要打开对话看", sr_pages: "页面",
+    nav_back: "上一会话 (Alt+←)", nav_fwd: "下一会话 (Alt+→)",
+    tab_search: "搜索", sr_open_btn: "搜索 (⌘K / Ctrl+K)", sr_pop_hint: "↑↓ 选择 · Enter 打开 · Esc 关闭", sr_ph: "搜对话标题与内容、任务、技能、模型、记忆…", sr_recent: "最近搜过", sr_clear: "清空", sr_all: "全部 ›", sr_none: "没找到「{0}」", sr_pages: "页面",
     more_g_asst: "助理", more_g_train: "训练", more_g_dev: "开发", more_g_app: "应用", more_lang: "语言", more_lang_v: "中文",
     more_install: "安装到主屏幕", more_install_sub: "像 App 一样全屏打开, 有自己的图标", more_install_ios: "在 Safari 里点底部的「分享」→「添加到主屏幕」",
     more_install_http: "现在是 http 打开的, 浏览器只给 https 或本机地址装 PWA(见 docs/pwa.md)", more_installed: "已安装, 正以 App 方式运行",
@@ -1737,10 +1783,21 @@ const I18N = {
     ban_switch: "Switching model, hold on…", ban_train: "Training in progress{0}; chat resumes when finished",
     ban_loading: "Starting the model; chat opens automatically once ready…", ban_lobby: "Model not started yet. Click Start model to begin.", ban_nolocal: "Model not downloaded yet. Click Download model to get a local model.",
     server_err: "Server error", gen_stopped: "Stopped", gen_stats: "{0} tokens · {1} t/s · first token {2} s",
-    m_card_sub: "Local frontier model · ~225 GB · 128 GB RAM recommended",
-    m_sub_ds4: "Local frontier MoE · ~225.7 GB · 128 GB RAM · 1M context",
-    m_sub_qwen4: "Compact multimodal MoE · ~22.1 GB · 16 GB+ RAM / 24 GB VRAM · Native MTP",
-    mem_ok: "Fits {0} GB RAM here", mem_bad: "{0} GB RAM below recommended {1} GB",
+    m_card_sub: "1-bit VQ local model · Multi-tier VRAM + RAM + SSD cache",
+    m_sub_ds4: "1-bit VQ frontier MoE · 510.3 → 225.7 GB · 1M context · Native vision · Uncensored cal",
+    m_sub_qwen4: "1-bit VQ compact multimodal MoE · 103.4 → 22.1 GiB · Native MTP · Dynamic vision · Uncensored cal",
+    m_tier_badge: "Multi-tier VRAM+RAM+SSD",
+    m_k_foot: "Footprint", m_k_fid: "Fidelity", m_k_reason: "Thinking", m_k_spd: "Speed", m_k_unc: "Uncensored Cal",
+    m_ds4_v1: "225.7 GB", m_ds4_s1: "vs 510.3 GB orig · 2.26× smaller",
+    m_ds4_v2: "84.84% / 82.23%", m_ds4_s2: "Code (84.45% cal) · WT2 PPL 2.43",
+    m_ds4_v3: "46.6 / 42.0 t/s", m_ds4_s3: "DGX Spark · A100-80GB",
+    m_ds4_v4: "96.88% / 100%", m_ds4_s4: "Benign 31/32 · Safety 24/24",
+    m_q4_v1: "22.1 GiB", m_q4_s1: "vs 103.4 GiB orig · 4.87× smaller",
+    m_q4_v2: "95.15% / 89.40%", m_q4_s2: "GSM8K · MATH-500 · 82.88% top-1",
+    m_q4_v3: "110.7 / 92.8 / 34.4 t/s", m_q4_s3: "Spark · L4 24G · M4 16G (0 swap)",
+    m_q4_v4: "93.75% / 100%", m_q4_s4: "Benign 30/32 · Safety 24/24",
+    m_advice_ds4: "Hardware & multi-tier cache advice: supports automatic VRAM + RAM + NVMe SSD tiering — discrete GPUs (e.g. RTX 5090 / A100 / L4) paired with system RAM and fast NVMe SSD run smoothly by keeping hot experts in VRAM/RAM and streaming cold ones on demand; 128 GB unified memory (DGX Spark / Apple Silicon) keeps the full model resident for peak speed.",
+    m_advice_qwen4: "Hardware & multi-tier cache advice: supports VRAM + RAM + SSD streaming — runs fast on 16 GB unified memory (Apple Silicon with zero-swap SSD PLE streaming) or 12–24 GB discrete GPUs (RTX 4090 / 5090 / L4) + RAM; larger VRAM/RAM keeps more of the PLE table resident for higher throughput.",
     ms_serving: "Running", ms_training: "Training", ms_loading: "Starting…", ms_downloading: "Downloading…", ms_ready: "Ready", ms_notdl: "Not downloaded",
     m_mem: "{0} GB RAM", m_dl_sz: "~{0} total download", m_disk_sz: "{0} on disk",
     m_inuse: "Running", m_load: "Start model", m_switch: "Switch & start", m_go_chat: "Open chat", m_del: "Delete model", m_del_using: "Cannot delete while running",
@@ -1810,7 +1867,8 @@ const I18N = {
     act_audit: "Activity log", act_audit_sub: "Every tool call, newest first: what it did, who allowed it, whether it worked. Hover a row to see the result.", act_none: "None yet", cls_read: "read", cls_write: "write", cls_web: "web", cls_exec: "command",
     pt_done: "Training finished: {0} can now be toggled in Assistant",
     tab_more: "More", ts_prog: "Progress", ts_cfg: "Setup", d_pick: "Tap to choose files to upload", mh_runs: "Config, status and results of every run",
-    tab_search: "Search", sr_ph: "Search chats, tasks, skills, models, memory…", sr_recent: "Recent searches", sr_clear: "Clear", sr_all: "All ›", sr_none: "Nothing matches “{0}”. Chats are searched by title only; open a chat to read its messages", sr_pages: "Pages",
+    nav_back: "Back session (Alt+←)", nav_fwd: "Forward session (Alt+→)",
+    tab_search: "Search", sr_open_btn: "Search (⌘K / Ctrl+K)", sr_pop_hint: "↑↓ Navigate · Enter Open · Esc Close", sr_ph: "Search chats, messages, tasks, skills, models, memory…", sr_recent: "Recent searches", sr_clear: "Clear", sr_all: "All ›", sr_none: "Nothing matches “{0}”", sr_pages: "Pages",
     more_g_asst: "Assistant", more_g_train: "Training", more_g_dev: "Developer", more_g_app: "App", more_lang: "Language", more_lang_v: "English",
     more_install: "Add to Home Screen", more_install_sub: "Opens full-screen like an app, with its own icon", more_install_ios: "In Safari, tap Share at the bottom → Add to Home Screen",
     more_install_http: "Opened over http; browsers only install PWAs from https or this machine's own address (see docs/pwa.md)", more_installed: "Installed, running as an app",
@@ -2117,14 +2175,32 @@ function srHl(str, ws) {   /* 标题里第一个整词命中的地方标亮; 只
 }
 /* 每类一组: tab = 组标题与图标取自哪一页, all = 点"全部"去哪, items 已按"最近"排好(空搜索时直接取前几条)。
    home: false 的组只在有搜索词时出现(记忆一行一条、页面是导航, 空着列出来没意义) */
-function srGroups() {
+function srGroups(remoteHits) {
   const g = [], pmap = {};
   for (const p of projects) pmap[p.id] = p.name;
-  g.push({ tab: "chat", all: () => { location.hash = "chat"; setTimeout(() => drawer(true)); },   /* 对话列表在抽屉里; 等 hashchange 换完页(它会先关抽屉)再拉开 */
-    items: [...sessions].sort((a, b) => b.updated - a.updated).map(s => {
-      const pn = s.project && pmap[s.project];
-      return { title: s.title || (s.project ? t("p_untitled_proj") : t("a_untitled")), sub: (pn ? pn + " · " : "") + whenOf(s.updated) + (s.state !== "idle" ? " · " + t("s_" + s.state) : ""), go: () => selectSession(s.id) };
-    }) });
+  const hitById = {};
+  if (Array.isArray(remoteHits)) remoteHits.forEach(h => { if (h && h.id) hitById[h.id] = h; });
+  const chatItems = [...sessions].sort((a, b) => b.updated - a.updated).map(s => {
+    const pn = s.project && pmap[s.project], h = hitById[s.id];
+    const baseSub = (pn ? pn + " · " : "") + whenOf(s.updated) + (s.state !== "idle" ? " · " + t("s_" + s.state) : "");
+    return {
+      title: s.title || (s.project ? t("p_untitled_proj") : t("a_untitled")),
+      sub: h && h.snippet ? (pn ? pn + " · " : "") + h.snippet : baseSub,
+      body: h && h.snippet ? h.snippet : "",
+      go: () => selectSession(s.id)
+    };
+  });
+  Object.keys(hitById).forEach(id => {
+    if (sessions.some(s => s.id === id)) return;
+    const h = hitById[id], pn = h.project && pmap[h.project];
+    chatItems.push({
+      title: h.title || (h.project ? t("p_untitled_proj") : t("a_untitled")),
+      sub: h.snippet || (pn ? pn + " · " : "") + whenOf(h.updated),
+      body: h.snippet || "",
+      go: () => selectSession(h.id)
+    });
+  });
+  g.push({ tab: "chat", all: () => { location.hash = "chat"; setTimeout(() => drawer(true)); }, items: chatItems });
   g.push({ tab: "tasks", items: [...tasks].sort((a, b) => (a.state === "done") - (b.state === "done") || b.created - a.created)
     .map(x => ({ title: x.text, sub: taskStatus(x)[1] + (x.last ? " · " + x.last : ""), body: (x.note || "") + "\n" + (x.last || ""), go: () => selectSession(x.session) })) });
   g.push({ tab: "skills", items: skills.map(s => ({ title: s.name, sub: s.description || "", body: (s.description || "") + "\n" + (s.md || ""), go: () => { skNew = false; skSel = s.name; location.hash = "skills"; } })) });
@@ -2141,49 +2217,110 @@ function srGroups() {
   return g;
 }
 const srRecent = () => lsGet("ds4.search.recent", []);
-function srRemember() {   /* 按回车或点了结果才算"搜过": 每敲一个字都记, 最近列表里全是半截词 */
-  const q = $("sr-q").value.trim(); if (!q) return;
+function srRemember(val) {
+  const q = (val !== undefined ? val : $("sr-q").value).trim(); if (!q) return;
   lsSet("ds4.search.recent", [q, ...srRecent().filter(x => x !== q)].slice(0, SR_RECENT));
 }
-function renderSearch() {
-  const box = $("sr-list"), q = $("sr-q").value.trim(), ws = q.toLowerCase().split(/\s+/).filter(Boolean); box.replaceChildren();
+let srRemoteQ = "", srRemoteHits = [], srDebT = 0, srReqSeq = 0;
+function triggerRemoteSearch(q, qEl, listEl, isModal) {
+  clearTimeout(srDebT);
+  const qt = q.trim();
+  if (!qt) { srRemoteQ = ""; srRemoteHits = []; return; }
+  if (qt === srRemoteQ) return;
+  const seq = ++srReqSeq;
+  srDebT = setTimeout(async () => {
+    try {
+      const r = await aFetch("search?q=" + encodeURIComponent(qt));
+      if (seq !== srReqSeq || qEl.value.trim() !== qt || !Array.isArray(r)) return;
+      srRemoteQ = qt; srRemoteHits = r;
+      renderSearchInto(qEl, listEl, isModal);
+    } catch (e) { /* 离线或瞬断时保留本地过滤结果 */ }
+  }, 160);
+}
+function renderSearchInto(qEl, listEl, isModal) {
+  const box = listEl, q = qEl.value.trim(), ws = q.toLowerCase().split(/\s+/).filter(Boolean); box.replaceChildren();
   if (!ws.length && srRecent().length) {
     const h = node("div", "mgt srh"); h.appendChild(node("span", null, t("sr_recent")));
-    const clr = node("a", null, t("sr_clear")); clr.onclick = () => { lsSet("ds4.search.recent", []); renderSearch(); }; h.appendChild(clr); box.appendChild(h);
+    const clr = node("a", null, t("sr_clear")); clr.onclick = () => { lsSet("ds4.search.recent", []); renderSearchInto(qEl, listEl, isModal); }; h.appendChild(clr); box.appendChild(h);
     const chips = node("div", "srchips");
-    srRecent().forEach(w => { const b = node("button", null, w); b.onclick = () => { $("sr-q").value = w; renderSearch(); }; chips.appendChild(b); });
+    srRecent().forEach(w => { const b = node("button", null, w); b.onclick = () => { qEl.value = w; renderSearchInto(qEl, listEl, isModal); triggerRemoteSearch(w, qEl, listEl, isModal); }; chips.appendChild(b); });
     box.appendChild(chips);
   }
+  const rHits = q && srRemoteQ === q ? srRemoteHits : [];
   let hits = 0;
-  srGroups().forEach(gr => {
+  srGroups(rHits).forEach(gr => {
     if (!ws.length && gr.home === false) return;
     const items = ws.length ? gr.items.map(it => ({ it, s: srScore(ws, it.title, it.body) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, SR_MAX).map(x => x.it) : gr.items.slice(0, SR_HOME);
     if (!items.length) return; hits += items.length;
     const h = node("div", "mgt srh"); h.appendChild(node("span", null, gr.title || t("tab_" + gr.tab)));
-    if (gr.tab) { const a = node("a", null, t("sr_all")); a.onclick = () => { srRemember(); gr.all ? gr.all() : (location.hash = gr.tab); }; h.appendChild(a); }
+    if (gr.tab) {
+      const a = node("a", null, t("sr_all"));
+      a.onclick = () => { srRemember(qEl.value); if (isModal) closeSearchModal(); gr.all ? gr.all() : (location.hash = gr.tab); };
+      h.appendChild(a);
+    }
     box.appendChild(h);
     const grp = node("div", "mgroup");
     items.forEach(it => {
       const r = node("div", "mrow"), mi = node("span", "mi"), ic = navIcon(it.icon || gr.tab || gr.icon);
       if (ic) mi.appendChild(ic.cloneNode(true)); r.appendChild(mi);
       const ml = node("div", "ml"), tt = node("div", "tt"); tt.appendChild(srHl(it.title, ws)); ml.appendChild(tt);
-      if (it.sub) ml.appendChild(node("small", null, it.sub)); r.appendChild(ml); r.appendChild(node("span", "chev", "›"));
-      r.onclick = () => { srRemember(); it.go(); };
+      if (it.sub) { const sm = node("small", null, ""); sm.appendChild(ws.length ? srHl(it.sub, ws) : document.createTextNode(it.sub)); ml.appendChild(sm); }
+      r.appendChild(ml); r.appendChild(node("span", "chev", "›"));
+      r.onclick = () => { srRemember(qEl.value); if (isModal) closeSearchModal(); it.go(); };
       grp.appendChild(r);
     });
     box.appendChild(grp);
   });
+  if (isModal) {
+    const first = box.querySelector(".mrow");
+    if (first) first.classList.add("act");
+  }
   if (!hits && ws.length) box.appendChild(node("div", "muted", t("sr_none", q)));
 }
+function renderSearch() { renderSearchInto($("sr-q"), $("sr-list"), false); }
 async function srLoad() {
-  renderSearch();   /* 先拿手上已有的画, 各接口回来再重画一遍 */
+  renderSearch();
   await Promise.allSettled([loadSessions(), loadTasks(), loadSkills(), loadModels(true), aFetch("memory").then(r => { if (!r.error) srMem = r; })]);
   if (curTab() === "search") renderSearch();
 }
+function openSearchModal(initQ) {
+  const m = $("sr-modal"), qEl = $("sr-pop-q"), listEl = $("sr-pop-list");
+  if (typeof initQ === "string") qEl.value = initQ;
+  m.classList.add("on");
+  renderSearchInto(qEl, listEl, true);
+  if (qEl.value.trim()) triggerRemoteSearch(qEl.value, qEl, listEl, true);
+  qEl.focus(); qEl.select();
+  Promise.allSettled([loadSessions(), loadTasks(), loadSkills(), loadModels(true), aFetch("memory").then(r => { if (!r.error) srMem = r; })]).then(() => {
+    if (m.classList.contains("on")) renderSearchInto(qEl, listEl, true);
+  });
+}
+function closeSearchModal() { $("sr-modal").classList.remove("on"); }
+$("btn-ws-search").onclick = () => openSearchModal();
+$("btn-tb-search").onclick = () => openSearchModal();
+$("sr-pop-close").onclick = closeSearchModal;
+$("sr-modal").onclick = e => { if (e.target === $("sr-modal")) closeSearchModal(); };
+$("sr-pop-q").addEventListener("input", e => { if (!e.isComposing) { renderSearchInto($("sr-pop-q"), $("sr-pop-list"), true); triggerRemoteSearch($("sr-pop-q").value, $("sr-pop-q"), $("sr-pop-list"), true); } });
+$("sr-pop-q").addEventListener("compositionend", () => { renderSearchInto($("sr-pop-q"), $("sr-pop-list"), true); triggerRemoteSearch($("sr-pop-q").value, $("sr-pop-q"), $("sr-pop-list"), true); });
+$("sr-pop-q").onkeydown = e => {
+  const rows = [...$("sr-pop-list").querySelectorAll(".mrow")];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); if (!rows.length) return;
+    let idx = rows.findIndex(r => r.classList.contains("act"));
+    rows.forEach(r => r.classList.remove("act"));
+    idx = idx < 0 ? 0 : (idx + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+    rows[idx].classList.add("act"); rows[idx].scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (e.key === "Enter" && !imeEnter(e)) {
+    e.preventDefault(); srRemember($("sr-pop-q").value);
+    const act = $("sr-pop-list").querySelector(".mrow.act") || rows[0];
+    if (act) act.click(); else closeSearchModal();
+  }
+};
 /* 拼音输入法打字时 input 事件会带着没上屏的字母一路发过来, 等选完字(compositionend)再搜 */
-$("sr-q").addEventListener("input", e => { if (!e.isComposing) renderSearch(); });
-$("sr-q").addEventListener("compositionend", renderSearch);
-$("sr-q").onkeydown = e => { if (e.key === "Enter" && !imeEnter(e)) { e.preventDefault(); srRemember(); $("sr-q").blur(); } };   /* blur = 收键盘, 让出屏幕看结果 */
+$("sr-q").addEventListener("input", e => { if (!e.isComposing) { renderSearch(); triggerRemoteSearch($("sr-q").value, $("sr-q"), $("sr-list"), false); } });
+$("sr-q").addEventListener("compositionend", () => { renderSearch(); triggerRemoteSearch($("sr-q").value, $("sr-q"), $("sr-list"), false); });
+$("sr-q").onkeydown = e => { if (e.key === "Enter" && !imeEnter(e)) { e.preventDefault(); srRemember($("sr-q").value); $("sr-q").blur(); } };   /* blur = 收键盘, 让出屏幕看结果 */
 
 document.querySelectorAll("[data-goto]").forEach(a => a.onclick = () => { location.hash = a.dataset.goto; });
 window.addEventListener("hashchange", () => showTab(curTab() || "chat"));
@@ -2238,12 +2375,7 @@ async function act(url, body, okMsg, sw) {
 $("btn-load").onclick = $("btn-load2").onclick = () => {
   if (!mdata || !mdata.local || !mdata.local.length) { location.hash = "models"; return; }
   if (mdata.pick && mdata.pick.gguf) { act("/api/train/serve", {}, t("load_started"), 2); return; }
-  const tot = mdata.mem_total_mb || 0;
-  const fit = tot ? mdata.local.find(m => {
-    const sp = typeof modelSpecFor === "function" ? modelSpecFor(m.path) : null;
-    return !sp || tot >= sp.minMemMb;
-  }) : null;
-  loadModel((fit || mdata.local[0]).path);
+  loadModel(mdata.local[0].path);
 };
 $("btn-train").onclick = () => { if (!$("data").value) { toast(t("pick_data_first"), true); return; }
   const ex = [$("extra").value.trim(), $("evalf").value ? "eval=" + $("evalf").value : ""].filter(Boolean).join(",");
@@ -2815,7 +2947,52 @@ async function openStream(sid, keep) {
 }
 function resumeStream() { if (curSid && view && view.sid === curSid && document.visibilityState === "visible") openStream(curSid, true); }
 document.addEventListener("visibilitychange", resumeStream); addEventListener("pageshow", resumeStream); addEventListener("online", resumeStream);
-function selectSession(sid, projId) {
+let sessHist = [], sessHistIdx = -1;
+function syncSessNav() {
+  const b = $("btn-sess-back"), f = $("btn-sess-fwd");
+  if (b) b.disabled = sessHistIdx <= 0;
+  if (f) f.disabled = sessHistIdx < 0 || sessHistIdx >= sessHist.length - 1;
+}
+function pushSessHist(sid, projId) {
+  const ns = sid || null, np = projId || null;
+  const cur = sessHistIdx >= 0 ? sessHist[sessHistIdx] : null;
+  if (cur && cur.sid === ns && cur.projId === np) { syncSessNav(); return; }
+  if (sessHistIdx >= 0 && sessHistIdx < sessHist.length - 1) sessHist.length = sessHistIdx + 1;
+  sessHist.push({ sid: ns, projId: np });
+  if (sessHist.length > 50) sessHist.shift();
+  sessHistIdx = sessHist.length - 1;
+  syncSessNav();
+}
+function dropSessHist(sid) {
+  const next = []; let newIdx = -1;
+  sessHist.forEach((h, i) => {
+    if (h.sid === sid) { if (i === sessHistIdx && newIdx < 0) newIdx = next.length - 1; return; }
+    const prev = next[next.length - 1];
+    if (prev && prev.sid === h.sid && prev.projId === h.projId) { if (i <= sessHistIdx) newIdx = next.length - 1; return; }
+    next.push(h);
+    if (i <= sessHistIdx) newIdx = next.length - 1;
+  });
+  sessHist = next;
+  sessHistIdx = sessHist.length ? Math.max(0, Math.min(newIdx, sessHist.length - 1)) : -1;
+  syncSessNav();
+}
+function navSession(delta) {
+  let i = sessHistIdx + delta;
+  while (i >= 0 && i < sessHist.length) {
+    const h = sessHist[i];
+    if (!h.sid || !sessions.length || sessions.some(x => x.id === h.sid)) {
+      sessHistIdx = i;
+      selectSession(h.sid, h.projId, { fromHist: true });
+      syncSessNav();
+      return;
+    }
+    i += delta;
+  }
+  syncSessNav();
+}
+$("btn-sess-back").onclick = () => navSession(-1);
+$("btn-sess-fwd").onclick = () => navSession(1);
+function selectSession(sid, projId, opts) {
   if (curTab() !== "chat") location.hash = "chat";
   curSid = sid; lsSet("ds4.asst.sid", sid);
   if (sid) {
@@ -2824,6 +3001,8 @@ function selectSession(sid, projId) {
   } else {
     draftProjectId = projId === undefined ? null : (projId || null);
   }
+  if (!(opts && opts.fromHist)) pushSessHist(curSid, draftProjectId);
+  else syncSessNav();
   lsSet("ds4.asst.draft_proj", draftProjectId);
   diffOpen = false; diffSel = ""; diffRenderedKey = "";
   $("v-chat").classList.remove("diff-on");
@@ -3180,6 +3359,7 @@ function makeSessionRow(s) {
     if (!(await ask(t("a_del_confirm"), true, t("ask_del")))) return;
     const r = await aFetch("delete", { session: s.id });
     if (r.error) toast(t("fail", r.error), true);
+    dropSessHist(s.id);
     if (s.id === curSid) selectSession(null, s.project || null);
     loadSessions();
   };
@@ -3329,6 +3509,7 @@ async function send(voice) {
     pendingFiles = []; renderAttach();
     if (r.session !== curSid) {   /* 新对话: 换成服务端给的会话号, 带着占位接着读(keep), 不然 openStream 新建视图会把刚上屏的消息清掉 */
       curSid = r.session; lsSet("ds4.asst.sid", curSid);
+      if (sessHistIdx >= 0 && sessHist[sessHistIdx] && !sessHist[sessHistIdx].sid) { sessHist[sessHistIdx].sid = curSid; syncSessNav(); }
       const st = view.state; view = newView(curSid); view.items.push(mine); view.state = st; openStream(curSid, true);
     }
     /* 流比回包快是常事: 工人线程拿到就写 user 事件, 页面可能先读到它(状态已是 running / 等审批)。那时再写状态就把真状态盖掉,
@@ -4345,8 +4526,22 @@ let mdata = null, dlPrev = null, dlSpeed = 0;
 const GB = b => (b / 1e9).toFixed(1) + " GB";
 const modelName = p => (p || "").split("/").pop().replace(/\.gguf$/, "");
 const MODEL_SPECS = [
-  { id: "deepseek-v41", title: "DeepSeek-V4.1-Flash-1214", subKey: "m_sub_ds4", minMemGb: 128, minMemMb: 115000, defaultBytes: 113556639424, match: p => /DeepSeek-V4\.1-Flash-1214/i.test(p || ""), hasMirror: true },
-  { id: "qwen4-35b", title: "Qwen4-35B-A3B-1bit", subKey: "m_sub_qwen4", minMemGb: 16, minMemMb: 15000, defaultBytes: 12133591328, match: p => /Qwen4-35B-A3B/i.test(p || "") && !/fp-ref/i.test(p || ""), hasMirror: true },
+  { id: "deepseek-v41", title: "DeepSeek-V4.1-Flash-1214", subKey: "m_sub_ds4", adviceKey: "m_advice_ds4", defaultBytes: 113556639424,
+    match: p => /DeepSeek-V4\.1-Flash-1214/i.test(p || ""), hasMirror: true,
+    metrics: [
+      { k: "m_k_foot", v: "m_ds4_v1", s: "m_ds4_s1" },
+      { k: "m_k_fid", v: "m_ds4_v2", s: "m_ds4_s2" },
+      { k: "m_k_spd", v: "m_ds4_v3", s: "m_ds4_s3" },
+      { k: "m_k_unc", v: "m_ds4_v4", s: "m_ds4_s4" },
+    ] },
+  { id: "qwen4-35b", title: "Qwen4-35B-A3B-1bit", subKey: "m_sub_qwen4", adviceKey: "m_advice_qwen4", defaultBytes: 12133591328,
+    match: p => /Qwen4-35B-A3B/i.test(p || "") && !/fp-ref/i.test(p || ""), hasMirror: true,
+    metrics: [
+      { k: "m_k_foot", v: "m_q4_v1", s: "m_q4_s1" },
+      { k: "m_k_reason", v: "m_q4_v2", s: "m_q4_s2" },
+      { k: "m_k_spd", v: "m_q4_v3", s: "m_q4_s3" },
+      { k: "m_k_unc", v: "m_q4_v4", s: "m_q4_s4" },
+    ] },
 ];
 const modelSpecFor = p => MODEL_SPECS.find(s => s.match(p)) || null;
 const prettyModelName = p => { const s = modelSpecFor(p); return s ? s.title : modelName(p); };
@@ -4375,11 +4570,6 @@ async function loadModels(light) {
   }
   renderEngine();
   if (curTab() === "models") renderModels();
-}
-function memBadge(spec) {
-  const tot = mdata.mem_total_mb; if (!(tot > 0)) return null;
-  const ok = tot >= spec.minMemMb;
-  return node("span", "badge " + (ok ? "green" : "red"), t(ok ? "mem_ok" : "mem_bad", (tot / 1024).toFixed(0), spec.minMemGb));
 }
 function lastLines(t, n) { return t.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split(/\r|\n/).filter(x => x.trim()).slice(-n).join("\n"); }
 function fmtEta(s) { return !isFinite(s) || s <= 0 ? "" : fmtDur(s); }
@@ -4418,8 +4608,22 @@ function renderModels() {
     const chips = node("div", "chips");
     if (lm) chips.appendChild(node("span", "badge", t("m_disk_sz", GB(tot > lm.bytes ? tot : lm.bytes))));
     else if (tot > 0) chips.appendChild(node("span", "badge", t("m_dl_sz", GB(tot))));
-    const mb = memBadge(spec); if (mb) chips.appendChild(mb);
+    chips.appendChild(node("span", "badge blue", t("m_tier_badge")));
+    if (d.mem_total_mb > 0) chips.appendChild(node("span", "badge", t("m_mem", (d.mem_total_mb / 1024).toFixed(0))));
     card.appendChild(chips);
+
+    if (spec.metrics && spec.metrics.length) {
+      const grid = node("div", "hm-metrics");
+      spec.metrics.forEach(m => {
+        const it = node("div", "hm-m");
+        it.appendChild(node("div", "mk", t(m.k)));
+        it.appendChild(node("div", "mv", t(m.v)));
+        it.appendChild(node("div", "ms", t(m.s)));
+        grid.appendChild(it);
+      });
+      card.appendChild(grid);
+    }
+    if (spec.adviceKey) card.appendChild(node("div", "hm-advice", t(spec.adviceKey)));
 
     if (isDl || (!ready && tot > 0 && have > 0)) {
       const pw = document.createElement("div");
@@ -5033,6 +5237,7 @@ $("cert-del").onclick = async () => {
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(e => console.warn("service worker 没注册上:", e));
 applyI18n(); applyTheme(getTheme());
 authBoot().then(() => {
+  pushSessHist(curSid, draftProjectId);
   renderChat(); autosize(); loadProjects(); loadSessions(); if (curSid) openStream(curSid); loadData(); poll(); setInterval(poll, 2500); setInterval(loadData, 20000); loadPhone(); setInterval(loadPhone, 5000);
   setInterval(() => { if (document.visibilityState === "visible" && curTab() === "chat" && activeProjectId()) refreshActiveGit(false); }, 3000);
   window.addEventListener("focus", () => { if (curTab() === "chat") { loadProjects(); if (activeProjectId()) refreshActiveGit(true); } });
@@ -5045,7 +5250,19 @@ authBoot().then(() => {
 });
 window.addEventListener("resize", () => { if (detail && curTab() === "train") { drawLoss(detail); drawEval(detail); } });
 window.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+    if ($("auth").classList.contains("on") || askDone) return;
+    e.preventDefault();
+    if ($("sr-modal").classList.contains("on")) closeSearchModal(); else openSearchModal();
+    return;
+  }
+  if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    const tg = e.target, tag = tg ? tg.tagName : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (tg && tg.isContentEditable)) return;
+    e.preventDefault(); navSession(e.key === "ArrowLeft" ? -1 : 1); return;
+  }
   if (e.key !== "Escape") return;
+  if ($("sr-modal").classList.contains("on")) { closeSearchModal(); return; }
   if ($("dir-modal").classList.contains("on")) { closeDirModal(); return; }
   if ($("ws-pop").classList.contains("on")) { $("ws-pop").classList.remove("on"); return; }
   if (!$("set-sub").hidden) { closeSetMenu(); return; }

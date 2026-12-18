@@ -114,7 +114,8 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     struct stat st;
     if (stat(mdl, &st) || !S_ISREG(st.st_mode)) { tr_logf(log, "★模型缺 %s★", mdl); goto out; }
     const bool large_mdl = (unsigned long long)st.st_size >= (60ull << 30);
-    const long avail = tr_mem_avail_mb(), min_avail = large_mdl ? TR_SERVE_MIN_AVAIL_MB : 4000L;
+    const long avail = tr_mem_avail_mb(), min_avail = 4000L;
+    const bool unified_full = large_mdl && avail >= TR_SERVE_MIN_AVAIL_MB;
     if (avail >= 0 && avail < min_avail) { tr_logf(log, "★MemAvailable %ld MB < %ld, 不起★", avail, min_avail); goto out; }
     if (zch[0] && !has_gr(zch)) { tr_logf(log, "★侧车目录缺或没有 gr_L*.bin: %s★", zch); goto out; }
     /* ★每次起服都开 --trace★(09-29): 后训练的料是真实请求的原字节 + 引擎真吐的 token id, 只在 --trace 开着时落盘; 路径写进 trace/current 给采样段读 */
@@ -153,7 +154,7 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     const char *argv[64]; int na = tr_ds4_base_argv(argv, 40, mdl, zch, NULL, 0);
     argv[0] = srv_bin;
     snprintf(ps, sizeof ps, "%d", model_port); snprintf(bud, sizeof bud, "%d", TR_SERVE_BUDGET_MB);
-    if (large_mdl) { argv[na++] = "--mem-budget-mb"; argv[na++] = bud; }
+    if (unified_full) { argv[na++] = "--mem-budget-mb"; argv[na++] = bud; }
     argv[na++] = "--host"; argv[na++] = "127.0.0.1"; argv[na++] = "--port"; argv[na++] = ps;
     argv[na++] = "--trace"; argv[na++] = trace;
     char asr[TR_PATH + 300];
@@ -163,10 +164,10 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     argv[na] = NULL;
     char slog[TR_PATH + 96]; tr_ui_log_path("server", slog, sizeof slog);
     tr_logf(log, "起模型子进程: %s (%.1f GB) 侧车 %s 预算 %s MB available %ld MB → 127.0.0.1:%d, 引擎日志 %s",
-            mdl, (double)st.st_size / 1e9, zch[0] ? zch : "无", large_mdl ? bud : "auto", avail, model_port, slog);
+            mdl, (double)st.st_size / 1e9, zch[0] ? zch : "无", unified_full ? bud : "auto", avail, model_port, slog);
     pid = tr_child_spawn(argv, slog, false);
     if (pid < 0) { tr_logf(log, "★fork 失败★"); goto out; }
-    const int wd_kill = large_mdl ? TR_WD_KILL_MB : 1000;
+    const int wd_kill = unified_full ? TR_WD_KILL_MB : 1000;
     pthread_mutex_lock(&g.mu); g.pid = pid; g.port = model_port; g.wd_kill_mb = wd_kill; pthread_mutex_unlock(&g.mu);
     bool up = false;
 #ifndef _WIN32
@@ -182,7 +183,7 @@ bool tr_model_start_sync(int model_port, FILE *log) {
         sleep(5);
     }
     if (!up) { tr_logf(log, "★没起来(%s), 看 %s★", pid < 0 ? "进程已退" : "10 分钟 /v1/models 还不可达", slog); goto out; }
-    const long a2 = tr_mem_avail_mb(), floor_mb = large_mdl ? TR_SERVE_FLOOR_MB : 1500L;
+    const long a2 = tr_mem_avail_mb(), floor_mb = unified_full ? TR_SERVE_FLOOR_MB : 1500L;
     tr_logf(log, "起来后 MemAvailable %ld MB(地板 %ld)", a2, floor_mb);
     if (a2 >= 0 && a2 < floor_mb) { tr_logf(log, "★余量 %ld MB < %ld, 会 swap/读盘假死, 停★", a2, floor_mb); goto out; }
     ds4_buf ans = {0};

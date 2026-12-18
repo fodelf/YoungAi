@@ -161,8 +161,9 @@ static void test_store_memory(void) {
     r = asst_remember("999999123456", "fact", "住在杭州"); CHECKL(!strncmp(r, "remembered", 10), "a prefix of an existing line is a new fact: %s", r); free(r);
     CHECKL(asst_session_new(sid, "记忆测试", "记住我住在哪", false), "session");
     asst_msg(sid, "{\"role\":\"user\",\"content\":\"hi\"}");
+    asst_msg(sid, "{\"role\":\"assistant\",\"content\":\"Strata Cache benchmark details\"}");
     char *m = asst_messages(sid);
-    CHECKL(m && !strncmp(m, "[{\"role\":\"system\"", 17) && strstr(m, "住在杭州 周三晚上不排事") && strstr(m, "{\"role\":\"user\",\"content\":\"hi\"}]"), "messages: %.200s", m ? m : "(null)");
+    CHECKL(m && !strncmp(m, "[{\"role\":\"system\"", 17) && strstr(m, "住在杭州 周三晚上不排事") && strstr(m, "{\"role\":\"user\",\"content\":\"hi\"}"), "messages: %.200s", m ? m : "(null)");
     free(m);
     asst_meta_set(sid, "taint_web", "true");
     char *v = NULL; CHECKL(asst_meta_get(sid, "taint_web", &v) && !strcmp(v, "true"), "meta set/get"); free(v);
@@ -170,6 +171,14 @@ static void test_store_memory(void) {
     r = asst_forget("杭州"); CHECKL(strstr(r, "forgot") != NULL, "forget: %s", r); free(r);
     ds4_buf b = {0}; asst_memory_json(&b); CHECKL(b.ptr && !strstr(b.ptr, "杭州"), "forgotten: %s", b.ptr); ds4_buf_free(&b);
     ds4_buf s = {0}; asst_sessions_json(&s); CHECKL(s.ptr && strstr(s.ptr, sid) && strstr(s.ptr, "\"state\":\"idle\""), "sessions json"); ds4_buf_free(&s);
+    {
+        ds4_buf q0 = {0}, q1 = {0}, q2 = {0};
+        asst_search_json("", &q0); CHECKL(q0.ptr && !strcmp(q0.ptr, "[]"), "empty search returns []"); ds4_buf_free(&q0);
+        asst_search_json("strata cache", &q1);
+        CHECKL(q1.ptr && strstr(q1.ptr, sid) && strstr(q1.ptr, "Strata Cache benchmark"), "case-insensitive message search: %s", q1.ptr ? q1.ptr : "(null)");
+        ds4_buf_free(&q1);
+        asst_search_json("nomatch_xyz_123", &q2); CHECKL(q2.ptr && !strcmp(q2.ptr, "[]"), "non-matching search returns []"); ds4_buf_free(&q2);
+    }
 }
 
 static void test_lang(void) {

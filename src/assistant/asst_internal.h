@@ -95,6 +95,7 @@ void asst_msg(const char *id, const char *json);  /* 追加一条 OpenAI message
 char *asst_messages(const char *id);              /* "[system, …]": system 取会话创建时冻结的 system.txt */
 void asst_audit(const char *json);                /* audit.jsonl 一行(调用方给不带时间的对象体, 这里补 t) */
 void asst_sessions_json(ds4_buf *b);              /* [{id,title,updated,state}] 按更新时间倒序 */
+void asst_search_json(const char *q, ds4_buf *b);  /* 按标题与 messages.jsonl 正文搜索会话 */
 bool asst_meta_get(const char *id, const char *key, char **val);   /* meta.json 顶层字段原文 */
 void asst_meta_set(const char *id, const char *key, const char *raw);   /* 改/加一个字段(值给 JSON 原文) */
 char *asst_slurp(const char *path, size_t *len);  /* 整文件(NUL 结尾); 没有 NULL */

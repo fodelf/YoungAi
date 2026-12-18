@@ -4,6 +4,7 @@
  * 为什么 system 冻结成文件: 中途记忆变了也不重渲染, 会话内 KV 前缀永远命中(变一次 = 整段重预填, 12k 上下文 ~15 s)。
  * 锁: 文件追加用 fmu; 追加完在 asst_mu 下广播 asst_cv(SSE 线程与等审批的工人线程都睡在它上面)。调用方不许拿着 asst_mu 调这里。 */
 #include "asst_project.h"
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -189,12 +190,11 @@ void asst_meta_set(const char *id, const char *key, const char *raw) {
 typedef struct { char id[ASST_ID_LEN + 1]; long updated; char *title, *project, *mode; } sess_row;
 static int cmp_upd(const void *a, const void *b) { const long x = ((const sess_row *)a)->updated, y = ((const sess_row *)b)->updated; return x < y ? 1 : x > y ? -1 : 0; }
 
-void asst_sessions_json(ds4_buf *b) {
+static int collect_sessions(sess_row *rows, int cap) {
     char d[ASST_PATH + 16]; snprintf(d, sizeof d, "%s/sessions", asst_root);
     DIR *dir = opendir(d);
-    sess_row rows[1000]; int n = 0;
-    struct dirent *e;
-    while (dir && (e = readdir(dir)) && n < 1000) {
+    int n = 0; struct dirent *e;
+    while (dir && (e = readdir(dir)) && n < cap) {
         if (!asst_id_ok(e->d_name)) continue;
         sess_row *r = &rows[n]; snprintf(r->id, sizeof r->id, "%s", e->d_name);
         char p[ASST_PATH + 64]; asst_spath(r->id, "meta.json", p, sizeof p);
@@ -207,7 +207,17 @@ void asst_sessions_json(ds4_buf *b) {
         free(m); n++;
     }
     if (dir) closedir(dir);
-    qsort(rows, (size_t)n, sizeof *rows, cmp_upd);
+    if (n > 1) qsort(rows, (size_t)n, sizeof *rows, cmp_upd);
+    return n;
+}
+
+static void free_sess_rows(sess_row *rows, int from, int to) {
+    for (int i = from; i < to; i++) { free(rows[i].title); free(rows[i].project); free(rows[i].mode); }
+}
+
+void asst_sessions_json(ds4_buf *b) {
+    sess_row rows[1000];
+    const int n = collect_sessions(rows, 1000);
     ds4_buf_putc(b, '[');
     pthread_mutex_lock(&asst_mu);
     for (int i = 0; i < n; i++) {
@@ -216,8 +226,84 @@ void asst_sessions_json(ds4_buf *b) {
         ds4_buf_puts(b, ",\"project\":"); ds4_json_escape(b, rows[i].project ? rows[i].project : "");
         ds4_buf_puts(b, ",\"mode\":"); ds4_json_escape(b, rows[i].mode ? rows[i].mode : (rows[i].project && rows[i].project[0] ? "code" : "chat"));
         ds4_buf_putc(b, '}');
-        free(rows[i].title); free(rows[i].project); free(rows[i].mode);
     }
     pthread_mutex_unlock(&asst_mu);
+    free_sess_rows(rows, 0, n);
+    ds4_buf_putc(b, ']');
+}
+
+static const char *ci_find(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return NULL;
+    const size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0;
+        while (i < nlen && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nlen) return p;
+    }
+    return NULL;
+}
+
+static void make_snippet(const char *src, const char *hit, char *out, size_t cap) {
+    if (!src || !hit || cap < 8) { if (cap) out[0] = 0; return; }
+    const size_t slen = strlen(src);
+    const size_t off = (size_t)(hit - src);
+    size_t st = off > 36 ? off - 36 : 0;
+    while (st > 0 && st < slen && ((unsigned char)src[st] & 0xC0) == 0x80) st--;
+    size_t en = st + 120;
+    if (en > slen) en = slen;
+    while (en > st && ((unsigned char)src[en] & 0xC0) == 0x80) en--;
+    size_t k = 0;
+    if (st > 0 && k + 4 < cap) { memcpy(out + k, "…", 3); k += 3; }
+    for (size_t i = st; i < en && k + 5 < cap; i++) {
+        const char c = src[i];
+        out[k++] = (c == '\n' || c == '\r' || c == '\t') ? ' ' : c;
+    }
+    if (en < slen && k + 4 < cap) { memcpy(out + k, "…", 3); k += 3; }
+    out[k] = 0;
+}
+
+void asst_search_json(const char *q, ds4_buf *b) {
+    char term[256] = "";
+    if (q) {
+        while (*q && isspace((unsigned char)*q)) q++;
+        snprintf(term, sizeof term, "%s", q);
+        size_t tl = strlen(term);
+        while (tl > 0 && isspace((unsigned char)term[tl - 1])) term[--tl] = 0;
+    }
+    if (!term[0]) { ds4_buf_puts(b, "[]"); return; }
+    sess_row rows[1000];
+    const int n = collect_sessions(rows, 1000);
+    ds4_buf_putc(b, '[');
+    int hits = 0;
+    for (int i = 0; i < n && hits < 20; i++) {
+        const bool title_hit = ci_find(rows[i].title, term) != NULL;
+        char snip[160] = "";
+        char p[ASST_PATH + 64]; asst_spath(rows[i].id, "messages.jsonl", p, sizeof p);
+        char *all = asst_slurp(p, NULL);
+        for (char *ln = all, *nl; ln && *ln; ln = nl ? nl + 1 : ln + strlen(ln)) {
+            nl = strchr(ln, '\n'); if (nl) *nl = 0;
+            if (*ln) {
+                char *role = NULL, *content = NULL;
+                asst_jstr(ln, "role", &role);
+                if (role && (!strcmp(role, "user") || !strcmp(role, "assistant"))) {
+                    asst_jstr(ln, "content", &content);
+                    const char *m = ci_find(content, term);
+                    if (m) make_snippet(content, m, snip, sizeof snip);
+                }
+                free(role); free(content);
+                if (snip[0]) break;
+            }
+            if (!nl) break;
+        }
+        free(all);
+        if (!title_hit && !snip[0]) continue;
+        ds4_buf_printf(b, "%s{\"id\":\"%s\",\"updated\":%ld,\"title\":", hits ? "," : "", rows[i].id, rows[i].updated);
+        ds4_json_escape(b, rows[i].title ? rows[i].title : "");
+        ds4_buf_puts(b, ",\"project\":"); ds4_json_escape(b, rows[i].project ? rows[i].project : "");
+        ds4_buf_puts(b, ",\"snippet\":"); ds4_json_escape(b, snip);
+        ds4_buf_putc(b, '}');
+        hits++;
+    }
+    free_sess_rows(rows, 0, n);
     ds4_buf_putc(b, ']');
 }

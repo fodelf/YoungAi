@@ -106,6 +106,10 @@ int asst_api(const asst_req *rq, ds4_buf *out, const char **ctype) {
         return 200;
     }
     if (!strcmp(r, "sessions")) { asst_sessions_json(out); return 200; }
+    if (!strcmp(r, "search")) {
+        char q[256]; asst_qget(rq->query, "q", q, sizeof q);
+        asst_search_json(q, out); return 200;
+    }
     if (!strcmp(r, "projects")) {
         if (post) { if (!asst_project_op(rq->body, out, err, sizeof err)) return jerr(out, 400, err); return 200; }
         asst_projects_json(out); return 200;
