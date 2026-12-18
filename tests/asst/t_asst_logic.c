@@ -135,6 +135,13 @@ static void test_sse(void) {
     asst_sse_feed(&pend, "data: {\"error\":{\"message\":\"context full\"}}\n\n", 46, NULL, &o);
     CHECKL(!strcmp(o.err, "context full"), "sse error: %s", o.err);
     asst_llm_out_free(&o); ds4_buf_free(&pend);
+    {
+        asst_llm_out o2; memset(&o2, 0, sizeof o2); ds4_buf p2 = {0};
+        const char *err_fin = "data: {\"id\":\"c2\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"error\"}]}\n\ndata: [DONE]\n\n";
+        asst_sse_feed(&p2, err_fin, strlen(err_fin), NULL, &o2);
+        CHECKL(!strcmp(o2.finish, "error"), "sse finish_reason=error: %s", o2.finish);
+        asst_llm_out_free(&o2); ds4_buf_free(&p2);
+    }
 }
 
 static void test_auth(void) {

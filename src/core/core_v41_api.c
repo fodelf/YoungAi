@@ -175,7 +175,8 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
      * 这一趟最多走到 np + n_predict 个位置(投机一轮会临时多推 ≤ 块长, 回滚前也要有地方放), 就分这么多。
      * ctx 仍然是硬边界: 生成到 st->ctx 就停(不设上限的请求 = 生成到 1M 边界或 EOS)。 */
     const uint64_t need = (uint64_t)np + (uint64_t)(n_predict > 0 ? n_predict : 0) + DS4_MTP_MAX_BLOCK + 2u;
-    if ((uint64_t)ctx > need) ctx = (uint32_t)need; else if (is_q4) ctx = qwen4_clamp_ctx_for_mem(ctx, np, n_predict);
+    if ((uint64_t)ctx > need) ctx = (uint32_t)need;
+    if (is_q4) ctx = qwen4_clamp_ctx_for_mem(ctx, np, n_predict);
     /* 调用方可以说"不设上限"(传 INT_MAX, 见 server_types2.h SERVER_NO_OUTPUT_CAP): 那就生成到 ctx 边界。
      * 这里把它钳成真实可用的步数, 后面按步数开的东西(hist)才不会照 INT_MAX 去要 8 GB。 */
     const int room = ctx > np ? (int)(ctx - np) : 0;
@@ -193,13 +194,19 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
                 (double)g_decode_sampling.dry_multiplier, (double)g_decode_sampling.freq_penalty, (double)g_decode_sampling.presence_penalty);
         dspark = 0;
     }
-    const uint32_t ck = g_ds4_v41_chunk > 0 ? (uint32_t)g_ds4_v41_chunk : (is_q4 ? qwen4_clamp_chunk_for_mem(&e->model, DS4_V41_CHUNK, ctx) : DS4_V41_CHUNK);
+    uint32_t q4_kv_cap = ctx;
+    if (is_q4) {
+        const uint64_t init = ((uint64_t)np + 1024u + DS4_MTP_MAX_BLOCK + 2u + 511u) & ~511ull;
+        if (init < (uint64_t)q4_kv_cap) q4_kv_cap = (uint32_t)init;
+    }
+    const uint32_t ck = g_ds4_v41_chunk > 0 ? (uint32_t)g_ds4_v41_chunk : (is_q4 ? qwen4_clamp_chunk_for_mem(&e->model, DS4_V41_CHUNK, q4_kv_cap) : DS4_V41_CHUNK);
     uint32_t cap = ck < np ? ck : np;
     if (is_q4 && dspark && cap < DS4_MTP_MAX_BLOCK + 2u) {
         cap = ctx < DS4_MTP_MAX_BLOCK + 2u ? ctx : (DS4_MTP_MAX_BLOCK + 2u);
     }
     ds4_v41_state st;
-    if (!v41_state_alloc(&st, cap, ctx, DS4_MTP_MAX_BLOCK + 2u)) return 1;   /* 生成路: logits 只要解码/验证批那几行 + 预填末位 */
+    if (!(is_q4 ? qwen4_state_alloc_kv(&st, cap, ctx, q4_kv_cap, DS4_MTP_MAX_BLOCK + 2u)
+                : v41_state_alloc(&st, cap, ctx, DS4_MTP_MAX_BLOCK + 2u))) return 1;   /* 生成路: logits 只要解码/验证批那几行 + 预填末位 */
     st.head_last_only = 1;   /* 预填块只算末位 logits(core_v41.h) */
     st.half_prefill = 1;     /* 推理路: 预填快核(core_v41.h) */
     ds4_gpu_tensor *am = ds4_gpu_tensor_alloc((uint64_t)(DS4_MTP_MAX_BLOCK + 2u) * 16u);   /* 设备槽: 每行 16 B(采样核 4 个 int; argmax 只用第 0 个) */
@@ -246,8 +253,8 @@ int ds4_engine_v41_generate_argmax(ds4_engine *e, const int *prompt, int n_promp
             }
         }
         st.vimg = NULL;
-        if (!ok || aborted) break;
         if (is_q4) qwen4_maybe_release_prefill_scratch();
+        if (!ok || aborted) break;
         if (reused < np) v41_kvreuse_save(&st, prompt, np, isig);
         const double t1 = now_sec();
         fprintf(stderr, "[v41] prefill %u token %.1fs (%.1f t/s)\n", np - reused, t1 - t0, (double)(np - reused) / (t1 - t0 + 1e-9));

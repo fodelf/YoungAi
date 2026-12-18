@@ -314,6 +314,7 @@ bool qwen4_prepare_mrope(ds4_v41_state *st) {
 
 bool qwen4_forward(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_t n) {
     if (!e || !st || !st->q4 || n == 0 || n > st->cap_tok || st->n_past + n > st->ctx) return false;
+    if (!qwen4_kv_ensure(st, st->n_past + n)) return false;
     ds4_qwen4_state *q = st->q4;
     st->n = n;
     st->pos0 = st->n_past;

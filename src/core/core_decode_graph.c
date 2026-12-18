@@ -166,9 +166,10 @@ static bool dg_capture(ds4_engine *e, ds4_v41_state *st, uint32_t n) {
     if (in->exec) { ds4_gpu_decode_graph_free(in->exec); in->exec = NULL; }
     in->lo = st->n_past;
     uint32_t cap = ((st->n_past + n - 1u) / DGRAPH_BUCKET + 1u) * DGRAPH_BUCKET - 1u;   /* 桶上限 = 末行位置所在桶的右端(不低于 st->n_past+n-1) */
-    if (cap >= st->ctx) cap = st->ctx - 1u;
-    in->cap = cap;
     const int is_q4 = (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4);
+    const uint32_t lim = (is_q4 && st->q4 && st->q4->kv_cap) ? st->q4->kv_cap : st->ctx;
+    if (cap >= lim) cap = lim - 1u;
+    in->cap = cap;
     if (is_q4) {
         if (!ds4_gpu_qwen4_graph_scratch_prepare(cap)) return false;
     } else {
@@ -243,6 +244,7 @@ static bool dg_launch(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint
     decode_graph *g = (decode_graph *)st->dgraph;
     dg_inst *in = &g->g[dg_bank(st)][n];
     if (st->n_past + n > st->ctx) { fprintf(stderr, "ds4: V4.1 上下文满(%u+%u > %u)\n", st->n_past, n, st->ctx); return false; }
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && !qwen4_kv_ensure(st, st->n_past + n)) return false;
     const double t0 = now_sec();
     g->cur_pure = n == 1u && pure;
     /* 步边界的账只记"上一步也是纯解码步"的间隔: 中间隔着验证批或草稿的, 上一步 sync 时已把 t_last_sync 清零 */

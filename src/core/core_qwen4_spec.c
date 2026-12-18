@@ -39,8 +39,8 @@ bool qwen4_mtp_alloc(ds4_v41_state *st, int dev_sample) {
     }
     q->ple_hist_save = v41_alloc((phlen + 10ull) * HCE * 4u, &ok);
 
-    q->mtp_qsa_kc     = v41_alloc((uint64_t)st->ctx * 512u * 2u, &ok);
-    q->mtp_qsa_vc     = v41_alloc((uint64_t)st->ctx * 512u * 2u, &ok);
+    q->mtp_qsa_kc     = v41_alloc((uint64_t)q->kv_cap * 512u * 2u, &ok);
+    q->mtp_qsa_vc     = v41_alloc((uint64_t)q->kv_cap * 512u * 2u, &ok);
     q->mtp_qsa_ikc    = v41_alloc((uint64_t)q->qsa_ng_max * 128u * 2u, &ok);
     q->mtp_qsa_ikrem  = v41_alloc(ratio * 128u * 4u, &ok);
     q->mtp_ikrem_snap = v41_alloc(ratio * 128u * 4u, &ok);

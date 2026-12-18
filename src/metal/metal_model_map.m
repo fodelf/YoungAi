@@ -426,6 +426,7 @@ id<MTLBuffer> ds4_gpu_wrap_model_range(
                         for (uint32_t i = before; i < g_model_view_count; i++) {
                             [g_model_residency_set addAllocation:g_model_views[i].buffer];
                             g_model_views[i].resident_hint = true;
+                            g_model_residency_count++;
                         }
                         [g_model_residency_set commit];
                         [g_model_residency_set requestResidency];

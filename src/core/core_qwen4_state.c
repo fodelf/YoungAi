@@ -5,13 +5,15 @@
 #ifndef DS4_NO_GPU
 bool v41_state_plugins(ds4_v41_state *st);
 
-bool qwen4_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t logits_rows) {
+bool qwen4_state_alloc_kv(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t kv_cap, uint32_t logits_rows) {
     const ds4_qwen4_cfg *c = &g_ds4_qwen4;
     memset(st, 0, sizeof(*st));
     if (cap == 0 || ctx < cap || ctx > c->ctx) {
         fprintf(stderr, "ds4: invalid Qwen4 state geometry (cap=%u ctx=%u max=%u)\n", cap, ctx, c->ctx);
         return false;
     }
+    if (kv_cap == 0u || kv_cap > ctx) kv_cap = ctx;
+    if (kv_cap < cap) kv_cap = cap;
 
     st->cap_tok = cap;
     st->ctx = ctx;
@@ -24,8 +26,9 @@ bool qwen4_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t l
     ds4_qwen4_state *q = xcalloc(1, sizeof(*q));
     q->cap_tok = cap;
     q->ctx = ctx;
+    q->kv_cap = kv_cap;
     q->ple_fd = -1;
-    q->qsa_ng_max = ctx / (uint32_t)c->idx_compress_ratio + 2u;
+    q->qsa_ng_max = kv_cap / (uint32_t)c->idx_compress_ratio + 2u;
     st->q4 = q;
 
     const uint64_t E = DS4_N_EMBD, V = DS4_N_VOCAB, K = DS4_N_EXPERT_USED;
@@ -122,8 +125,8 @@ bool qwen4_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t l
             if (ok && !ds4_gpu_tensor_fill_f32(q->gdn_conv[il], 0.0f, hlen * 8192u))
                 ok = false;
         } else {
-            q->qsa_kc[il]    = v41_alloc((uint64_t)ctx * 512u * 2u, &ok);
-            q->qsa_vc[il]    = v41_alloc((uint64_t)ctx * 512u * 2u, &ok);
+            q->qsa_kc[il]    = v41_alloc((uint64_t)kv_cap * 512u * 2u, &ok);
+            q->qsa_vc[il]    = v41_alloc((uint64_t)kv_cap * 512u * 2u, &ok);
             q->qsa_ikc[il]   = v41_alloc((uint64_t)q->qsa_ng_max * 128u * 2u, &ok);
             q->qsa_ikrem[il] = v41_alloc((uint64_t)c->idx_compress_ratio * 128u * 4u, &ok);
             if (ok && !ds4_gpu_tensor_fill_f32(q->qsa_ikrem[il], 0.0f, (uint64_t)c->idx_compress_ratio * 128u))
@@ -137,6 +140,91 @@ bool qwen4_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t l
         qwen4_state_free(st);
     }
     return ok;
+}
+
+bool qwen4_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t logits_rows) {
+    return qwen4_state_alloc_kv(st, cap, ctx, ctx, logits_rows);
+}
+
+static bool q4_grow_tensor(ds4_gpu_tensor **slot, uint64_t copy_bytes, uint64_t new_bytes) {
+    if (!slot || !*slot) return true;
+    if (ds4_gpu_tensor_bytes(*slot) >= new_bytes) return true;
+    ds4_gpu_tensor *nb = ds4_gpu_tensor_alloc(new_bytes);
+    if (!nb) return false;
+    if (copy_bytes > 0u) {
+        if (!ds4_gpu_tensor_copy(nb, 0, *slot, 0, copy_bytes) || !ds4_gpu_synchronize()) {
+            ds4_gpu_tensor_free(nb);
+            return false;
+        }
+    }
+    ds4_gpu_tensor_free(*slot);
+    *slot = nb;
+    return true;
+}
+
+bool qwen4_kv_ensure(ds4_v41_state *st, uint32_t need_pos) {
+    if (!st || !st->q4) return false;
+    ds4_qwen4_state *q = st->q4;
+    if (need_pos <= q->kv_cap) return true;
+    if (need_pos > st->ctx) return false;
+    if (!ds4_gpu_synchronize()) return false;
+
+    const ds4_qwen4_cfg *c = &g_ds4_qwen4;
+    const uint32_t step = (ds4_gpu_recommended_max_working_set_bytes() > 0u) ? 2048u : 4096u;
+    uint32_t new_cap = q->kv_cap + step;
+    if (new_cap < need_pos) new_cap = (need_pos + 1023u) & ~1023u;
+    if (new_cap > st->ctx) new_cap = st->ctx;
+
+    const uint32_t ratio = (uint32_t)(c->idx_compress_ratio > 0 ? c->idx_compress_ratio : 1);
+    const uint32_t new_ng = new_cap / ratio + 2u;
+
+    /* Invalidate cached decode/MTP graphs before swapping KV buffer pointers. */
+    st->iscap_gen++;
+    for (uint32_t i = 0u; i < 10u; i++) {
+        if (q->mtp_g_step0[i]) {
+            ds4_gpu_decode_graph_free(q->mtp_g_step0[i]);
+            q->mtp_g_step0[i] = NULL;
+        }
+    }
+    if (q->mtp_g_chain) {
+        ds4_gpu_decode_graph_free(q->mtp_g_chain);
+        q->mtp_g_chain = NULL;
+    }
+
+    const uint64_t kv_copy = (uint64_t)st->n_past * 512u * 2u;
+    const uint64_t kv_new = (uint64_t)new_cap * 512u * 2u;
+    const uint64_t ik_copy = (uint64_t)(st->n_past / ratio) * 128u * 2u;
+    const uint64_t ik_new = (uint64_t)new_ng * 128u * 2u;
+
+    for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
+        if (((int)il + 1) % c->full_interval != 0) continue;
+        if (!q4_grow_tensor(&q->qsa_kc[il], kv_copy, kv_new) ||
+            !q4_grow_tensor(&q->qsa_vc[il], kv_copy, kv_new) ||
+            !q4_grow_tensor(&q->qsa_ikc[il], ik_copy, ik_new)) {
+            fprintf(stderr, "ds4: Qwen4 KV grow failed (kv_cap %u -> %u)\n", q->kv_cap, new_cap);
+            return false;
+        }
+    }
+    if (q->mtp_active) {
+        const uint64_t mkv_copy = (uint64_t)q->mtp_n_past * 512u * 2u;
+        const uint64_t mik_copy = (uint64_t)(q->mtp_n_past / ratio) * 128u * 2u;
+        if (!q4_grow_tensor(&q->mtp_qsa_kc, mkv_copy, kv_new) ||
+            !q4_grow_tensor(&q->mtp_qsa_vc, mkv_copy, kv_new) ||
+            !q4_grow_tensor(&q->mtp_qsa_ikc, mik_copy, ik_new)) {
+            fprintf(stderr, "ds4: Qwen4 MTP KV grow failed (kv_cap %u -> %u)\n", q->kv_cap, new_cap);
+            return false;
+        }
+    }
+    ds4_gpu_tensor *new_iscr = ds4_gpu_tensor_alloc((uint64_t)q->cap_tok * (uint64_t)new_ng * 4u);
+    if (!new_iscr) {
+        fprintf(stderr, "ds4: Qwen4 qsa_iscr grow failed (kv_cap %u -> %u)\n", q->kv_cap, new_cap);
+        return false;
+    }
+    ds4_gpu_tensor_free(q->qsa_iscr);
+    q->qsa_iscr = new_iscr;
+    q->kv_cap = new_cap;
+    q->qsa_ng_max = new_ng;
+    return true;
 }
 
 void qwen4_state_reset(ds4_v41_state *st) {

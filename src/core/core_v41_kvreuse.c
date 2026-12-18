@@ -41,6 +41,8 @@ int ds4_engine_v41_last_reused(void) { return g_last_reused; }
 #ifdef DS4_NO_GPU
 int32_t *ds4_engine_v41_kv_stale_prompt(uint32_t *n) { if (n) *n = 0; return NULL; }
 #else
+typedef struct { uint8_t *p; size_t cap; } q4_hbuf;
+
 typedef struct {
     int valid;
     uint32_t n;                 /* 检查点位置 = 到这里为止的 token 数 */
@@ -50,16 +52,17 @@ typedef struct {
     ds4_gpu_tensor *logits;     /* 末位的 logits 一行 [V] f32: 等长复用时不预填, 第一个 token 从它采 */
     uint32_t ng_src[DS4_MAX_LAYER], cpend[DS4_MAX_LAYER], win_from[DS4_MAX_LAYER];
     int64_t mainh_end; uint32_t mainh_n;
-    /* Qwen4 检查点态(GDN recurrent/conv + QSA KV/indexer/rem + PLE conv hist + MTP) */
+    /* Qwen4 检查点态(存主机内存, 0 Metal 工作集占用: GDN + QSA + PLE + MTP + logits) */
     int q4_mode, q4_has_mtp, q4_mtp_has_prev;
     uint32_t q4_mtp_n_past;
-    ds4_gpu_tensor *q4_gdn_S_pool;
-    ds4_gpu_tensor *q4_gdn_conv[DS4_MAX_LAYER];
-    ds4_gpu_tensor *q4_qsa_kc[DS4_MAX_LAYER], *q4_qsa_vc[DS4_MAX_LAYER];
-    ds4_gpu_tensor *q4_qsa_ikc[DS4_MAX_LAYER], *q4_qsa_ikrem[DS4_MAX_LAYER];
-    ds4_gpu_tensor *q4_ple_hist;
-    ds4_gpu_tensor *q4_mtp_kc, *q4_mtp_vc, *q4_mtp_ikc, *q4_mtp_ikrem, *q4_mtp_prev_hc;
-    uint64_t bytes;             /* 检查点占的显存(日志用) */
+    q4_hbuf q4_gdn_S_pool;
+    q4_hbuf q4_gdn_conv[DS4_MAX_LAYER];
+    q4_hbuf q4_qsa_kc[DS4_MAX_LAYER], q4_qsa_vc[DS4_MAX_LAYER];
+    q4_hbuf q4_qsa_ikc[DS4_MAX_LAYER], q4_qsa_ikrem[DS4_MAX_LAYER];
+    q4_hbuf q4_ple_hist;
+    q4_hbuf q4_mtp_kc, q4_mtp_vc, q4_mtp_ikc, q4_mtp_ikrem, q4_mtp_prev_hc;
+    q4_hbuf q4_logits;
+    uint64_t bytes;             /* 检查点占的字节数(日志用) */
 } ckpt;
 enum { CK_PROMPT = 0, CK_END = 1, CK_SLOTS = 2 };
 static ckpt K[CK_SLOTS];
@@ -115,13 +118,37 @@ static uint64_t ckpt_need(const ckpt *k, const ds4_v41_state *st) {
     return need;
 }
 
+static bool hb_ensure(q4_hbuf *b, size_t need, bool grow) {
+    if (!need) return true;
+    if (b->p && b->cap >= need) return true;
+    free(b->p); b->p = NULL; b->cap = 0;
+    const size_t sz = grow ? (need + need / 4u) : need;
+    b->p = (uint8_t *)malloc(sz);
+    if (!b->p) return false;
+    b->cap = sz;
+    return true;
+}
+static bool hb_save_off(q4_hbuf *dst, const ds4_gpu_tensor *src, uint64_t src_off, uint64_t bytes, bool grow) {
+    if (!bytes) return true;
+    if (!src || !hb_ensure(dst, (size_t)bytes, grow)) return false;
+    return ds4_gpu_tensor_read(src, src_off, dst->p, bytes) != 0;
+}
+static bool hb_save(q4_hbuf *dst, const ds4_gpu_tensor *src, uint64_t bytes, bool grow) {
+    return hb_save_off(dst, src, 0u, bytes, grow);
+}
+static bool hb_load(ds4_gpu_tensor *dst, const q4_hbuf *src, uint64_t bytes) {
+    if (!bytes) return true;
+    if (!dst || !src->p || src->cap < (size_t)bytes) return false;
+    return ds4_gpu_tensor_write(dst, 0u, src->p, bytes) != 0;
+}
+
 static uint64_t ckpt_q4_alloc_bytes(const ckpt *k) {
-    uint64_t sum = have(k->logits) + have(k->q4_gdn_S_pool) + have(k->q4_ple_hist) +
-                   have(k->q4_mtp_kc) + have(k->q4_mtp_vc) + have(k->q4_mtp_ikc) +
-                   have(k->q4_mtp_ikrem) + have(k->q4_mtp_prev_hc);
+    uint64_t sum = k->q4_logits.cap + k->q4_gdn_S_pool.cap + k->q4_ple_hist.cap +
+                   k->q4_mtp_kc.cap + k->q4_mtp_vc.cap + k->q4_mtp_ikc.cap +
+                   k->q4_mtp_ikrem.cap + k->q4_mtp_prev_hc.cap;
     for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
-        sum += have(k->q4_gdn_conv[il]) + have(k->q4_qsa_kc[il]) + have(k->q4_qsa_vc[il]) +
-               have(k->q4_qsa_ikc[il]) + have(k->q4_qsa_ikrem[il]);
+        sum += k->q4_gdn_conv[il].cap + k->q4_qsa_kc[il].cap + k->q4_qsa_vc[il].cap +
+               k->q4_qsa_ikc[il].cap + k->q4_qsa_ikrem[il].cap;
     }
     return sum;
 }
@@ -134,8 +161,8 @@ static uint64_t ckpt_q4_need(const ckpt *k, const ds4_v41_state *st) {
     const uint64_t idx_dim = (uint64_t)c->idx_dim;
     const uint64_t ng = (uint64_t)n / ratio;
     uint64_t need = 0;
-#define NEED_EXACT(t, b) do { const uint64_t b_ = (b); if (b_ > have(t)) need += b_; } while (0)
-#define NEED_GROW(t, b)  do { const uint64_t b_ = (b); if (b_ > have(t)) need += b_ + b_ / 2; } while (0)
+#define NEED_EXACT(h, b) do { const uint64_t b_ = (b); if (b_ > (uint64_t)(h).cap) need += b_; } while (0)
+#define NEED_GROW(h, b)  do { const uint64_t b_ = (b); if (b_ > (uint64_t)(h).cap) need += b_ + b_ / 4u; } while (0)
     if (q->gdn_S_pool) NEED_EXACT(k->q4_gdn_S_pool, ds4_gpu_tensor_bytes(q->gdn_S_pool));
     for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
         if (((int)il + 1) % c->full_interval != 0) {
@@ -156,7 +183,7 @@ static uint64_t ckpt_q4_need(const ckpt *k, const ds4_v41_state *st) {
         if (q->mtp_qsa_ikrem) NEED_EXACT(k->q4_mtp_ikrem, ds4_gpu_tensor_bytes(q->mtp_qsa_ikrem));
         if (q->mtp_prev_hc) NEED_EXACT(k->q4_mtp_prev_hc, ds4_gpu_tensor_bytes(q->mtp_prev_hc));
     }
-    NEED_EXACT(k->logits, (uint64_t)DS4_N_VOCAB * 4u);
+    NEED_EXACT(k->q4_logits, (uint64_t)DS4_N_VOCAB * 4u);
 #undef NEED_EXACT
 #undef NEED_GROW
     return need;
@@ -174,12 +201,13 @@ static bool ckpt_q4_save(ckpt *k, const char *what, const ds4_v41_state *st, uin
     const uint64_t ws = ds4_gpu_recommended_max_working_set_bytes();
     if (ws > 0u) {
         const uint64_t slots_used = ckpt_q4_alloc_bytes(&K[0]) + ckpt_q4_alloc_bytes(&K[1]);
-        if (slots_used + need > ws / 6u) {
-            fprintf(stderr, "ds4: [v41] %s检查点要新分 %.0f MB (缓存池 %.0f MB / 上限 %.0f MB), 留内存余量, 这一份不存\n",
-                    what, (double)need / 1048576.0, (double)(slots_used + need) / 1048576.0, (double)(ws / 6u) / 1048576.0);
+        if (slots_used + need > ws / 12u) {
+            fprintf(stderr, "ds4: [v41] %s检查点要新分 %.0f MB (主机缓存池 %.0f MB / 上限 %.0f MB), 留内存余量, 这一份不存\n",
+                    what, (double)need / 1048576.0, (double)(slots_used + need) / 1048576.0, (double)(ws / 12u) / 1048576.0);
             return false;
         }
     }
+    if (!ds4_gpu_synchronize()) return false;
     const uint64_t ratio = (uint64_t)(c->idx_compress_ratio > 0 ? c->idx_compress_ratio : 1);
     const uint64_t idx_dim = (uint64_t)c->idx_dim;
     const uint64_t ng = (uint64_t)n / ratio;
@@ -188,58 +216,57 @@ static bool ckpt_q4_save(ckpt *k, const char *what, const ds4_v41_state *st, uin
     if (q->gdn_S_pool) {
         const ds4_gpu_tensor *gdn_src = (q->gdn_bank && q->gdn_S_alt_pool) ? q->gdn_S_alt_pool : q->gdn_S_pool;
         const uint64_t gb = ds4_gpu_tensor_bytes(gdn_src);
-        ok = ensure_exact(&k->q4_gdn_S_pool, gb) && cp(k->q4_gdn_S_pool, gdn_src, gb);
+        ok = hb_save(&k->q4_gdn_S_pool, gdn_src, gb, false);
         total += gb;
     }
     for (uint32_t il = 0; il < DS4_N_LAYER && ok; il++) {
         if (((int)il + 1) % c->full_interval != 0) {
             if (q->gdn_conv[il]) {
                 const uint64_t cb = ds4_gpu_tensor_bytes(q->gdn_conv[il]);
-                ok = ensure_exact(&k->q4_gdn_conv[il], cb) && cp(k->q4_gdn_conv[il], q->gdn_conv[il], cb);
+                ok = hb_save(&k->q4_gdn_conv[il], q->gdn_conv[il], cb, false);
                 total += cb;
             }
         } else {
             const uint64_t kvb = (uint64_t)n * 512u * 2u;
             const uint64_t ikb = ng * idx_dim * 2u;
-            ok = ensure(&k->q4_qsa_kc[il], kvb) && cp(k->q4_qsa_kc[il], q->qsa_kc[il], kvb) &&
-                 ensure(&k->q4_qsa_vc[il], kvb) && cp(k->q4_qsa_vc[il], q->qsa_vc[il], kvb) &&
-                 ensure(&k->q4_qsa_ikc[il], ikb) && cp(k->q4_qsa_ikc[il], q->qsa_ikc[il], ikb);
+            ok = hb_save(&k->q4_qsa_kc[il], q->qsa_kc[il], kvb, true) &&
+                 hb_save(&k->q4_qsa_vc[il], q->qsa_vc[il], kvb, true) &&
+                 hb_save(&k->q4_qsa_ikc[il], q->qsa_ikc[il], ikb, true);
             total += 2u * kvb + ikb;
             if (ok && q->qsa_ikrem[il]) {
                 const uint64_t rb = ds4_gpu_tensor_bytes(q->qsa_ikrem[il]);
-                ok = ensure_exact(&k->q4_qsa_ikrem[il], rb) && cp(k->q4_qsa_ikrem[il], q->qsa_ikrem[il], rb);
+                ok = hb_save(&k->q4_qsa_ikrem[il], q->qsa_ikrem[il], rb, false);
                 total += rb;
             }
         }
     }
     if (ok && !st->no_engram && q->ple_hist) {
         const uint64_t pb = ds4_gpu_tensor_bytes(q->ple_hist);
-        ok = ensure_exact(&k->q4_ple_hist, pb) && cp(k->q4_ple_hist, q->ple_hist, pb);
+        ok = hb_save(&k->q4_ple_hist, q->ple_hist, pb, false);
         total += pb;
     }
     if (ok && q->mtp_active) {
         const uint64_t mkvb = (uint64_t)q->mtp_n_past * 512u * 2u;
         const uint64_t mikb = ((uint64_t)q->mtp_n_past / ratio) * idx_dim * 2u;
-        ok = ensure(&k->q4_mtp_kc, mkvb) && cp(k->q4_mtp_kc, q->mtp_qsa_kc, mkvb) &&
-             ensure(&k->q4_mtp_vc, mkvb) && cp(k->q4_mtp_vc, q->mtp_qsa_vc, mkvb) &&
-             ensure(&k->q4_mtp_ikc, mikb) && cp(k->q4_mtp_ikc, q->mtp_qsa_ikc, mikb);
+        ok = hb_save(&k->q4_mtp_kc, q->mtp_qsa_kc, mkvb, true) &&
+             hb_save(&k->q4_mtp_vc, q->mtp_qsa_vc, mkvb, true) &&
+             hb_save(&k->q4_mtp_ikc, q->mtp_qsa_ikc, mikb, true);
         total += 2u * mkvb + mikb;
         if (ok && q->mtp_qsa_ikrem) {
             const uint64_t mrb = ds4_gpu_tensor_bytes(q->mtp_qsa_ikrem);
-            ok = ensure_exact(&k->q4_mtp_ikrem, mrb) && cp(k->q4_mtp_ikrem, q->mtp_qsa_ikrem, mrb);
+            ok = hb_save(&k->q4_mtp_ikrem, q->mtp_qsa_ikrem, mrb, false);
             total += mrb;
         }
         if (ok && q->mtp_prev_hc) {
             const uint64_t mhb = ds4_gpu_tensor_bytes(q->mtp_prev_hc);
-            ok = ensure_exact(&k->q4_mtp_prev_hc, mhb) && cp(k->q4_mtp_prev_hc, q->mtp_prev_hc, mhb);
+            ok = hb_save(&k->q4_mtp_prev_hc, q->mtp_prev_hc, mhb, false);
             total += mhb;
         }
     }
     const uint64_t vb = (uint64_t)DS4_N_VOCAB * 4u;
-    if (ok) ok = ensure_exact(&k->logits, vb) && st->logits && ds4_gpu_tensor_copy(k->logits, 0, st->logits, (uint64_t)logit_row * vb, vb);
+    if (ok) ok = st->logits && hb_save_off(&k->q4_logits, st->logits, (uint64_t)logit_row * vb, vb, false);
     total += vb;
-    if (ok && !ds4_gpu_synchronize()) ok = false;
-    if (!ok) { fprintf(stderr, "ds4: [v41] %s检查点存不下(显存), 下一条请求少这一段复用\n", what); return false; }
+    if (!ok) { fprintf(stderr, "ds4: [v41] %s检查点存不下(主机内存), 下一条请求少这一段复用\n", what); return false; }
     k->q4_mode = 1;
     k->q4_has_mtp = q->mtp_active ? 1 : 0;
     k->q4_mtp_has_prev = q->mtp_active ? q->mtp_has_prev : 0;
@@ -249,39 +276,40 @@ static bool ckpt_q4_save(ckpt *k, const char *what, const ds4_v41_state *st, uin
 }
 
 static bool ckpt_q4_restore(ds4_v41_state *st, const ckpt *k, uint32_t np) {
+    if (!qwen4_kv_ensure(st, k->n)) return false;
     ds4_qwen4_state *q = st->q4;
     const ds4_qwen4_cfg *c = &g_ds4_qwen4;
     const uint64_t ratio = (uint64_t)(c->idx_compress_ratio > 0 ? c->idx_compress_ratio : 1);
     const uint64_t idx_dim = (uint64_t)c->idx_dim;
     const uint64_t ng = (uint64_t)k->n / ratio;
     bool ok = true;
-    if (q->gdn_S_pool) ok = cp(q->gdn_S_pool, k->q4_gdn_S_pool, ds4_gpu_tensor_bytes(q->gdn_S_pool));
+    if (q->gdn_S_pool) ok = hb_load(q->gdn_S_pool, &k->q4_gdn_S_pool, ds4_gpu_tensor_bytes(q->gdn_S_pool));
     for (uint32_t il = 0; il < DS4_N_LAYER && ok; il++) {
         if (((int)il + 1) % c->full_interval != 0) {
-            if (q->gdn_conv[il]) ok = cp(q->gdn_conv[il], k->q4_gdn_conv[il], ds4_gpu_tensor_bytes(q->gdn_conv[il]));
+            if (q->gdn_conv[il]) ok = hb_load(q->gdn_conv[il], &k->q4_gdn_conv[il], ds4_gpu_tensor_bytes(q->gdn_conv[il]));
         } else {
             const uint64_t kvb = (uint64_t)k->n * 512u * 2u;
             const uint64_t ikb = ng * idx_dim * 2u;
-            ok = cp(q->qsa_kc[il], k->q4_qsa_kc[il], kvb) &&
-                 cp(q->qsa_vc[il], k->q4_qsa_vc[il], kvb) &&
-                 cp(q->qsa_ikc[il], k->q4_qsa_ikc[il], ikb);
-            if (ok && q->qsa_ikrem[il]) ok = cp(q->qsa_ikrem[il], k->q4_qsa_ikrem[il], ds4_gpu_tensor_bytes(q->qsa_ikrem[il]));
+            ok = hb_load(q->qsa_kc[il], &k->q4_qsa_kc[il], kvb) &&
+                 hb_load(q->qsa_vc[il], &k->q4_qsa_vc[il], kvb) &&
+                 hb_load(q->qsa_ikc[il], &k->q4_qsa_ikc[il], ikb);
+            if (ok && q->qsa_ikrem[il]) ok = hb_load(q->qsa_ikrem[il], &k->q4_qsa_ikrem[il], ds4_gpu_tensor_bytes(q->qsa_ikrem[il]));
         }
     }
-    if (ok && !st->no_engram && q->ple_hist && k->q4_ple_hist)
-        ok = cp(q->ple_hist, k->q4_ple_hist, ds4_gpu_tensor_bytes(q->ple_hist));
+    if (ok && !st->no_engram && q->ple_hist && k->q4_ple_hist.p)
+        ok = hb_load(q->ple_hist, &k->q4_ple_hist, ds4_gpu_tensor_bytes(q->ple_hist));
     if (ok && q->mtp_active) {
         if (!k->q4_has_mtp) return false;
         const uint64_t mkvb = (uint64_t)k->q4_mtp_n_past * 512u * 2u;
         const uint64_t mikb = ((uint64_t)k->q4_mtp_n_past / ratio) * idx_dim * 2u;
-        ok = cp(q->mtp_qsa_kc, k->q4_mtp_kc, mkvb) &&
-             cp(q->mtp_qsa_vc, k->q4_mtp_vc, mkvb) &&
-             cp(q->mtp_qsa_ikc, k->q4_mtp_ikc, mikb);
-        if (ok && q->mtp_qsa_ikrem) ok = cp(q->mtp_qsa_ikrem, k->q4_mtp_ikrem, ds4_gpu_tensor_bytes(q->mtp_qsa_ikrem));
-        if (ok && q->mtp_prev_hc) ok = cp(q->mtp_prev_hc, k->q4_mtp_prev_hc, ds4_gpu_tensor_bytes(q->mtp_prev_hc));
+        ok = hb_load(q->mtp_qsa_kc, &k->q4_mtp_kc, mkvb) &&
+             hb_load(q->mtp_qsa_vc, &k->q4_mtp_vc, mkvb) &&
+             hb_load(q->mtp_qsa_ikc, &k->q4_mtp_ikc, mikb);
+        if (ok && q->mtp_qsa_ikrem) ok = hb_load(q->mtp_qsa_ikrem, &k->q4_mtp_ikrem, ds4_gpu_tensor_bytes(q->mtp_qsa_ikrem));
+        if (ok && q->mtp_prev_hc) ok = hb_load(q->mtp_prev_hc, &k->q4_mtp_prev_hc, ds4_gpu_tensor_bytes(q->mtp_prev_hc));
         if (ok) { q->mtp_n_past = k->q4_mtp_n_past; q->mtp_has_prev = k->q4_mtp_has_prev; }
     }
-    if (ok && k->n == np) { ok = cp(st->logits, k->logits, (uint64_t)DS4_N_VOCAB * 4u); st->last_logit_row = 0; }
+    if (ok && k->n == np) { ok = hb_load(st->logits, &k->q4_logits, (uint64_t)DS4_N_VOCAB * 4u); st->last_logit_row = 0; }
     if (ok && !ds4_gpu_synchronize()) ok = false;
     return ok;
 }

@@ -228,10 +228,10 @@ void qwen4_auto_sidecars(const char *model_path, bool has_explicit_zchain) {
 
 uint32_t qwen4_clamp_ctx_for_mem(uint32_t ctx, uint32_t np, int n_predict) {
 #ifndef DS4_NO_GPU
-    if (n_predict != INT_MAX) return ctx;
+    (void)n_predict;
     const uint64_t ws = ds4_gpu_recommended_max_working_set_bytes();
     if (ws == 0u) return ctx;
-    /* Qwen4 KV + MTP KV (~22,560 B/tok): keep unbounded -n ctx within working set. */
+    /* Qwen4 KV + MTP KV (~22,560 B/tok): keep large ctx within working set. */
     const uint64_t kv_bpt = 22560ull;
     const uint64_t target_kv = ws / 16u;
     uint32_t cap = (uint32_t)(target_kv / kv_bpt);
@@ -242,7 +242,7 @@ uint32_t qwen4_clamp_ctx_for_mem(uint32_t ctx, uint32_t np, int n_predict) {
         static int logged = 0;
         if (!logged) {
             logged = 1;
-            fprintf(stderr, "ds4: [qwen4-metal] 缺省未限生成裁剪 ctx %u → %u (按建议工作集 %.2f GiB 留余量)\n",
+            fprintf(stderr, "ds4: [qwen4-metal] 裁剪上限 ctx %u → %u (按建议工作集 %.2f GiB 留余量)\n",
                     ctx, cap, (double)ws / (1024.0 * 1024.0 * 1024.0));
         }
         return cap;

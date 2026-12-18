@@ -39,7 +39,7 @@ extern ds4_qwen4_weights g_ds4_q4_weights;
 
 #ifndef DS4_NO_GPU
 typedef struct ds4_qwen4_state {
-    uint32_t cap_tok, ctx;
+    uint32_t cap_tok, ctx, kv_cap;
     /* Shared dense buffers inside ds4_v41_state are aliased here for convenience; owned buffers: */
     ds4_gpu_tensor *hn;        /* [cap, hc * E] f32 */
     ds4_gpu_tensor *hc_mid;    /* [cap, hc_lowrank] f32 */
@@ -151,7 +151,9 @@ uint32_t qwen4_clamp_chunk_for_mem(const ds4_model *m, uint32_t ck, uint32_t ctx
 void qwen4_maybe_release_prefill_scratch(void);
 
 #ifndef DS4_NO_GPU
+bool qwen4_state_alloc_kv(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t kv_cap, uint32_t logits_rows);
 bool qwen4_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t logits_rows);
+bool qwen4_kv_ensure(ds4_v41_state *st, uint32_t need_pos);
 void qwen4_state_free(ds4_v41_state *st);
 void qwen4_state_reset(ds4_v41_state *st);
 bool qwen4_forward_body(ds4_engine *e, ds4_v41_state *st);

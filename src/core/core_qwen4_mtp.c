@@ -165,6 +165,7 @@ static bool q4_mtp_prep_vrows(ds4_v41_state *st, uint32_t p0, uint32_t count) {
 bool qwen4_mtp_prefill_chunk(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_t n) {
     ds4_qwen4_state *q = st->q4;
     if (!q || !q->mtp_active || n == 0u) return true;
+    if (!qwen4_kv_ensure(st, q->mtp_n_past + n)) return false;
     const uint64_t hce_bytes = (uint64_t)g_ds4_qwen4.n_hc * DS4_N_EMBD * 4u;
     if (!ds4_gpu_tensor_copy(q->mtp_hc_chain, 0, st->hc, (uint64_t)(n - 1u) * hce_bytes, hce_bytes))
         return false;
@@ -246,7 +247,8 @@ static bool q4_mtp_step0_exec(ds4_engine *e, ds4_v41_state *st, const int32_t *s
         if (!q->mtp_g_step0[m0] || pos0 < q->mtp_g0_lo[m0] || pos0 + m0 - 1u > q->mtp_g0_cap[m0]) {
             if (q->mtp_g_step0[m0]) { ds4_gpu_decode_graph_free(q->mtp_g_step0[m0]); q->mtp_g_step0[m0] = NULL; }
             uint32_t cap = ((pos0 + m0 - 1u) / Q4_MTP_DGRAPH_BUCKET + 1u) * Q4_MTP_DGRAPH_BUCKET - 1u;
-            if (cap >= st->ctx) cap = st->ctx - 1u;
+            const uint32_t lim = q->kv_cap ? q->kv_cap : st->ctx;
+            if (cap >= lim) cap = lim - 1u;
             if (!ds4_gpu_qwen4_graph_scratch_prepare(cap)) return false;
             st->graph = 1; st->graph_pos_lo = pos0; st->graph_pos_cap = cap;
             if (!ds4_gpu_decode_graph_capture_begin()) {
@@ -319,7 +321,8 @@ static bool q4_mtp_chain_exec(ds4_engine *e, ds4_v41_state *st, int32_t tok_in, 
         if (!q->mtp_g_chain || mtp_pos < q->mtp_gc_lo || mtp_pos > q->mtp_gc_cap) {
             if (q->mtp_g_chain) { ds4_gpu_decode_graph_free(q->mtp_g_chain); q->mtp_g_chain = NULL; }
             uint32_t cap = (mtp_pos / Q4_MTP_DGRAPH_BUCKET + 1u) * Q4_MTP_DGRAPH_BUCKET - 1u;
-            if (cap > st->ctx - 1u) cap = st->ctx - 1u;
+            const uint32_t lim = q->kv_cap ? q->kv_cap : st->ctx;
+            if (cap > lim - 1u) cap = lim - 1u;
             if (!ds4_gpu_qwen4_graph_scratch_prepare(cap)) return false;
             st->graph = 1; st->graph_pos_lo = mtp_pos; st->graph_pos_cap = cap;
             if (!ds4_gpu_decode_graph_capture_begin()) {
@@ -414,6 +417,7 @@ int qwen4_mtp_decode_loop(ds4_engine *e, ds4_v41_state *st, ds4_gpu_tensor *am, 
         uint32_t max_k = (rem_pred > 1u && room_ctx > 0u) ? K : 0u;
         if (max_k > rem_pred) max_k = rem_pred;
         if (max_k > room_ctx) max_k = room_ctx;
+        if (!qwen4_kv_ensure(st, st->n_past + 1u + max_k)) { ok = false; break; }
 
         if (max_k == 0u) {
             if (!q4_mtp_sync_ckpt(e, st, fed_out, nf_io ? *nf_io : 0u, &mtp_dirty)) { ok = false; break; }
