@@ -11,6 +11,8 @@ param(
 $ErrorActionPreference = "Stop"
 
 $Repo = "wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF"
+$MsRepo = "wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF"
+$script:UseMs = $false
 $BaseRepo = "Qwen/Qwen4-35B-A3B"
 $Gguf = "Qwen4-35B-A3B-1bit.gguf"
 [int64]$GgufBytes = 12133591328
@@ -91,12 +93,67 @@ function Invoke-Probe {
     Write-Output "sidecar restore $RsDir $scHave"
 }
 
+function Test-CnIp {
+    try {
+        $r = Invoke-WebRequest -Uri "https://myip.ipip.net" -TimeoutSec 3 -UseBasicParsing
+        if ($r.Content -match "来自于：") {
+            return ($r.Content -match "来自于：中国" -and $r.Content -notmatch "香港|澳门|台湾")
+        }
+    } catch { }
+    try {
+        $r = Invoke-WebRequest -Uri "https://www.cloudflare.com/cdn-cgi/trace" -TimeoutSec 3 -UseBasicParsing
+        if ($r.Content -match "(?m)^loc=([A-Z]{2})\r?$") { return ($Matches[1] -eq "CN") }
+    } catch { }
+    try {
+        $r = Invoke-WebRequest -Uri "https://ipinfo.io/country" -TimeoutSec 3 -UseBasicParsing
+        $cc = $r.Content.Trim()
+        if ($cc.Length -eq 2) { return ($cc -eq "CN") }
+    } catch { }
+    try {
+        $null = Invoke-WebRequest -Uri "https://huggingface.co/api/models/$Repo" -TimeoutSec 4 -UseBasicParsing
+        return $false
+    } catch {
+        try {
+            $null = Invoke-WebRequest -Uri "https://modelscope.cn/api/v1/models/$MsRepo" -TimeoutSec 6 -UseBasicParsing
+            return $true
+        } catch { return $false }
+    }
+}
+
+function Resolve-Source {
+    if (-not [string]::IsNullOrWhiteSpace($Endpoint)) {
+        if ($Endpoint -like "*modelscope.cn*") { $script:UseMs = $true; $script:Endpoint = "https://modelscope.cn" }
+        else { $script:UseMs = $false }
+        return
+    }
+    if (Test-CnIp) {
+        try {
+            $null = Invoke-WebRequest -Uri "https://modelscope.cn/api/v1/models/$MsRepo" -TimeoutSec 8 -UseBasicParsing
+            $script:UseMs = $true; $script:Endpoint = "https://modelscope.cn"
+            Write-Host "[youngai] China IP detected, using ModelScope ($MsRepo)"
+            return
+        } catch { }
+    }
+    try {
+        $null = Invoke-WebRequest -Uri "https://huggingface.co/api/models/$Repo" -TimeoutSec 6 -UseBasicParsing
+        $script:UseMs = $false; $script:Endpoint = "https://huggingface.co"
+        return
+    } catch { }
+    try {
+        $null = Invoke-WebRequest -Uri "https://modelscope.cn/api/v1/models/$MsRepo" -TimeoutSec 8 -UseBasicParsing
+        $script:UseMs = $true; $script:Endpoint = "https://modelscope.cn"
+        Write-Host "[youngai] huggingface.co unreachable, switching to ModelScope ($MsRepo)"
+        return
+    } catch { }
+    $script:UseMs = $false; $script:Endpoint = "https://hf-mirror.com"
+}
+
 function Fetch-File([string]$RelPath, [string]$DestPath, [int64]$ExpectedBytes = 0) {
     if ($ExpectedBytes -gt 0 -and (Get-FileSize64 $DestPath) -eq $ExpectedBytes) { return }
     $parent = Split-Path -Parent $DestPath
     if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-    $ep = if ($Endpoint) { $Endpoint.TrimEnd('/') } else { "https://huggingface.co" }
-    $url = "$ep/$Repo/resolve/main/$RelPath"
+    $ep = if ($script:Endpoint) { $script:Endpoint.TrimEnd('/') } else { "https://huggingface.co" }
+    $url = if ($script:UseMs) { "$ep/models/$MsRepo/resolve/master/$RelPath" } else { "$ep/$Repo/resolve/main/$RelPath" }
     $tmp = "$DestPath.partdownload"
     if (Test-Path -LiteralPath $DestPath -PathType Leaf) { Remove-Item -LiteralPath $DestPath -Force }
     if ($ExpectedBytes -gt 0 -and (Test-Path -LiteralPath $tmp -PathType Leaf)) {
@@ -107,6 +164,10 @@ function Fetch-File([string]$RelPath, [string]$DestPath, [int64]$ExpectedBytes =
     $curl = Get-Command "curl.exe" -ErrorAction SilentlyContinue
     if ($curl) {
         & curl.exe -fL --retry 5 --retry-delay 2 -C - -o $tmp $url
+        if ($LASTEXITCODE -eq 33) {
+            if (Test-Path -LiteralPath $tmp -PathType Leaf) { Remove-Item -LiteralPath $tmp -Force }
+            & curl.exe -fL --retry 5 --retry-delay 2 -o $tmp $url
+        }
         if ($LASTEXITCODE -ne 0) { throw "Failed to download $RelPath (curl exit $LASTEXITCODE)" }
     } else {
         Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing
@@ -129,9 +190,26 @@ function Verify-Sha([string]$SumFile, [string]$RelPath, [string]$FilePath) {
 
 function Invoke-Download {
     New-Item -ItemType Directory -Force -Path $ModelDir | Out-Null
-    if ($Endpoint) {
-        $env:HF_ENDPOINT = $Endpoint
-        if ($Endpoint.TrimEnd('/') -ne "https://huggingface.co" -and -not $NoXet) { $env:HF_HUB_DISABLE_XET = "1" }
+    Resolve-Source
+    if ($script:UseMs) {
+        $tree = Invoke-RestMethod -Uri "https://modelscope.cn/api/v1/models/$MsRepo/repo/files?Revision=master&Recursive=True" -TimeoutSec 20
+        foreach ($f in $tree.Data.Files) {
+            if ($f.Type -eq "tree") { continue }
+            $rel = [string]$f.Path
+            if (-not $rel -or $rel -like "bin/*" -or $rel -like "metal/*") { continue }
+            if ($rel -eq $Gguf -or $rel -eq $Ple -or $rel -eq $Vision) { continue }
+            $dst = Join-Path $ModelDir ($rel -replace '/', '\')
+            if ((Get-FileSize64 $dst) -eq [int64]$f.Size -and [int64]$f.Size -gt 0) { continue }
+            Fetch-File $rel $dst ([int64]$f.Size)
+        }
+        Fetch-File $Gguf (Join-Path $ModelDir $Gguf) $GgufBytes
+        Fetch-File $Ple (Join-Path $ModelDir $Ple) $PleBytes
+        Fetch-File $Vision (Join-Path $ModelDir $Vision) $VisionBytes
+        return
+    }
+    if ($script:Endpoint) {
+        $env:HF_ENDPOINT = $script:Endpoint
+        if ($script:Endpoint.TrimEnd('/') -ne "https://huggingface.co" -and -not $NoXet) { $env:HF_HUB_DISABLE_XET = "1" }
     }
     if ($NoXet) { $env:HF_HUB_DISABLE_XET = "1" }
     $env:PYTHONUNBUFFERED = "1"

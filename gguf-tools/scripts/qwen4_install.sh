@@ -4,6 +4,8 @@
 set -uo pipefail
 
 REPO="wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF"
+MS_REPO="wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF"
+USE_MS=0
 BASE_REPO="Qwen/Qwen4-35B-A3B"
 GGUF="Qwen4-35B-A3B-1bit.gguf"
 GGUF_BYTES=12133591328
@@ -202,28 +204,169 @@ check_disk() {
     say "disk ok: $((need / 1000000000)) GB remaining to download, $((free / 1000000000)) GB free"
 }
 
-download() {
-    detect_platform
+is_cn_ip() {
+    local ipip loc cc
+    ipip=$(curl -fsSL -m 3 "https://myip.ipip.net" 2>/dev/null || true)
+    if printf '%s' "$ipip" | grep -q "来自于："; then
+        if printf '%s' "$ipip" | grep -q "来自于：中国" && ! printf '%s' "$ipip" | grep -qE "香港|澳门|台湾"; then
+            return 0
+        fi
+        return 1
+    fi
+    loc=$(curl -fsSL -m 3 "https://www.cloudflare.com/cdn-cgi/trace" 2>/dev/null | sed -n 's/^loc=//p' | tr -d '\r\n')
+    if [ -n "$loc" ]; then
+        [ "$loc" = "CN" ] && return 0 || return 1
+    fi
+    cc=$(curl -fsSL -m 3 "https://ipinfo.io/country" 2>/dev/null | tr -d '[:space:]')
+    if [ "${#cc}" = 2 ]; then
+        [ "$cc" = "CN" ] && return 0 || return 1
+    fi
+    ! curl -sf -m 4 -o /dev/null "https://huggingface.co/api/models/$REPO" && \
+      curl -sf -m 6 -o /dev/null "https://modelscope.cn/api/v1/models/$MS_REPO"
+}
+
+resolve_source() {
     [ -n "$ENDPOINT" ] && export HF_ENDPOINT="$ENDPOINT"
     [ "$NO_XET" = 1 ] && export HF_HUB_DISABLE_XET=1
+    local chosen="${HF_ENDPOINT:-}"
+    case "$chosen" in
+        *modelscope.cn*)
+            USE_MS=1
+            say "using ModelScope ($MS_REPO)"
+            return 0
+            ;;
+        https://*|http://*)
+            USE_MS=0
+            return 0
+            ;;
+    esac
+    if is_cn_ip && curl -sf -m 8 -o /dev/null "https://modelscope.cn/api/v1/models/$MS_REPO"; then
+        USE_MS=1
+        say "China IP detected, using ModelScope ($MS_REPO)"
+    elif curl -sf -m 6 -o /dev/null "https://huggingface.co/api/models/$REPO"; then
+        USE_MS=0
+        export HF_ENDPOINT="https://huggingface.co"
+    elif curl -sf -m 8 -o /dev/null "https://modelscope.cn/api/v1/models/$MS_REPO"; then
+        USE_MS=1
+        say "huggingface.co unreachable, switching to ModelScope ($MS_REPO)"
+    elif curl -sf -m 10 -o /dev/null "https://hf-mirror.com/api/models/$REPO"; then
+        USE_MS=0
+        export HF_ENDPOINT="https://hf-mirror.com"
+        say "huggingface.co unreachable, auto-switching to https://hf-mirror.com"
+    else
+        USE_MS=0
+    fi
+}
+
+ms_download_small_files() {
+    local dest="$1" plat="$2"
+    python3 - "$MS_REPO" "$REPO" "$dest" "$plat" "$GGUF" "$PLE" "$VIS" "$CAL_DIR" <<'PY'
+import concurrent.futures, json, os, sys, urllib.parse, urllib.request
+
+ms_repo, hf_repo, dest, plat, gguf, ple, vis, cal_dir = sys.argv[1:9]
+large = {gguf, ple, vis}
+api_url = f"https://modelscope.cn/api/v1/models/{ms_repo}/repo/files?Revision=master&Recursive=True"
+req = urllib.request.Request(api_url, headers={"User-Agent": "youngai/1.0"})
+with urllib.request.urlopen(req, timeout=20) as r:
+    data = json.load(r)
+files = data.get("Data", {}).get("Files", [])
+todo = []
+for f in files:
+    if f.get("Type") == "tree":
+        continue
+    p = f.get("Path", "")
+    sz = int(f.get("Size", 0) or 0)
+    if not p or p in large:
+        continue
+    if plat == "darwin-arm64" and p in ("bin/ds4", "bin/ds4-server"):
+        continue
+    if plat == "linux-aarch64" and p.startswith("bin/darwin-arm64/"):
+        continue
+    out = os.path.join(dest, p)
+    if os.path.isfile(out) and sz > 0 and os.path.getsize(out) == sz:
+        continue
+    todo.append((p, out, sz))
+
+def fetch_one(item):
+    p, out, sz = item
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    q = urllib.parse.quote(p, safe="/")
+    url = f"https://modelscope.cn/models/{ms_repo}/resolve/master/{q}"
+    tmp = out + ".tmp"
+    for attempt in range(4):
+        try:
+            rq = urllib.request.Request(url, headers={"User-Agent": "youngai/1.0"})
+            with urllib.request.urlopen(rq, timeout=30) as resp, open(tmp, "wb") as fp:
+                while True:
+                    buf = resp.read(262144)
+                    if not buf:
+                        break
+                    fp.write(buf)
+            os.replace(tmp, out)
+            return
+        except Exception:
+            if attempt == 3:
+                raise
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+    done = 0
+    total = len(todo)
+    for _ in ex.map(fetch_one, todo):
+        done += 1
+        if done == 1 or done % 20 == 0 or done == total:
+            print(f"[youngai] synced support files: {done}/{total}", flush=True)
+
+# Best-effort fetch of optional posttrain-cal overlay from hf-mirror if absent on ModelScope
+cal_path = os.path.join(dest, cal_dir)
+if cal_dir and not os.path.isfile(os.path.join(cal_path, "base.fnv")):
+    try:
+        tree_url = f"https://hf-mirror.com/api/models/{hf_repo}/tree/main/{cal_dir}"
+        with urllib.request.urlopen(urllib.request.Request(tree_url, headers={"User-Agent": "youngai/1.0"}), timeout=5) as r:
+            entries = json.load(r)
+        for e in entries:
+            if e.get("type") != "file":
+                continue
+            ep = e.get("path", "")
+            esz = int(e.get("size", 0) or 0)
+            if not ep:
+                continue
+            eout = os.path.join(dest, ep)
+            if os.path.isfile(eout) and esz > 0 and os.path.getsize(eout) == esz:
+                continue
+            os.makedirs(os.path.dirname(eout), exist_ok=True)
+            eu = f"https://hf-mirror.com/{hf_repo}/resolve/main/{urllib.parse.quote(ep, safe='/')}"
+            etmp = eout + ".tmp"
+            with urllib.request.urlopen(urllib.request.Request(eu, headers={"User-Agent": "youngai/1.0"}), timeout=15) as resp, open(etmp, "wb") as fp:
+                fp.write(resp.read())
+            os.replace(etmp, eout)
+    except Exception:
+        pass
+PY
+}
+
+download() {
+    detect_platform
+    resolve_source
     mkdir -p "$MODEL"
-    if [ -z "$ENDPOINT" ] && [ -z "${HF_ENDPOINT:-}" ]; then
-        if ! curl -sf -m 6 -o /dev/null "https://huggingface.co/api/models/$REPO" && \
-           curl -sf -m 10 -o /dev/null "https://hf-mirror.com/api/models/$REPO"; then
-            export HF_ENDPOINT="https://hf-mirror.com"
-            say "huggingface.co unreachable, auto-switching to https://hf-mirror.com"
+    if [ "$USE_MS" = 1 ]; then
+        curl -sf -m 15 -o /dev/null "https://modelscope.cn/api/v1/models/$MS_REPO" \
+            || die "cannot reach https://modelscope.cn within 15s"
+        say "downloading $MS_REPO ($PLAT) → $MODEL (sidecars & binaries via ModelScope)"
+        ms_download_small_files "$MODEL" "$PLAT" \
+            || die "ModelScope metadata/sidecar download failed; rerun to resume"
+    else
+        ensure_hf
+        local ep="${HF_ENDPOINT:-https://huggingface.co}"
+        if [ "$ep" != "https://huggingface.co" ] && [ -z "${HF_HUB_DISABLE_XET:-}" ]; then
+            export HF_HUB_DISABLE_XET=1
         fi
+        curl -sf -m 15 -o /dev/null "$ep/api/models/$REPO" \
+            || die "cannot reach $ep within 15s (network/proxy issue? try --endpoint https://hf-mirror.com)"
+        export PYTHONUNBUFFERED=1 HF_HUB_DISABLE_PROGRESS_BARS=0 TQDM_POSITION=-1 TQDM_MININTERVAL=2
+        say "downloading $REPO ($PLAT) → $MODEL (sidecars & binaries)"
+        "$HF" download "$REPO" --local-dir "$MODEL" "${EXCLUDE_ARGS[@]}" --exclude "$GGUF" --exclude "$PLE" --exclude "$VIS" \
+            || die "download failed; run the same command again to resume"
     fi
-    local ep="${HF_ENDPOINT:-https://huggingface.co}"
-    if [ "$ep" != "https://huggingface.co" ] && [ -z "${HF_HUB_DISABLE_XET:-}" ]; then
-        export HF_HUB_DISABLE_XET=1
-    fi
-    curl -sf -m 15 -o /dev/null "$ep/api/models/$REPO" \
-        || die "cannot reach $ep within 15s (network/proxy issue? try --endpoint https://hf-mirror.com)"
-    export PYTHONUNBUFFERED=1 HF_HUB_DISABLE_PROGRESS_BARS=0 TQDM_POSITION=-1 TQDM_MININTERVAL=2
-    say "downloading $REPO ($PLAT) → $MODEL (sidecars & binaries)"
-    "$HF" download "$REPO" --local-dir "$MODEL" "${EXCLUDE_ARGS[@]}" --exclude "$GGUF" --exclude "$PLE" --exclude "$VIS" \
-        || die "download failed; run the same command again to resume"
     [ -s "$MODEL/SHA256SUMS" ] || die "SHA256SUMS missing from download"
     curl_resume "$GGUF" "$MODEL/$GGUF" "$GGUF_BYTES"
     curl_resume "$PLE" "$MODEL/$PLE" "$PLE_BYTES"
@@ -251,9 +394,13 @@ curl_resume() {
         return 0
     fi
     local ep="${HF_ENDPOINT:-https://huggingface.co}"
-    local url="${ep%/}/${REPO}/resolve/main/${rel}"
-    local auth_args=()
-    [ -n "${HF_TOKEN:-}" ] && auth_args=(-H "Authorization: Bearer ${HF_TOKEN}")
+    local url auth_args=()
+    if [ "$USE_MS" = 1 ]; then
+        url="https://modelscope.cn/models/${MS_REPO}/resolve/master/${rel}"
+    else
+        url="${ep%/}/${REPO}/resolve/main/${rel}"
+        [ -n "${HF_TOKEN:-}" ] && auth_args=(-H "Authorization: Bearer ${HF_TOKEN}")
+    fi
     if [ "$cur" -gt 0 ]; then
         say "resuming $rel from $(awk -v c="$cur" -v e="$expected" 'BEGIN{printf "%.2f / %.2f GB (%.1f%%)", c/1e9, e/1e9, 100.0*c/e}')"
     else
@@ -291,6 +438,9 @@ curl_resume() {
             trap - INT TERM
             say "completed $rel ($(awk -v e="$expected" 'BEGIN{printf "%.2f GB", e/1e9}'))"
             return 0
+        fi
+        if [ "$rc" -eq 33 ]; then
+            rm -f "$tmp"
         fi
         cur=$(fsize "$tmp")
         if [ "$cur" -gt "$expected" ]; then
@@ -438,9 +588,9 @@ probe() {
 }
 
 case "$CMD" in
-    download) detect_platform; ensure_hf; check_disk; download; verify_files; say "downloaded into $DIR";;
+    download) detect_platform; check_disk; download; verify_files; say "downloaded into $DIR";;
     probe)    probe;;
-    install)  preflight; ensure_hf; check_disk; download; verify_files
+    install)  preflight; check_disk; download; verify_files
               say "installed in $DIR"
               [ "$START" = 1 ] && start;;
     start)    preflight; start;;
