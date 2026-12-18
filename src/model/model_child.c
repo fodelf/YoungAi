@@ -57,6 +57,7 @@ static pid_t spawn(const char *const argv[], const char *log_path, bool append, 
     if (pid == 0) {
         setsid();
         if (detach && fork() != 0) _exit(0);
+        if (detach) setpgid(0, 0);
         const int nul = open("/dev/null", O_RDWR);
         const int fd = log_path ? open(log_path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644) : nul;
         if (nul >= 0) dup2(nul, 0);

@@ -225,20 +225,20 @@ function Invoke-Download {
         Fetch-File $Vision (Join-Path $ModelDir $Vision) $VisionBytes
         return
     }
-    $sumFile = Join-Path $ModelDir "SHA256SUMS"
-    Fetch-File "SHA256SUMS" $sumFile
-    foreach ($line in Get-Content -LiteralPath $sumFile) {
-        if ($line -match '^[0-9a-fA-F]{64}\s+\*?\.?/?(.+)$') {
-            $rel = $Matches[1].Trim()
-            if ($rel -like "bin/*" -or $rel -like "metal/*") { continue }
-            $dst = Join-Path $ModelDir ($rel -replace '/', '\')
-            if (Test-Path -LiteralPath $dst) {
-                try { Verify-Sha $sumFile $rel $dst; continue } catch { }
-            }
-            Fetch-File $rel $dst
-            Verify-Sha $sumFile $rel $dst
-        }
+    $ep = if ($script:Endpoint) { $script:Endpoint.TrimEnd('/') } else { "https://huggingface.co" }
+    $tree = Invoke-RestMethod -Uri "$ep/api/models/$Repo/tree/main?recursive=true" -TimeoutSec 20
+    foreach ($f in $tree) {
+        if ($f.type -ne "file") { continue }
+        $rel = [string]$f.path
+        if (-not $rel -or $rel -like "bin/*" -or $rel -like "metal/*") { continue }
+        if ($rel -eq $Gguf -or $rel -eq $Ple -or $rel -eq $Vision) { continue }
+        $dst = Join-Path $ModelDir ($rel -replace '/', '\')
+        if ((Get-FileSize64 $dst) -eq [int64]$f.size -and [int64]$f.size -gt 0) { continue }
+        Fetch-File $rel $dst ([int64]$f.size)
     }
+    Fetch-File $Gguf (Join-Path $ModelDir $Gguf) $GgufBytes
+    Fetch-File $Ple (Join-Path $ModelDir $Ple) $PleBytes
+    Fetch-File $Vision (Join-Path $ModelDir $Vision) $VisionBytes
 }
 
 switch ($Command) {

@@ -255,8 +255,15 @@ static void dl_kill_fn(pid_t pid, const char *cmd, void *ud) {
     char w0[64], w1[64];
     word_base(cmd, 0, w0, sizeof w0);
     word_base(cmd, 1, w1, sizeof w1);   /* hf/modelscope 命令行是 python3 …/bin/hf download …: 第 2 个词是 hf/modelscope */
-    if (is_dl_script(cmd, "hf_install.sh") || is_dl_script(cmd, "qwen4_install.sh") ||
-        (!strcmp(w0, "curl") && strstr(cmd, k->hub)) ||
+    if (is_dl_script(cmd, "hf_install.sh") || is_dl_script(cmd, "qwen4_install.sh")) {
+        pid_t pg = getpgid(pid);
+        if (pg > 1 && pg != getpgrp()) kill(-pg, k->sig);
+        kill(pid, k->sig);
+        k->n++;
+        return;
+    }
+    if ((!strcmp(w0, "curl") && strstr(cmd, k->hub)) ||
+        ((!strcmp(w0, "python3") || !strcmp(w0, "python")) && strstr(cmd, k->hub)) ||
         ((!strcmp(w1, "hf") || !strcmp(w1, "modelscope")) && strstr(cmd, " download ") && strstr(cmd, k->hub))) { kill(pid, k->sig); k->n++; }
 }
 #endif

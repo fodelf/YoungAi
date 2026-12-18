@@ -96,6 +96,9 @@ NO_XET=0
 START=1
 VERIFY_ALL=0
 CHAT_ARGS=()
+AUTO_SOURCE=1
+SOURCES=()
+SRC_IDX=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -249,21 +252,58 @@ preflight() {
     fi
 }
 
-ensure_hf() {
-    if command -v hf >/dev/null 2>&1; then HF=hf; return; fi
-    if [ -x "$HOME/.local/bin/hf" ]; then HF="$HOME/.local/bin/hf"; return; fi
-    HF="$DIR/.hfenv/bin/hf"
-    [ -x "$HF" ] && return
-    say "installing Hugging Face CLI into $DIR/.hfenv"
-    mkdir -p "$DIR"
-    python3 -m venv "$DIR/.hfenv" || die "python3 venv failed (install python3-venv if missing)"
-    if [ -n "$PIP_INDEX" ]; then
-        "$DIR/.hfenv/bin/pip" install -q -i "$PIP_INDEX" -U "huggingface_hub[hf_xet]" \
-            || die "pip install huggingface_hub failed"
-    else
-        "$DIR/.hfenv/bin/pip" install -q -U "huggingface_hub[hf_xet]" \
-            || "$DIR/.hfenv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple -U "huggingface_hub[hf_xet]" \
-            || die "pip install huggingface_hub failed (try --pip-index https://pypi.tuna.tsinghua.edu.cn/simple)"
+adopt_mac_proxy() {
+    [ "$(uname -s)" = "Darwin" ] || return 0
+    if [ -n "${http_proxy:-}${https_proxy:-}${HTTP_PROXY:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ]; then
+        return 0
+    fi
+    local ex=""
+    ex=$(/usr/bin/python3 - <<'PY' 2>/dev/null || true
+import re, shlex, socket, subprocess
+
+try:
+    out = subprocess.check_output(["/usr/bin/scutil", "--proxy"], text=True, timeout=2)
+except Exception:
+    raise SystemExit(0)
+
+def val(k):
+    m = re.search(rf"\b{k}\s*:\s*([^\n]+)", out)
+    return m.group(1).strip() if m else ""
+
+def alive(h, p):
+    try:
+        with socket.create_connection((h, int(p)), timeout=0.3):
+            return True
+    except Exception:
+        return False
+
+cmds = []
+hp, hport = val("HTTPProxy"), val("HTTPPort")
+if val("HTTPEnable") == "1" and hp and hport.isdigit() and alive(hp, hport):
+    u = f"http://{hp}:{hport}"
+    cmds += [f"export http_proxy={shlex.quote(u)}", f"export HTTP_PROXY={shlex.quote(u)}"]
+
+sp, sport = val("HTTPSProxy"), val("HTTPSPort")
+if val("HTTPSEnable") == "1" and sp and sport.isdigit() and alive(sp, sport):
+    u = f"http://{sp}:{sport}"
+    cmds += [f"export https_proxy={shlex.quote(u)}", f"export HTTPS_PROXY={shlex.quote(u)}"]
+elif cmds:
+    u = f"http://{hp}:{hport}"
+    cmds += [f"export https_proxy={shlex.quote(u)}", f"export HTTPS_PROXY={shlex.quote(u)}"]
+
+skp, skport = val("SOCKSProxy"), val("SOCKSPort")
+if not cmds and val("SOCKSEnable") == "1" and skp and skport.isdigit() and alive(skp, skport):
+    u = f"socks5h://{skp}:{skport}"
+    cmds += [f"export all_proxy={shlex.quote(u)}", f"export ALL_PROXY={shlex.quote(u)}"]
+
+if cmds:
+    cmds += ['export no_proxy="127.0.0.1,localhost,::1"', 'export NO_PROXY="127.0.0.1,localhost,::1"']
+    print("; ".join(cmds))
+PY
+)
+    if [ -n "$ex" ]; then
+        eval "$ex"
+        say "using system proxy (${https_proxy:-${http_proxy:-${all_proxy:-}}})"
     fi
 }
 
@@ -346,12 +386,13 @@ curl_resume() {
     else
         say "downloading $rel ($(awk -v e="$expected" 'BEGIN{printf "%.2f GB", e/1e9}'))"
     fi
-    local attempt=1 cpid="" ppid="" stop=0
-    trap 'stop=1; [ -n "$ppid" ] && kill "$ppid" 2>/dev/null || true; [ -n "$cpid" ] && kill "$cpid" 2>/dev/null || true; trap - INT TERM; return 143 2>/dev/null || exit 143' INT TERM
-    while [ "$attempt" -le 8 ]; do
-        [ "$stop" = 1 ] && { trap - INT TERM; return 143; }
+    local attempt=1 max_attempts=10 src_fails=0 cpid="" ppid="" stop=0 errf="$tmp.err"
+    trap 'stop=1; [ -n "$ppid" ] && kill "$ppid" 2>/dev/null || true; [ -n "$cpid" ] && kill "$cpid" 2>/dev/null || true; rm -f "$errf"; exit 143' INT TERM
+    while [ "$attempt" -le "$max_attempts" ]; do
+        [ "$stop" = 1 ] && { rm -f "$errf"; exit 143; }
+        rm -f "$errf"
         curl -fL -sS --connect-timeout 20 --speed-limit 10240 --speed-time 30 -C - \
-            ${auth_args[@]+"${auth_args[@]}"} -o "$tmp" "$url" &
+            ${auth_args[@]+"${auth_args[@]}"} -o "$tmp" "$url" 2>"$errf" &
         cpid=$!
         (
             prev=$(fsize "$tmp")
@@ -372,7 +413,12 @@ curl_resume() {
         kill "$ppid" 2>/dev/null || true
         wait "$ppid" 2>/dev/null || true
         cpid=""; ppid=""
-        [ "$stop" = 1 ] && { trap - INT TERM; return 143; }
+        local errmsg=""
+        if [ -s "$errf" ]; then
+            errmsg=$(tr '\r\n' '  ' <"$errf" | sed 's/  */ /g; s/^ //; s/ $//' | head -c 220)
+        fi
+        rm -f "$errf"
+        [ "$stop" = 1 ] && { trap - INT TERM; exit 143; }
         if [ "$rc" -eq 0 ] && [ "$(fsize "$tmp")" = "$expected" ]; then
             mv -f "$tmp" "$dest"
             trap - INT TERM
@@ -389,12 +435,26 @@ curl_resume() {
             trap - INT TERM
             return 0
         fi
-        say "transfer interrupted ($rel, retry $attempt/8 from $(awk -v c="$cur" 'BEGIN{printf "%.1f MB", c/1e6}'))..."
+        say "transfer interrupted ($rel, attempt $attempt/$max_attempts, rc=$rc${errmsg:+, $errmsg}, at $(awk -v c="$cur" 'BEGIN{printf "%.1f MB", c/1e6}'))..."
+        src_fails=$((src_fails + 1))
+        if [ "$AUTO_SOURCE" = 1 ] && [ "${#SOURCES[@]}" -gt 1 ] && [ "$src_fails" -ge 2 ]; then
+            SRC_IDX=$(( (SRC_IDX + 1) % ${#SOURCES[@]} ))
+            select_source "${SOURCES[$SRC_IDX]}" "transfer failed, switching"
+            auth_args=()
+            if [ "$USE_MS" = 1 ]; then
+                url="https://modelscope.cn/models/${MS_REPO}/resolve/master/${rel}"
+            else
+                ep="${HF_ENDPOINT:-https://huggingface.co}"
+                url="${ep%/}/${REPO}/resolve/main/${rel}"
+                [ -n "${HF_TOKEN:-}" ] && auth_args=(-H "Authorization: Bearer ${HF_TOKEN}")
+            fi
+            src_fails=0
+        fi
         attempt=$((attempt + 1))
         sleep 3
     done
     trap - INT TERM
-    die "download of $rel failed after 8 attempts; rerun to resume from $(awk -v c="$(fsize "$tmp")" 'BEGIN{printf "%.1f MB", c/1e6}')"
+    die "download of $rel failed after $max_attempts attempts${errmsg:+ ($errmsg)}; rerun to resume from $(awk -v c="$(fsize "$tmp")" 'BEGIN{printf "%.1f MB", c/1e6}')"
 }
 
 check_sha_entry() {
@@ -416,8 +476,8 @@ merge_parts() {
         p=$(part_name "$i")
         local pbytes=$(( PART_BASE + (i <= PART_EXTRA ? 1 : 0) ))
         say "② base part $i/$NPART"
-        curl_resume "$p" "$MODEL/$p" "$pbytes"
-        check_sha_entry "$MODEL/SHA256SUMS" "$p" "$MODEL/$p"
+        curl_resume "$p" "$MODEL/$p" "$pbytes" || return $?
+        check_sha_entry "$MODEL/SHA256SUMS" "$p" "$MODEL/$p" || return $?
         cat "$MODEL/$p" >>"$out" || die "cannot append $p (disk full?)"
         echo "$i" >"$prog"
         rm -f "$MODEL/$p"
@@ -431,11 +491,16 @@ merge_engram() {
     if engram_ok; then say "③ DSE4 v2 Engram tables already present in $ENGRAM, skipping"; return; fi
     mkdir -p "$ENGRAM"
     say "③ downloading SHA256SUMS.engram4"
-    if [ "$USE_MS" = 1 ]; then
-        curl -fsSL "https://modelscope.cn/models/${MS_REPO}/resolve/master/SHA256SUMS.engram4" -o "$ENGRAM/SHA256SUMS.engram4" \
+    if [ -s "$MODEL/SHA256SUMS.engram4" ]; then
+        cp -f "$MODEL/SHA256SUMS.engram4" "$ENGRAM/SHA256SUMS.engram4"
+    elif [ "$USE_MS" = 1 ]; then
+        curl -fsSL --retry 2 "https://modelscope.cn/models/${MS_REPO}/resolve/master/SHA256SUMS.engram4" -o "$ENGRAM/SHA256SUMS.engram4" \
             || die "download of SHA256SUMS.engram4 failed"
     else
-        "$HF" download "$REPO" "SHA256SUMS.engram4" --local-dir "$ENGRAM" >/dev/null || die "download of SHA256SUMS.engram4 failed"
+        local ep="${HF_ENDPOINT:-https://huggingface.co}" auth_args=()
+        [ -n "${HF_TOKEN:-}" ] && auth_args=(-H "Authorization: Bearer ${HF_TOKEN}")
+        curl -fsSL --retry 2 ${auth_args[@]+"${auth_args[@]}"} "${ep%/}/${REPO}/resolve/main/SHA256SUMS.engram4" -o "$ENGRAM/SHA256SUMS.engram4" \
+            || die "download of SHA256SUMS.engram4 failed"
     fi
     local idx fname out prog k i p
     for idx in 0 1; do
@@ -454,8 +519,8 @@ merge_engram() {
             p=$(engram_part_name "$idx" "$i")
             local ebytes=$(( (i == 1 ? ENGRAM_HDR_BYTES : 0) + ${ENGRAM_PART_BASE[$idx]} + (i <= ${ENGRAM_PART_EXTRA[$idx]} ? ENGRAM_ROW_BYTES : 0) ))
             say "③ $fname part $i/$ENGRAM_NPART"
-            curl_resume "$p" "$ENGRAM/$p" "$ebytes"
-            check_sha_entry "$ENGRAM/SHA256SUMS.engram4" "$p" "$ENGRAM/$p"
+            curl_resume "$p" "$ENGRAM/$p" "$ebytes" || return $?
+            check_sha_entry "$ENGRAM/SHA256SUMS.engram4" "$p" "$ENGRAM/$p" || return $?
             cat "$ENGRAM/$p" >>"$out" || die "cannot append $p (disk full?)"
             echo "$i" >"$prog"
             rm -f "$ENGRAM/$p"
@@ -487,78 +552,158 @@ is_cn_ip() {
       curl -sf -m 6 -o /dev/null "https://modelscope.cn/api/v1/models/$MS_REPO"
 }
 
+select_source() {
+    local src="$1" why="${2:-}"
+    case "$src" in
+        ms)
+            USE_MS=1
+            export HF_ENDPOINT="https://modelscope.cn"
+            if [ -n "$why" ]; then
+                say "$why: using ModelScope ($MS_REPO)"
+            else
+                say "source: ModelScope ($MS_REPO)"
+            fi
+            ;;
+        hf:*)
+            USE_MS=0
+            export HF_ENDPOINT="${src#hf:}"
+            [ "$HF_ENDPOINT" != "https://huggingface.co" ] && [ -z "${HF_HUB_DISABLE_XET:-}" ] && export HF_HUB_DISABLE_XET=1
+            if [ -n "$why" ]; then
+                say "$why: using $HF_ENDPOINT ($REPO)"
+            else
+                say "source: $HF_ENDPOINT ($REPO)"
+            fi
+            ;;
+    esac
+}
+
+probe_source() {
+    local src="$1" url="" auth=()
+    case "$src" in
+        ms)
+            url="https://modelscope.cn/api/v1/models/$MS_REPO"
+            ;;
+        hf:*)
+            url="${src#hf:}/api/models/$REPO"
+            [ -n "${HF_TOKEN:-}" ] && auth=(-H "Authorization: Bearer ${HF_TOKEN}")
+            ;;
+        *) return 1;;
+    esac
+    curl -sfL --retry 2 --retry-delay 1 --connect-timeout 6 -m 10 -o /dev/null \
+        ${auth[@]+"${auth[@]}"} "$url"
+}
+
 resolve_source() {
+    adopt_mac_proxy
     [ -n "$ENDPOINT" ] && export HF_ENDPOINT="$ENDPOINT"
     [ "$NO_XET" = 1 ] && export HF_HUB_DISABLE_XET=1
     local chosen="${HF_ENDPOINT:-}"
     case "$chosen" in
         *modelscope.cn*)
-            USE_MS=1
-            say "using ModelScope ($MS_REPO)"
+            AUTO_SOURCE=0
+            SOURCES=("ms")
+            SRC_IDX=0
+            select_source "ms"
             return 0
             ;;
         https://*|http://*)
-            USE_MS=0
+            AUTO_SOURCE=0
+            SOURCES=("hf:${chosen%/}")
+            SRC_IDX=0
+            select_source "${SOURCES[0]}"
             return 0
             ;;
     esac
-    if is_cn_ip && curl -sf -m 8 -o /dev/null "https://modelscope.cn/api/v1/models/$MS_REPO"; then
-        USE_MS=1
-        say "China IP detected, using ModelScope ($MS_REPO)"
-    elif curl -sf -m 6 -o /dev/null "https://huggingface.co/api/models/$REPO"; then
-        USE_MS=0
-        export HF_ENDPOINT="https://huggingface.co"
-    elif curl -sf -m 8 -o /dev/null "https://modelscope.cn/api/v1/models/$MS_REPO"; then
-        USE_MS=1
-        say "huggingface.co unreachable, switching to ModelScope ($MS_REPO)"
-    elif curl -sf -m 10 -o /dev/null "https://hf-mirror.com/api/models/$REPO"; then
-        USE_MS=0
-        export HF_ENDPOINT="https://hf-mirror.com"
-        say "huggingface.co unreachable, auto-switching to https://hf-mirror.com"
+    AUTO_SOURCE=1
+    if is_cn_ip; then
+        SOURCES=("ms" "hf:https://hf-mirror.com" "hf:https://huggingface.co")
+        say "China IP detected; trying ModelScope first"
     else
-        USE_MS=0
+        SOURCES=("hf:https://huggingface.co" "ms" "hf:https://hf-mirror.com")
     fi
+    local i=0 src
+    for src in "${SOURCES[@]}"; do
+        if probe_source "$src"; then
+            SRC_IDX=$i
+            if [ "$i" -gt 0 ]; then
+                select_source "$src" "primary source unreachable, switched"
+            else
+                select_source "$src"
+            fi
+            return 0
+        fi
+        i=$((i + 1))
+    done
+    SRC_IDX=0
+    select_source "${SOURCES[0]}" "probe timed out, trying anyway"
 }
 
-ms_download_small_files() {
-    local dest="$1" plat="$2"
-    python3 - "$MS_REPO" "$REPO" "$dest" "$plat" "$VISION" "$POSTTRAIN_CAL" <<'PY'
+hf_download_small_files() {
+    local dest="$1" plat="$2" ep="${HF_ENDPOINT:-https://huggingface.co}" pypid=""
+    trap '[ -n "$pypid" ] && kill "$pypid" 2>/dev/null || true; exit 143' INT TERM
+    python3 - "${ep%/}" "$REPO" "$dest" "$plat" "$VISION" <<'PY' &
 import concurrent.futures, json, os, re, sys, urllib.parse, urllib.request
 
-ms_repo, hf_repo, dest, plat, vision, cal_dir = sys.argv[1:7]
+ep, hf_repo, dest, plat, vision = sys.argv[1:6]
 part_re = re.compile(r"\.part\d+-of-\d+$")
-api_url = f"https://modelscope.cn/api/v1/models/{ms_repo}/repo/files?Revision=master&Recursive=True"
-req = urllib.request.Request(api_url, headers={"User-Agent": "youngai/1.0"})
-with urllib.request.urlopen(req, timeout=20) as r:
-    data = json.load(r)
-files = data.get("Data", {}).get("Files", [])
+token = os.environ.get("HF_TOKEN", "")
+
+class Redirect308(urllib.request.HTTPRedirectHandler):
+    def http_error_308(self, req, fp, code, msg, headers):
+        return self.http_error_302(req, fp, 307, msg, headers)
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        nreq = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if nreq is not None and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            nreq.headers.pop("Authorization", None)
+        return nreq
+
+opener = urllib.request.build_opener(Redirect308())
+hdrs = {"User-Agent": "youngai/1.0"}
+if token:
+    hdrs["Authorization"] = f"Bearer {token}"
+
+files = []
+next_url = f"{ep}/api/models/{hf_repo}/tree/main?recursive=true"
+while next_url:
+    req = urllib.request.Request(next_url, headers=hdrs)
+    with opener.open(req, timeout=20) as r:
+        batch = json.load(r)
+        link = r.headers.get("Link", "")
+    files.extend(batch)
+    m = re.search(r'<([^>]+)>;\s*rel="next"', link)
+    next_url = m.group(1) if m else ""
+
 todo = []
 for f in files:
-    if f.get("Type") == "tree":
+    if f.get("type") != "file":
         continue
-    p = f.get("Path", "")
-    sz = int(f.get("Size", 0) or 0)
+    p = f.get("path", "")
+    sz = int(f.get("size", 0) or 0)
     if not p or p == vision or part_re.search(p):
         continue
     if plat == "darwin-arm64" and p in ("bin/ds4", "bin/ds4-server"):
         continue
-    if plat == "linux-aarch64" and p.startswith("bin/darwin-arm64/"):
+    if plat == "linux-aarch64" and (p.startswith("bin/darwin-arm64/") or p.startswith("metal/")):
         continue
     out = os.path.join(dest, p)
     if os.path.isfile(out) and sz > 0 and os.path.getsize(out) == sz:
         continue
     todo.append((p, out, sz))
 
+if not todo:
+    print("[youngai] support files already up to date", flush=True)
+    raise SystemExit(0)
+
 def fetch_one(item):
     p, out, sz = item
     os.makedirs(os.path.dirname(out), exist_ok=True)
     q = urllib.parse.quote(p, safe="/")
-    url = f"https://modelscope.cn/models/{ms_repo}/resolve/master/{q}"
+    url = f"{ep}/{hf_repo}/resolve/main/{q}"
     tmp = out + ".tmp"
     for attempt in range(4):
         try:
-            rq = urllib.request.Request(url, headers={"User-Agent": "youngai/1.0"})
-            with urllib.request.urlopen(rq, timeout=30) as resp, open(tmp, "wb") as fp:
+            rq = urllib.request.Request(url, headers=hdrs)
+            with opener.open(rq, timeout=30) as resp, open(tmp, "wb") as fp:
                 while True:
                     buf = resp.read(262144)
                     if not buf:
@@ -577,12 +722,86 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
         done += 1
         if done == 1 or done % 20 == 0 or done == total:
             print(f"[youngai] synced support files: {done}/{total}", flush=True)
+PY
+    pypid=$!
+    wait "$pypid"
+    local rc=$?
+    trap - INT TERM
+    return "$rc"
+}
+
+ms_download_small_files() {
+    local dest="$1" plat="$2" pypid=""
+    trap '[ -n "$pypid" ] && kill "$pypid" 2>/dev/null || true; exit 143' INT TERM
+    python3 - "$MS_REPO" "$REPO" "$dest" "$plat" "$VISION" "$POSTTRAIN_CAL" <<'PY' &
+import concurrent.futures, json, os, re, sys, urllib.parse, urllib.request
+
+class Redirect308(urllib.request.HTTPRedirectHandler):
+    def http_error_308(self, req, fp, code, msg, headers):
+        return self.http_error_302(req, fp, 307, msg, headers)
+
+opener = urllib.request.build_opener(Redirect308())
+ms_repo, hf_repo, dest, plat, vision, cal_dir = sys.argv[1:7]
+part_re = re.compile(r"\.part\d+-of-\d+$")
+api_url = f"https://modelscope.cn/api/v1/models/{ms_repo}/repo/files?Revision=master&Recursive=True"
+req = urllib.request.Request(api_url, headers={"User-Agent": "youngai/1.0"})
+with opener.open(req, timeout=20) as r:
+    data = json.load(r)
+files = data.get("Data", {}).get("Files", [])
+todo = []
+for f in files:
+    if f.get("Type") == "tree":
+        continue
+    p = f.get("Path", "")
+    sz = int(f.get("Size", 0) or 0)
+    if not p or p == vision or part_re.search(p):
+        continue
+    if plat == "darwin-arm64" and p in ("bin/ds4", "bin/ds4-server"):
+        continue
+    if plat == "linux-aarch64" and (p.startswith("bin/darwin-arm64/") or p.startswith("metal/")):
+        continue
+    out = os.path.join(dest, p)
+    if os.path.isfile(out) and sz > 0 and os.path.getsize(out) == sz:
+        continue
+    todo.append((p, out, sz))
+
+def fetch_one(item):
+    p, out, sz = item
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    q = urllib.parse.quote(p, safe="/")
+    url = f"https://modelscope.cn/models/{ms_repo}/resolve/master/{q}"
+    tmp = out + ".tmp"
+    for attempt in range(4):
+        try:
+            rq = urllib.request.Request(url, headers={"User-Agent": "youngai/1.0"})
+            with opener.open(rq, timeout=30) as resp, open(tmp, "wb") as fp:
+                while True:
+                    buf = resp.read(262144)
+                    if not buf:
+                        break
+                    fp.write(buf)
+            os.replace(tmp, out)
+            return
+        except Exception:
+            if attempt == 3:
+                raise
+
+if not todo:
+    print("[youngai] support files already up to date", flush=True)
+else:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+        done = 0
+        total = len(todo)
+        for _ in ex.map(fetch_one, todo):
+            done += 1
+            if done == 1 or done % 20 == 0 or done == total:
+                print(f"[youngai] synced support files: {done}/{total}", flush=True)
 
 cal_path = os.path.join(dest, cal_dir)
 if cal_dir and not os.path.isfile(os.path.join(cal_path, "base.fnv")):
     try:
         tree_url = f"https://hf-mirror.com/api/models/{hf_repo}/tree/main/{cal_dir}"
-        with urllib.request.urlopen(urllib.request.Request(tree_url, headers={"User-Agent": "youngai/1.0"}), timeout=5) as r:
+        with opener.open(urllib.request.Request(tree_url, headers={"User-Agent": "youngai/1.0"}), timeout=5) as r:
             entries = json.load(r)
         for e in entries:
             if e.get("type") != "file":
@@ -597,46 +816,57 @@ if cal_dir and not os.path.isfile(os.path.join(cal_path, "base.fnv")):
             os.makedirs(os.path.dirname(eout), exist_ok=True)
             eu = f"https://hf-mirror.com/{hf_repo}/resolve/main/{urllib.parse.quote(ep, safe='/')}"
             etmp = eout + ".tmp"
-            with urllib.request.urlopen(urllib.request.Request(eu, headers={"User-Agent": "youngai/1.0"}), timeout=15) as resp, open(etmp, "wb") as fp:
+            with opener.open(urllib.request.Request(eu, headers={"User-Agent": "youngai/1.0"}), timeout=15) as resp, open(etmp, "wb") as fp:
                 fp.write(resp.read())
             os.replace(etmp, eout)
     except Exception:
         pass
 PY
+    pypid=$!
+    wait "$pypid"
+    local rc=$?
+    trap - INT TERM
+    return "$rc"
+}
+
+sync_small_files() {
+    if [ "$USE_MS" = 1 ]; then
+        say "① $MS_REPO ($PLAT): binaries, sidecars, docs → $MODEL (via ModelScope)"
+        ms_download_small_files "$MODEL" "$PLAT"
+    else
+        local ep="${HF_ENDPOINT:-https://huggingface.co}"
+        say "① $REPO ($PLAT): binaries, sidecars, docs → $MODEL (via $ep)"
+        hf_download_small_files "$MODEL" "$PLAT"
+    fi
 }
 
 download() {
     detect_platform
     resolve_source
     mkdir -p "$MODEL"
-    if [ "$USE_MS" = 1 ]; then
-        curl -sf -m 15 -o /dev/null "https://modelscope.cn/api/v1/models/$MS_REPO" \
-            || die "cannot reach https://modelscope.cn within 15s"
-        say "① $MS_REPO ($PLAT): binaries, sidecars, docs → $MODEL (via ModelScope)"
-        ms_download_small_files "$MODEL" "$PLAT" \
-            || die "ModelScope metadata/sidecar download failed; rerun to resume"
-    else
-        ensure_hf
-        local ep="${HF_ENDPOINT:-https://huggingface.co}"
-        if [ "$ep" != "https://huggingface.co" ] && [ -z "${HF_HUB_DISABLE_XET:-}" ]; then
-            export HF_HUB_DISABLE_XET=1
+    local ok=0 nsrc="${#SOURCES[@]}" tries=0
+    while [ "$tries" -lt "$nsrc" ]; do
+        if sync_small_files; then
+            ok=1
+            break
         fi
-        curl -sf -m 15 -o /dev/null "$ep/api/models/$REPO" \
-            || die "cannot reach $ep within 15s (network/proxy issue? try --endpoint https://hf-mirror.com)"
-        export PYTHONUNBUFFERED=1 HF_HUB_DISABLE_PROGRESS_BARS=0 TQDM_POSITION=-1 TQDM_MININTERVAL=2
-        say "① $REPO ($PLAT): binaries, sidecars, docs → $MODEL"
-        "$HF" download "$REPO" --local-dir "$MODEL" "${EXCLUDE_ARGS[@]}" --exclude "$VISION" \
-            || die "download failed; run the same command again to resume"
-    fi
+        tries=$((tries + 1))
+        if [ "$AUTO_SOURCE" != 1 ] || [ "$tries" -ge "$nsrc" ]; then
+            break
+        fi
+        SRC_IDX=$(( (SRC_IDX + 1) % nsrc ))
+        select_source "${SOURCES[$SRC_IDX]}" "metadata/sidecar sync failed, switching"
+    done
+    [ "$ok" = 1 ] || die "metadata/sidecar download failed (${HF_ENDPOINT:-source}); check network/proxy or choose another source"
     [ -s "$MODEL/SHA256SUMS" ] || die "SHA256SUMS missing from download"
-    curl_resume "$VISION" "$MODEL/$VISION" "$VISION_BYTES"
+    curl_resume "$VISION" "$MODEL/$VISION" "$VISION_BYTES" || return $?
     [ -x "$BIN_DIR/ds4" ] || chmod +x "$BIN_DIR/ds4" 2>/dev/null || true
     [ -x "$BIN_DIR/ds4-server" ] || chmod +x "$BIN_DIR/ds4-server" 2>/dev/null || true
     if [ "$PLAT" = "darwin-arm64" ] && command -v xattr >/dev/null 2>&1; then
         xattr -dr com.apple.quarantine "$BIN_DIR" 2>/dev/null || true
     fi
-    merge_parts
-    merge_engram
+    merge_parts || return $?
+    merge_engram || return $?
 }
 
 verify_files() {
