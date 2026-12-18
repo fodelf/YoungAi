@@ -21,8 +21,11 @@ struct ds4_wv {
     char allowed_origin[128];
     bool devtools;
     bool terminated;
+    bool closing_confirmed;
     ds4_wv_msg_fn on_msg;
     void *on_msg_ud;
+    ds4_wv_before_close_fn on_before_close;
+    void *on_before_close_ud;
     ds4_wv_close_fn on_close;
     void *on_close_ud;
 };
@@ -70,11 +73,28 @@ struct ds4_wv {
 @property (nonatomic, strong) NSMutableArray<DS4PopupDelegate *> *popupDelegates;
 @end
 
+static bool confirm_close_if_needed(struct ds4_wv *w) {
+    if (!w || w->terminated || w->closing_confirmed || !w->on_before_close) return true;
+    if (!w->on_before_close(w, w->on_before_close_ud)) return false;
+    w->closing_confirmed = true;
+    return true;
+}
+
 @implementation DS4MacDelegate
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
     (void)sender;
     return YES;
+}
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+    (void)sender;
+    return confirm_close_if_needed(self.wv) ? NSTerminateNow : NSTerminateCancel;
+}
+
+- (BOOL)windowShouldClose:(NSWindow *)sender {
+    (void)sender;
+    return confirm_close_if_needed(self.wv) ? YES : NO;
 }
 
 - (void)windowWillClose:(NSNotification *)note {
@@ -329,6 +349,7 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
         if (!w) { snprintf(err, err_len, "out of memory"); return NULL; }
         w->devtools = cfg->devtools;
         w->on_msg = cfg->on_msg; w->on_msg_ud = cfg->on_msg_ud;
+        w->on_before_close = cfg->on_before_close; w->on_before_close_ud = cfg->on_before_close_ud;
         w->on_close = cfg->on_close; w->on_close_ud = cfg->on_close_ud;
         w->popups = [NSMutableArray array];
         snprintf(w->allowed_origin, sizeof w->allowed_origin, "%s",
@@ -487,6 +508,20 @@ void ds4_wv_open_devtools(ds4_wv *w) {
 #pragma clang diagnostic pop
             }
         } @catch (NSException *ex) { (void)ex; }
+    }
+}
+
+bool ds4_wv_confirm(ds4_wv *w, const char *title, const char *message,
+                    const char *ok_label, const char *cancel_label) {
+    (void)w;
+    @autoreleasepool {
+        NSAlert *a = [NSAlert new];
+        a.alertStyle = NSAlertStyleWarning;
+        a.messageText = title ? [NSString stringWithUTF8String:title] : @"YoungAi";
+        a.informativeText = message ? [NSString stringWithUTF8String:message] : @"";
+        [a addButtonWithTitle:ok_label ? [NSString stringWithUTF8String:ok_label] : @"OK"];
+        [a addButtonWithTitle:cancel_label ? [NSString stringWithUTF8String:cancel_label] : @"Cancel"];
+        return [a runModal] == NSAlertFirstButtonReturn;
     }
 }
 

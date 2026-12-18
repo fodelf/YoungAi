@@ -10,6 +10,7 @@
 typedef struct ds4_wv ds4_wv;
 
 typedef void (*ds4_wv_msg_fn)(ds4_wv *w, const char *msg, void *ud);
+typedef bool (*ds4_wv_before_close_fn)(ds4_wv *w, void *ud);
 typedef void (*ds4_wv_close_fn)(ds4_wv *w, void *ud);
 typedef void (*ds4_wv_task_fn)(ds4_wv *w, void *ud);
 
@@ -23,6 +24,8 @@ typedef struct {
     bool devtools;
     ds4_wv_msg_fn on_msg;
     void *on_msg_ud;
+    ds4_wv_before_close_fn on_before_close;
+    void *on_before_close_ud;
     ds4_wv_close_fn on_close;
     void *on_close_ud;
 } ds4_wv_cfg;
@@ -46,6 +49,8 @@ void ds4_wv_set_html(ds4_wv *w, const char *html, const char *base_url);
 void ds4_wv_eval(ds4_wv *w, const char *js);
 void ds4_wv_reload(ds4_wv *w);
 void ds4_wv_open_devtools(ds4_wv *w);
+bool ds4_wv_confirm(ds4_wv *w, const char *title, const char *message,
+                    const char *ok_label, const char *cancel_label);
 bool ds4_wv_open_external(const char *url);
 
 #endif

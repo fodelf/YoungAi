@@ -346,6 +346,22 @@ static void on_wv_msg(ds4_wv *w, const char *msg, void *ud) {
     }
 }
 
+static bool on_wv_before_close(ds4_wv *w, void *ud) {
+    ds4_app *app = (ds4_app *)ud;
+    if (!app || app->cancel || app->restart_after_exit || app->opts.remote_url[0] || app->backend.port <= 0)
+        return true;
+    if (!ds4_client_backend_downloading(app->backend.port, 500))
+        return true;
+    if (!ds4_wv_confirm(w,
+                        "模型正在下载",
+                        "当前有模型正在下载，关闭客户端将中断本次下载（已下载进度会保留，下次可继续下载）。确定要关闭吗？",
+                        "中断并关闭",
+                        "继续下载"))
+        return false;
+    ds4_client_backend_cancel_download(app->backend.port, 5000);
+    return true;
+}
+
 static void on_wv_close(ds4_wv *w, void *ud) { (void)w; ((ds4_app *)ud)->cancel = 1; }
 static void ui_apply_activate(ds4_wv *w, void *ud) { (void)ud; ds4_wv_activate(w); }
 static void on_instance_activate(void *ud) {
@@ -417,7 +433,9 @@ int main(int argc, char **argv) {
         .title = app.opts.title, .data_dir = app.data_dir[0] ? app.data_dir : NULL,
         .icon_path = icon[0] ? icon : NULL, .allowed_origin = origin,
         .width = app.opts.width, .height = app.opts.height, .devtools = app.opts.devtools,
-        .on_msg = on_wv_msg, .on_msg_ud = &app, .on_close = on_wv_close, .on_close_ud = &app
+        .on_msg = on_wv_msg, .on_msg_ud = &app,
+        .on_before_close = on_wv_before_close, .on_before_close_ud = &app,
+        .on_close = on_wv_close, .on_close_ud = &app
     };
 
     app.wv = ds4_wv_create(&cfg, err, sizeof err);

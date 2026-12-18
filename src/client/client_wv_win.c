@@ -43,8 +43,11 @@ struct ds4_wv {
     bool devtools;
     bool ready;
     bool terminated;
+    bool closing_confirmed;
     ds4_wv_msg_fn on_msg;
     void *on_msg_ud;
+    ds4_wv_before_close_fn on_before_close;
+    void *on_before_close_ud;
     ds4_wv_close_fn on_close;
     void *on_close_ud;
     char *pending_init_js[DS4_MAX_INIT_JS];
@@ -307,6 +310,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (w) ds4_wv_activate(w);
         return 0;
     case WM_CLOSE:
+        if (w && !w->terminated && !w->closing_confirmed && w->on_before_close) {
+            if (!w->on_before_close(w, w->on_before_close_ud)) return 0;
+            w->closing_confirmed = true;
+        }
         if (w && w->on_close) {
             ds4_wv_close_fn cb = w->on_close; void *ud = w->on_close_ud;
             w->on_close = NULL; cb(w, ud);
@@ -361,6 +368,7 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
     if (!w) { snprintf(err, err_len, "out of memory"); return NULL; }
     w->devtools = cfg->devtools;
     w->on_msg = cfg->on_msg; w->on_msg_ud = cfg->on_msg_ud;
+    w->on_before_close = cfg->on_before_close; w->on_before_close_ud = cfg->on_before_close_ud;
     w->on_close = cfg->on_close; w->on_close_ud = cfg->on_close_ud;
     snprintf(w->allowed_origin, sizeof w->allowed_origin, "%s", cfg->allowed_origin ? cfg->allowed_origin : "");
     w->env_cb = (com_cb){ &g_env_vtbl, w, &DS4_IID_EnvCompleted, 1 };
@@ -480,6 +488,17 @@ void ds4_wv_reload(ds4_wv *w) {
 
 void ds4_wv_open_devtools(ds4_wv *w) {
     if (w && w->devtools && w->ready && w->core) w->core->lpVtbl->OpenDevToolsWindow(w->core);
+}
+
+bool ds4_wv_confirm(ds4_wv *w, const char *title, const char *message,
+                    const char *ok_label, const char *cancel_label) {
+    (void)ok_label; (void)cancel_label;
+    wchar_t *wt = to_wide(title ? title : "YoungAi");
+    wchar_t *wm = to_wide(message ? message : "");
+    int r = MessageBoxW(w ? w->hwnd : NULL, wm ? wm : L"", wt ? wt : L"YoungAi",
+                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+    free(wt); free(wm);
+    return r == IDYES;
 }
 
 bool ds4_wv_open_external(const char *url) {

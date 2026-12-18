@@ -73,14 +73,16 @@ static void *watchdog(void *arg) {
         if (waitpid(pid, &st, WNOHANG) == pid) break;
 #endif
         pthread_mutex_lock(&g.mu);
-        const int kill_mb = g.wd_kill_mb > 0 ? g.wd_kill_mb : TR_WD_KILL_MB;
+        const int kill_mb = g.wd_kill_mb;
         pthread_mutex_unlock(&g.mu);
-        const long a = tr_mem_avail_mb();
-        if (a >= 0 && a < kill_mb) bad++; else bad = 0;
-        if (bad >= 2) {
-            char lp[TR_PATH + 96]; tr_ui_log_path("serve", lp, sizeof lp);
-            FILE *lf = fopen(lp, "a"); tr_logf(lf, "★看门狗: MemAvailable %ld MB < %d 连续两次, 杀 ds4-server★", a, kill_mb); if (lf) fclose(lf);
-            tr_child_kill(pid); break;
+        if (kill_mb > 0) {
+            const long a = tr_mem_avail_mb();
+            if (a >= 0 && a < kill_mb) bad++; else bad = 0;
+            if (bad >= 2) {
+                char lp[TR_PATH + 96]; tr_ui_log_path("serve", lp, sizeof lp);
+                FILE *lf = fopen(lp, "a"); tr_logf(lf, "★看门狗: MemAvailable %ld MB < %d 连续两次, 杀 ds4-server★", a, kill_mb); if (lf) fclose(lf);
+                tr_child_kill(pid); break;
+            }
         }
     }
     pthread_mutex_lock(&g.mu); if (g.pid == pid) { g.pid = 0; g.phase = TR_MODEL_IDLE; } pthread_mutex_unlock(&g.mu);
@@ -114,7 +116,12 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     struct stat st;
     if (stat(mdl, &st) || !S_ISREG(st.st_mode)) { tr_logf(log, "★模型缺 %s★", mdl); goto out; }
     const bool large_mdl = (unsigned long long)st.st_size >= (60ull << 30);
-    const long avail = tr_mem_avail_mb(), min_avail = 4000L;
+    const long avail = tr_mem_avail_mb();
+#ifdef __APPLE__
+    const long min_avail = 1500L;
+#else
+    const long min_avail = 4000L;
+#endif
     const bool unified_full = large_mdl && avail >= TR_SERVE_MIN_AVAIL_MB;
     if (avail >= 0 && avail < min_avail) { tr_logf(log, "★MemAvailable %ld MB < %ld, 不起★", avail, min_avail); goto out; }
     if (zch[0] && !has_gr(zch)) { tr_logf(log, "★侧车目录缺或没有 gr_L*.bin: %s★", zch); goto out; }
@@ -167,7 +174,13 @@ bool tr_model_start_sync(int model_port, FILE *log) {
             mdl, (double)st.st_size / 1e9, zch[0] ? zch : "无", unified_full ? bud : "auto", avail, model_port, slog);
     pid = tr_child_spawn(argv, slog, false);
     if (pid < 0) { tr_logf(log, "★fork 失败★"); goto out; }
+#ifdef __APPLE__
+    const int wd_kill = 0;
+    const long floor_mb = 0L;
+#else
     const int wd_kill = unified_full ? TR_WD_KILL_MB : 1000;
+    const long floor_mb = unified_full ? TR_SERVE_FLOOR_MB : 1500L;
+#endif
     pthread_mutex_lock(&g.mu); g.pid = pid; g.port = model_port; g.wd_kill_mb = wd_kill; pthread_mutex_unlock(&g.mu);
     bool up = false;
 #ifndef _WIN32
@@ -183,9 +196,9 @@ bool tr_model_start_sync(int model_port, FILE *log) {
         sleep(5);
     }
     if (!up) { tr_logf(log, "★没起来(%s), 看 %s★", pid < 0 ? "进程已退" : "10 分钟 /v1/models 还不可达", slog); goto out; }
-    const long a2 = tr_mem_avail_mb(), floor_mb = unified_full ? TR_SERVE_FLOOR_MB : 1500L;
+    const long a2 = tr_mem_avail_mb();
     tr_logf(log, "起来后 MemAvailable %ld MB(地板 %ld)", a2, floor_mb);
-    if (a2 >= 0 && a2 < floor_mb) { tr_logf(log, "★余量 %ld MB < %ld, 会 swap/读盘假死, 停★", a2, floor_mb); goto out; }
+    if (floor_mb > 0 && a2 >= 0 && a2 < floor_mb) { tr_logf(log, "★余量 %ld MB < %ld, 会 swap/读盘假死, 停★", a2, floor_mb); goto out; }
     ds4_buf ans = {0};
     const int code = tr_http_local(model_port, "POST", "/v1/chat/completions", TR_SMOKE_PROMPT, &ans, 600);
     const bool smoke = code == 200 && ans.ptr && strstr(ans.ptr, "\"choices\"");
@@ -195,7 +208,8 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     pthread_t th; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_create(&th, &at, watchdog, (void *)(intptr_t)pid); pthread_attr_destroy(&at);
     set_phase(TR_MODEL_UP);
-    tr_logf(log, "SERVE1M_UP pid %d, 看门狗红线 %d MB", (int)pid, wd_kill);
+    if (wd_kill > 0) tr_logf(log, "SERVE1M_UP pid %d, 看门狗红线 %d MB", (int)pid, wd_kill);
+    else tr_logf(log, "SERVE1M_UP pid %d (系统托管内存)", (int)pid);
     ok = true;
 out:
     if (!ok) {

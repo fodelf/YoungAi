@@ -70,6 +70,7 @@ typedef struct {
     gboolean (*gtk_file_chooser_set_current_folder)(void *, const char *);
     char *(*gtk_file_chooser_get_filename)(void *);
     int (*gtk_dialog_run)(void *);
+    void *(*gtk_msg_dialog_new)(void *, int, int, int, const char *, ...);
     void *(*wk_data_mgr_new)(const char *, ...);
     void *(*wk_ctx_new_with_dm)(void *);
     void *(*wk_ucm_new)(void);
@@ -110,8 +111,9 @@ struct ds4_wv {
     linux_api api;
     void *win, *wv, *ctx, *ucm;
     char allowed_origin[128];
-    bool devtools, terminated;
+    bool devtools, terminated, closing_confirmed;
     ds4_wv_msg_fn on_msg; void *on_msg_ud;
+    ds4_wv_before_close_fn on_before_close; void *on_before_close_ud;
     ds4_wv_close_fn on_close; void *on_close_ud;
 };
 
@@ -190,6 +192,7 @@ static bool load_linux_api(linux_api *a, char *err, size_t en) {
         { offsetof(linux_api, gtk_file_chooser_set_current_folder), "gtk_file_chooser_set_current_folder", 2, false },
         { offsetof(linux_api, gtk_file_chooser_get_filename), "gtk_file_chooser_get_filename", 2, false },
         { offsetof(linux_api, gtk_dialog_run), "gtk_dialog_run", 2, false },
+        { offsetof(linux_api, gtk_msg_dialog_new), "gtk_message_dialog_new", 2, false },
         { offsetof(linux_api, wk_data_mgr_new), "webkit_website_data_manager_new", 3, true },
         { offsetof(linux_api, wk_ctx_new_with_dm), "webkit_web_context_new_with_website_data_manager", 3, true },
         { offsetof(linux_api, wk_ucm_new), "webkit_user_content_manager_new", 3, true },
@@ -240,6 +243,15 @@ static bool load_linux_api(linux_api *a, char *err, size_t en) {
 
 static void sig_connect(linux_api *a, gpointer obj, const char *sig, void (*cb)(void), gpointer ud) {
     a->g_signal_connect_data(obj, sig, cb, ud, NULL, 0);
+}
+
+static gboolean on_win_delete(void *win, void *ev, gpointer ud) {
+    (void)win; (void)ev;
+    ds4_wv *w = (ds4_wv *)ud;
+    if (!w || w->terminated || w->closing_confirmed || !w->on_before_close) return 0;
+    if (!w->on_before_close(w, w->on_before_close_ud)) return 1;
+    w->closing_confirmed = true;
+    return 0;
 }
 
 static void on_win_destroy(void *win, gpointer ud) {
@@ -406,6 +418,7 @@ static bool create_gtk_widgets(ds4_wv *w, const ds4_wv_cfg *cfg) {
     if (cfg->icon_path && cfg->icon_path[0] && w->api.gtk_window_set_icon_from_file) {
         w->api.gtk_window_set_icon_from_file(w->win, cfg->icon_path, NULL);
     }
+    sig_connect(&w->api, w->win, "delete-event", (void (*)(void))on_win_delete, w);
     sig_connect(&w->api, w->win, "destroy", (void (*)(void))on_win_destroy, w);
     sig_connect(&w->api, w->win, "key-press-event", (void (*)(void))on_key_press, w);
     w->api.gtk_container_add(w->win, w->wv); w->api.gtk_widget_show_all(w->win);
@@ -426,6 +439,7 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
     }
     w->devtools = cfg->devtools;
     w->on_msg = cfg->on_msg; w->on_msg_ud = cfg->on_msg_ud;
+    w->on_before_close = cfg->on_before_close; w->on_before_close_ud = cfg->on_before_close_ud;
     w->on_close = cfg->on_close; w->on_close_ud = cfg->on_close_ud;
     snprintf(w->allowed_origin, sizeof w->allowed_origin, "%s", cfg->allowed_origin ? cfg->allowed_origin : "");
     create_gtk_widgets(w, cfg);
@@ -484,6 +498,18 @@ void ds4_wv_open_devtools(ds4_wv *w) {
     if (!w || !w->wv || !w->devtools) return;
     void *insp = w->api.wk_get_inspector(w->wv);
     if (insp) w->api.wk_inspector_show(insp);
+}
+
+bool ds4_wv_confirm(ds4_wv *w, const char *title, const char *message,
+                    const char *ok_label, const char *cancel_label) {
+    (void)ok_label; (void)cancel_label;
+    if (!w || !w->api.gtk_msg_dialog_new || !w->api.gtk_dialog_run) return true;
+    void *dlg = w->api.gtk_msg_dialog_new(w->win, 1, 1, 4, "%s\n\n%s",
+                                          title ? title : "YoungAi", message ? message : "");
+    if (!dlg) return true;
+    int rc = w->api.gtk_dialog_run(dlg);
+    w->api.gtk_widget_destroy(dlg);
+    return rc == -8;
 }
 
 bool ds4_wv_open_external(const char *url) {

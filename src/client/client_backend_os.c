@@ -136,7 +136,8 @@ bool ds4_client_data_dir(char *out, size_t n) {
 #endif
 }
 
-static int probe_http_get(int port, const char *path, int timeout_ms, char *buf, size_t bufn, int *code_out) {
+static int loopback_http(const char *method, int port, const char *path, const char *bearer,
+                         int timeout_ms, char *buf, size_t bufn, int *code_out) {
     if (port <= 0 || port > 65535 || !buf || bufn < 64) return -1;
     net_init_once();
 #ifdef _WIN32
@@ -180,9 +181,26 @@ static int probe_http_get(int port, const char *path, int timeout_ms, char *buf,
     }
     if (fl >= 0) fcntl(fd, F_SETFL, fl);
 #endif
-    char req[256];
-    int rlen = snprintf(req, sizeof req,
-        "GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", path, port);
+    char req[512];
+    const bool is_post = method && strcmp(method, "POST") == 0;
+    int rlen = 0;
+    if (bearer && bearer[0]) {
+        rlen = snprintf(req, sizeof req,
+            "%s %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nAuthorization: Bearer %s\r\n%sConnection: close\r\n\r\n",
+            method ? method : "GET", path, port, bearer, is_post ? "Content-Length: 0\r\n" : "");
+    } else {
+        rlen = snprintf(req, sizeof req,
+            "%s %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n%sConnection: close\r\n\r\n",
+            method ? method : "GET", path, port, is_post ? "Content-Length: 0\r\n" : "");
+    }
+    if (rlen <= 0 || rlen >= (int)sizeof req) {
+#ifdef _WIN32
+        closesocket(fd);
+#else
+        close(fd);
+#endif
+        return -1;
+    }
     size_t sent = 0;
     while (sent < (size_t)rlen) {
         int w = (int)send(fd, req + sent, (int)((size_t)rlen - sent), 0);
@@ -220,6 +238,50 @@ static int probe_http_get(int port, const char *path, int timeout_ms, char *buf,
     if (strncmp(buf, "HTTP/1.", 7) != 0 || !strstr(buf, "\r\n\r\n")) return 0;
     *code_out = atoi(buf + 9);
     return 1;
+}
+
+static int probe_http_get(int port, const char *path, int timeout_ms, char *buf, size_t bufn, int *code_out) {
+    return loopback_http("GET", port, path, NULL, timeout_ms, buf, bufn, code_out);
+}
+
+static bool read_machine_token(char *out, size_t n) {
+    if (!out || n < 64) return false;
+    out[0] = '\0';
+    char p[DS4_CLIENT_PATH];
+#ifdef _WIN32
+    const char *home = getenv("USERPROFILE");
+    if (!home || !home[0]) return false;
+    if (snprintf(p, sizeof p, "%s\\.ds4\\assistant\\token", home) >= (int)sizeof p) return false;
+#else
+    const struct passwd *pw = getpwuid(getuid());
+    const char *home = (pw && pw->pw_dir && pw->pw_dir[0]) ? pw->pw_dir : getenv("HOME");
+    if (!home || !home[0]) return false;
+    if (snprintf(p, sizeof p, "%s/.ds4/assistant/token", home) >= (int)sizeof p) return false;
+#endif
+    FILE *f = fopen(p, "rb");
+    if (!f) return false;
+    size_t rd = fread(out, 1, n - 1, f);
+    fclose(f);
+    out[rd] = '\0';
+    while (rd > 0 && (out[rd - 1] == '\r' || out[rd - 1] == '\n' || out[rd - 1] == ' ')) out[--rd] = '\0';
+    return rd >= 32;
+}
+
+bool ds4_client_backend_downloading(int port, int timeout_ms) {
+    char tok[128] = "", buf[8192];
+    int code = 0;
+    read_machine_token(tok, sizeof tok);
+    if (loopback_http("GET", port, "/api/train/status", tok, timeout_ms, buf, sizeof buf, &code) != 1 || code != 200)
+        return false;
+    const char *body = strstr(buf, "\r\n\r\n");
+    return body && strstr(body + 4, "\"downloading\":true") != NULL;
+}
+
+bool ds4_client_backend_cancel_download(int port, int timeout_ms) {
+    char tok[128] = "", buf[4096];
+    int code = 0;
+    read_machine_token(tok, sizeof tok);
+    return loopback_http("POST", port, "/api/models/cancel", tok, timeout_ms, buf, sizeof buf, &code) == 1 && code == 200;
 }
 
 ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms) {

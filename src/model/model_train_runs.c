@@ -7,6 +7,7 @@
 #include <time.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
+#include <sys/sysctl.h>
 #endif
 
 char *tr_slurp(const char *path, size_t *len) {
@@ -27,10 +28,16 @@ long tr_mem_avail_mb(void) {
 #ifdef _WIN32
     return ds4_win_mem_avail_mb();
 #elif defined(__APPLE__)
-    /* Mac 没有 /proc: 按 free + inactive 页算(与 Activity Monitor 的"可用"口径接近); 看门狗/起跑清单在 Mac 上照样有数 */
+    /* Mac 没有 /proc: 按 Activity Monitor 口径扣掉 wired / compressor / 不可清理匿名页 (free + file-backed + purgeable 均可用于映射与系统回收)。 */
     vm_size_t pg = 0; vm_statistics64_data_t vs; mach_msg_type_number_t cnt = HOST_VM_INFO64_COUNT;
     if (host_page_size(mach_host_self(), &pg) != KERN_SUCCESS || host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vs, &cnt) != KERN_SUCCESS) return -1;
-    return (long)(((unsigned long long)vs.free_count + vs.inactive_count) * pg / (1024 * 1024));
+    uint64_t total = 0; size_t tsz = sizeof total;
+    if (sysctlbyname("hw.memsize", &total, &tsz, NULL, 0) == 0 && total > 0 && pg > 0) {
+        const uint64_t anon = vs.internal_page_count > vs.purgeable_count ? (uint64_t)(vs.internal_page_count - vs.purgeable_count) : 0ULL;
+        const uint64_t used = ((uint64_t)vs.wire_count + (uint64_t)vs.compressor_page_count + anon) * (uint64_t)pg;
+        return used < total ? (long)((total - used) / (1024ULL * 1024ULL)) : 0;
+    }
+    return (long)(((unsigned long long)vs.free_count + vs.inactive_count + vs.speculative_count + vs.purgeable_count) * pg / (1024 * 1024));
 #endif
     FILE *f = fopen("/proc/meminfo", "r");
     if (!f) return -1;
