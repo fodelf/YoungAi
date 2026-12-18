@@ -58,7 +58,7 @@ static uint32_t pt_probe_pick(const pt_data *d, uint32_t want, uint32_t *out) {
     }
     free(first);
     for (uint32_t i = 0, h = 0; i < d->ns && h < PT_PROBE_HOLD; i++)
-        if (d->s[i].eval && d->s[i].top_id && d->ch[d->s[i].chunk].hold) { out[k++] = i; h++; }
+        if (d->s[i].eval && d->s[i].top_id && d->ch[d->s[i].chunk].hold && !d->s[i].raw) { out[k++] = i; h++; }
     for (uint32_t i = 0, g = 0; i < d->ns && g < want; i++)
         if (d->s[i].eval == 2 && d->s[i].top_id && !d->s[i].raw) { out[k++] = i; g++; }
     return k;

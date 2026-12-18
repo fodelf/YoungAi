@@ -78,12 +78,14 @@ static int list_sidecars(const char *gguf_abs, char *out[], int max) {
 }
 
 static void emit_model(ds4_buf *b, int n, const char *abs, const struct stat *st) {
-    char eg[TR_PATH + 640], hub[TR_PATH + 16];
+    char eg[TR_PATH + 640], hub[TR_PATH + 24], hub_q4[TR_PATH + 32];
     snprintf(hub, sizeof hub, "%s/gguf/hub/", tr_root);
+    snprintf(hub_q4, sizeof hub_q4, "%s/gguf/hub-qwen4/", tr_root);
     tr_engram_of(abs, eg, sizeof eg);
+    const bool in_hub = !strncmp(abs, hub, strlen(hub)) || !strncmp(abs, hub_q4, strlen(hub_q4));
     ds4_buf_puts(b, n ? "," : "");
     ds4_buf_puts(b, "{\"path\":"); ds4_json_escape(b, tr_rel(abs));
-    ds4_buf_printf(b, ",\"bytes\":%lld,\"mtime\":%ld,\"hub\":%s,\"engram\":", (long long)st->st_size, (long)st->st_mtime, strncmp(abs, hub, strlen(hub)) ? "false" : "true");
+    ds4_buf_printf(b, ",\"bytes\":%lld,\"mtime\":%ld,\"hub\":%s,\"engram\":", (long long)st->st_size, (long)st->st_mtime, in_hub ? "true" : "false");
     ds4_json_escape(b, eg[0] ? tr_rel(eg) : "");
     ds4_buf_puts(b, ",\"sidecars\":[");
     char *sc[MAX_SIDECARS]; const int ns = list_sidecars(abs, sc, MAX_SIDECARS);
@@ -107,20 +109,35 @@ static void sidecar_fnv(const char *dir_abs, char *out, size_t n) {
  * 当前底座 = hf_install.sh 的 BASE_REPO 斜杠后半截, 文件名以它加 '-' 或 '.' 开头才列: 新旧底座量出来的 GGUF 元数据 general.name
  * 一样, 只有文件名分得开; 底座名只写在那个脚本里, 换底座改那一处这里跟着变。读不到(脚本不在)= 不筛。
  * 装着的 / 下次要装的不管哪个底座都列: 聊天页的侧车下拉按装着的模型去这张表里找侧车, 不列它下拉就空了。 */
-static void current_base(char out[256]) {
-    char p[TR_PATH + 64], ln[512]; out[0] = 0;
-    snprintf(p, sizeof p, "%s/gguf-tools/scripts/hf_install.sh", tr_root);
+static void read_base_repo(const char *script, char out[256]) {
+    char p[TR_PATH + 80], ln[512]; out[0] = 0;
+    snprintf(p, sizeof p, "%s/gguf-tools/scripts/%s", tr_root, script);
     FILE *f = fopen(p, "r");
     while (f && fgets(ln, sizeof ln, f)) if (sscanf(ln, "BASE_REPO=\"%*[^/]/%255[^\"]\"", out) == 1) break;
     if (f) fclose(f);
 }
+static void current_bases(char out[2][256]) {
+    read_base_repo("hf_install.sh", out[0]);
+    read_base_repo("qwen4_install.sh", out[1]);
+}
 typedef struct { char abs[TR_PATH + 600]; struct stat st; int rank; } mcand;
-typedef struct { mcand *v; int n, cap; const char *base, *keep[2]; } mscan;
+typedef struct { mcand *v; int n, cap; const char *bases[2], *keep[2]; } mscan;
+
+static bool matches_any_base(const char *const bases[2], const char *name) {
+    bool any = false;
+    for (int i = 0; i < 2; i++) {
+        const char *base = bases[i];
+        if (!base || !base[0]) continue;
+        any = true;
+        const size_t bl = strlen(base);
+        if (!strncmp(name, base, bl) && (name[bl] == '-' || name[bl] == '.')) return true;
+    }
+    return !any;
+}
 
 static void add_model(mscan *s, const char *abs, const char *name, const struct stat *st) {
     const bool keep = !strcmp(abs, s->keep[0]) || !strcmp(abs, s->keep[1]);
-    const size_t bl = strlen(s->base);
-    if (bl && !keep && (strncmp(name, s->base, bl) || (name[bl] != '-' && name[bl] != '.'))) return;
+    if (!keep && (strstr(name, "-fp-ref.") || !matches_any_base(s->bases, name))) return;
     char *sc[MAX_SIDECARS]; const int ns = list_sidecars(abs, sc, MAX_SIDECARS);
     for (int i = 0; i < ns; i++) free(sc[i]);
     const int rank = (keep ? 2 : 0) + (ns > 0);
@@ -177,16 +194,18 @@ static time_t log_tail(ds4_buf *b, const char *const prefixes[]) {
     return bt;
 }
 
-/* hf_install.sh probe → hub 对象。shard0 = 第一片 n-gram 分片的文件名, base = 底座仓库(两个都给"本机已有分片"的提示用) */
-static void emit_hub(ds4_buf *b) {
+static void emit_hub_one(ds4_buf *b, const char *id, const char *sh_name, const char *ps_name, const char *hub_rel, bool dl_on) {
     char ln[1024], shard0[256] = "", base[256] = "";
-    ds4_buf_puts(b, "{\"dir\":\"gguf/hub\",\"sidecars\":[");
+    ds4_buf_puts(b, "{\"id\":"); ds4_json_escape(b, id);
+    ds4_buf_puts(b, ",\"dir\":"); ds4_json_escape(b, hub_rel);
+    ds4_buf_printf(b, ",\"downloading\":%s,\"sidecars\":[", dl_on ? "true" : "false");
     ds4_buf tail = {0};
     int nsc = 0;
 #ifdef _WIN32
-    char script[TR_PATH + 64], hubdir[TR_PATH + 32];
-    snprintf(script, sizeof script, "%s/gguf-tools/scripts/hf_install.ps1", tr_root);
-    snprintf(hubdir, sizeof hubdir, "%s/gguf/hub", tr_root);
+    (void)sh_name;
+    char script[TR_PATH + 80], hubdir[TR_PATH + 48];
+    snprintf(script, sizeof script, "%s/gguf-tools/scripts/%s", tr_root, ps_name);
+    snprintf(hubdir, sizeof hubdir, "%s/%s", tr_root, hub_rel);
     const char *argv[] = {"powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "probe", "--dir", hubdir, NULL};
     char *out = NULL; size_t out_len = 0;
     ds4_win_exec_capture(argv, tr_root, NULL, 0, &out, &out_len, 128 * 1024, 15, NULL);
@@ -199,8 +218,9 @@ static void emit_hub(ds4_buf *b) {
         if (len > 0 && ln[len - 1] == '\r') ln[len - 1] = 0;
         p = nl ? nl + 1 : p + len;
 #else
-    char cmd[TR_PATH * 2 + 128];
-    snprintf(cmd, sizeof cmd, "bash '%s/gguf-tools/scripts/hf_install.sh' probe --dir '%s/gguf/hub' 2>/dev/null", tr_root, tr_root);
+    (void)ps_name;
+    char cmd[TR_PATH * 2 + 160];
+    snprintf(cmd, sizeof cmd, "bash '%s/gguf-tools/scripts/%s' probe --dir '%s/%s' 2>/dev/null", tr_root, sh_name, tr_root, hub_rel);
     FILE *f = popen(cmd, "r");
     while (f && fgets(ln, sizeof ln, f)) {
 #endif
@@ -210,6 +230,7 @@ static void emit_hub(ds4_buf *b) {
         else if (sscanf(ln, "base %255s", base) == 1) {}
         else if (sscanf(ln, "gguf %511s %lld %lld", a, &x, &y) == 3) { ds4_buf_puts(&tail, ",\"gguf\":{\"name\":"); ds4_json_escape(&tail, a); ds4_buf_printf(&tail, ",\"bytes\":%lld,\"have\":%lld}", x, y); }
         else if (sscanf(ln, "engram %lld %lld", &x, &y) == 2) ds4_buf_printf(&tail, ",\"engram\":{\"bytes\":%lld,\"have\":%lld}", x, y);
+        else if (sscanf(ln, "vision %511s %lld %lld", a, &x, &y) == 3) { ds4_buf_puts(&tail, ",\"vision\":{\"name\":"); ds4_json_escape(&tail, a); ds4_buf_printf(&tail, ",\"bytes\":%lld,\"have\":%lld}", x, y); }
         else if (sscanf(ln, "seg %511s %lld %lld", a, &x, &y) == 3) { ds4_buf_puts(&tail, ",\"seg\":{\"name\":"); ds4_json_escape(&tail, a); ds4_buf_printf(&tail, ",\"bytes\":%lld,\"have\":%lld}", x, y); }
         else if (sscanf(ln, "sidecar %511s %511s %lld", a, c, &x) == 3) {
             ds4_buf_puts(b, nsc++ ? ",{\"domain\":" : "{\"domain\":"); ds4_json_escape(b, a);
@@ -224,9 +245,6 @@ static void emit_hub(ds4_buf *b) {
     ds4_buf_putc(b, ']');
     if (tail.len) ds4_buf_append(b, tail.ptr, tail.len);
     ds4_buf_free(&tail);
-    /* 本机已经有官方 n-gram 分片(量化时从 HF 下过整份底模)就提示出来: 省 203 GB 下载。
-     * 只看 hf/<底座仓库名斜杠后半截>/, 不扫 hf/ 下别的目录: 新旧两版底座(DeepSeek-V4.1-Flash 与 -1017)的
-     * 分片文件名、字节数都一样, 表内容不同 —— 扫到旧版就把旧表提示给新模型, 加载不报错, 只是答得变差。 */
     char hint[TR_PATH + 300] = "";
     const char *bn = strrchr(base, '/'); bn = bn ? bn + 1 : base;
     if (shard0[0] && bn[0]) {
@@ -256,7 +274,7 @@ static void current_quad(char *g, size_t gn, char *z, size_t zn, char *pt, size_
 
 /* with_hub = 0(?hub=0): 聊天页每 2.5 s 拉一次只为看侧车与切换状态, 不跑 hf_install.sh probe(每次起一个 bash)、不读日志尾 */
 static int api_list(ds4_buf *b, bool with_hub) {
-    char g[TR_PATH * 2 + 8], z[TR_PATH * 2 + 8], pt[TR_PATH * 2 + 8], gg[TR_PATH + 16], serr[256], lg[TR_PATH * 2 + 8], base[256];
+    char g[TR_PATH * 2 + 8], z[TR_PATH * 2 + 8], pt[TR_PATH * 2 + 8], gg[TR_PATH + 16], serr[256], lg[TR_PATH * 2 + 8], bases[2][256];
     int pending = 0;
     tr_procs p; tr_proc_scan(&p);
     ds4_buf_printf(b, "{\"mem_total_mb\":%ld,\"mem_avail_mb\":%ld,\"downloading\":%s,\"live\":%s", mem_total_mb(), tr_mem_avail_mb(),
@@ -274,13 +292,18 @@ static int api_list(ds4_buf *b, bool with_hub) {
     tr_emit_posttrains(b);
     tr_pick_read_all(g, sizeof g, z, sizeof z, pt, sizeof pt); emit_quad(b, "pick", g, z, pt);
     ds4_buf_puts(b, ",\"local\":[");
-    current_base(base); mscan s = { .base = base, .keep = { lg, g } };
+    current_bases(bases); mscan s = { .bases = { bases[0], bases[1] }, .keep = { lg, g } };
     snprintf(gg, sizeof gg, "%s/gguf", tr_root); scan_models(&s, gg, 3);
     for (int i = 0; i < s.n; i++) emit_model(b, i, s.v[i].abs, &s.v[i].st);
     free(s.v);
     ds4_buf_putc(b, ']');
     if (!with_hub) { ds4_buf_putc(b, '}'); return 200; }
-    ds4_buf_puts(b, ",\"hub\":"); emit_hub(b);
+    ds4_buf_puts(b, ",\"hub\":"); emit_hub_one(b, "deepseek-v41", "hf_install.sh", "hf_install.ps1", "gguf/hub", p.dl_ds4);
+    ds4_buf_puts(b, ",\"hubs\":[");
+    emit_hub_one(b, "deepseek-v41", "hf_install.sh", "hf_install.ps1", "gguf/hub", p.dl_ds4);
+    ds4_buf_putc(b, ',');
+    emit_hub_one(b, "qwen4-35b", "qwen4_install.sh", "qwen4_install.ps1", "gguf/hub-qwen4", p.dl_qwen4);
+    ds4_buf_putc(b, ']');
     static const char *const hubp[] = { "hub_", NULL }, *const loadp[] = { "cycle_", "serve_", NULL };
     ds4_buf_puts(b, ",\"hub_log\":"); log_tail(b, hubp);
     ds4_buf_puts(b, ",\"load_log\":"); log_tail(b, loadp);
@@ -295,9 +318,11 @@ static int reply(ds4_buf *out, bool ok, bool deferred, const char *err, int code
 }
 
 static int api_download(const tr_req *rq, ds4_buf *out) {
-    char ep[256], eg[TR_PATH], nx[16], hub[TR_PATH + 16], egabs[TR_PATH * 2 + 8];
+    char mdl[64], ep[256], eg[TR_PATH], nx[16], hub[TR_PATH + 32], egabs[TR_PATH * 2 + 8];
+    tr_body_get(rq, "model", mdl, sizeof mdl);
     tr_body_get(rq, "endpoint", ep, sizeof ep); tr_body_get(rq, "engram_dir", eg, sizeof eg); tr_body_get(rq, "no_xet", nx, sizeof nx);
-    snprintf(hub, sizeof hub, "%s/gguf/hub", tr_root);
+    const bool q4 = !strcmp(mdl, "qwen4-35b");
+    snprintf(hub, sizeof hub, "%s/gguf/%s", tr_root, q4 ? "hub-qwen4" : "hub");
     if (ep[0] && (strncmp(ep, "https://", 8) || !tr_clean(ep, ":/._-"))) return reply(out, false, false, "镜像地址要是 https://… 且只含字母数字与 : / . _ -", 400);
     if (eg[0] && (!tr_clean(eg, "._/-") || strstr(eg, ".."))) return reply(out, false, false, "n-gram 目录只许字母数字与 . _ / -", 400);
     if (eg[0] == '/') snprintf(egabs, sizeof egabs, "%s", eg);
@@ -305,11 +330,11 @@ static int api_download(const tr_req *rq, ds4_buf *out) {
     const char *args[10]; int na = 0;
     args[na++] = "--dir"; args[na++] = hub;
     if (ep[0]) { args[na++] = "--endpoint"; args[na++] = ep; }
-    if (eg[0]) { args[na++] = "--engram-dir"; args[na++] = egabs; }
+    if (!q4 && eg[0]) { args[na++] = "--engram-dir"; args[na++] = egabs; }
     if (!strcmp(nx, "true") || !strcmp(nx, "1")) args[na++] = "--no-xet";
     args[na] = NULL;
     char err[256] = "";
-    const bool ok = tr_spawn_download(args, err, sizeof err);
+    const bool ok = tr_spawn_download_for(q4 ? "qwen4-35b" : "deepseek-v41", args, err, sizeof err);
     return reply(out, ok, false, err, 409);
 }
 
@@ -413,7 +438,8 @@ static int api_delete(const tr_req *rq, ds4_buf *out, int serving) {
     tr_pick_read_all(lg, sizeof lg, lz, sizeof lz, lp, sizeof lp);
     if (lg[0] && !strcmp(tr_rel(lg), g)) return reply(out, false, false, "这是下次要装的模型(serve_pick.txt), 先换成别的再删", 409);
     tr_procs p; tr_proc_scan(&p);
-    if (p.dl && !strncmp(g, "gguf/hub/", 9)) return reply(out, false, false, "下载包正在下载, 先取消或等它下完", 409);
+    if ((p.dl_ds4 && !strncmp(g, "gguf/hub/", 9)) || (p.dl_qwen4 && !strncmp(g, "gguf/hub-qwen4/", 15)))
+        return reply(out, false, false, "下载包正在下载, 先取消或等它下完", 409);
     if (unlink(ga)) { snprintf(err, sizeof err, "删不掉 %s: %s", g, strerror(errno)); return reply(out, false, false, err, 500); }
     tr_logf(stderr, "ds4-train: 删了模型 %s (%lld 字节)", g, (long long)st.st_size);
     return reply(out, true, false, "", 200);

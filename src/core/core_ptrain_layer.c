@@ -22,6 +22,7 @@
     &b->cckv, &b->ccsc, &b->cpool, &b->cgpool, &b->cgkv, &b->cgsc, &b->ekvf, &b->hpre
 
 bool pt_layer_alloc(const pt_cfg *c, pt_run *r) {
+    if (r->st.q4) return qwen4_bwd_alloc(c, r);
     pt_layer_buf *b = &r->lb;
     const uint64_t n = c->maxlen, E = DS4_N_EMBD, HC = DS4_N_HC, MIX = 2u * HC + HC * HC, HD = DS4_N_HEAD_DIM, QH = (uint64_t)DS4_N_HEAD * HD;
     const uint64_t Q = DS4_N_LORA_Q, LOW = (uint64_t)DS4_N_OUT_GROUP * DS4_N_LORA_O, FF = DS4_N_FF_EXP, NE = DS4_N_EXPERT, KU = DS4_N_EXPERT_USED;
@@ -71,6 +72,7 @@ bool pt_layer_alloc(const pt_cfg *c, pt_run *r) {
 }
 
 void pt_layer_free(pt_run *r) {
+    if (r->st.q4 || r->lb.q4b) { qwen4_bwd_free(r); return; }
     pt_layer_buf *b = &r->lb;
     ds4_gpu_tensor **all[] = { PT_LB_LIST(b) };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (*all[i]) { ds4_gpu_tensor_free(*all[i]); *all[i] = NULL; }
@@ -93,7 +95,7 @@ void pt_bwd_park(pt_run *r) {
     }
 }
 bool pt_bwd_unpark(const pt_cfg *c, pt_run *r) {
-    if (c->layer_lo >= DS4_N_LAYER - 1u) return true;
+    if (c->layer_lo >= DS4_N_LAYER - 1u && !r->st.q4) return true;
     bool ok = pt_layer_alloc(c, r);
     if (ok && !c->nopack) ok = pt_pack_alloc(c, r);
     return ok;
@@ -400,6 +402,7 @@ static void pt_poison_layer(pt_run *r, uint32_t il, uint32_t n) {
 }
 
 bool pt_layers_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t n) {
+    if (r->st.q4) return qwen4_layers_bwd(e, c, r, n);
     for (uint32_t il = c->layer_lo; il <= c->layer_hi; il++)   /* 压缩行梯度按题累加: 每题从 0 起 */
         if (r->lb.gcomp[il] && !ds4_gpu_tensor_fill_f32(r->lb.gcomp[il], 0.f, ds4_gpu_tensor_bytes(r->lb.gcomp[il]) / 4u)) return false;   /* 整块(按 ctxlen 的组数分) */
     int said = 0;

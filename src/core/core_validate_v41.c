@@ -12,6 +12,7 @@
  * 只留 GGUF 里的文件名, 拼到这个目录下。不传 = 原样用 GGUF 里的路径(转换机本机)。 */
 static const char *g_v41_engram_dir = NULL;
 void ds4_engine_v41_set_engram_dir(const char *dir) { g_v41_engram_dir = (dir && dir[0]) ? dir : NULL; }
+const char *ds4_engine_v41_engram_dir(void) { return g_v41_engram_dir; }
 
 static uint32_t v41_arr_i32(const ds4_model *m, const char *key, int32_t *out, uint32_t cap) {
     ds4_array_ref arr;

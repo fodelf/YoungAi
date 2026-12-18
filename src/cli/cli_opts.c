@@ -270,9 +270,9 @@ cli_config parse_options(int argc, char **argv) {
         } else if (!strcmp(arg, "--finetune")) {
             c.engine.finetune_path = need_arg(&i, argc, argv, arg);
         } else if (!strcmp(arg, "--posttrain")) {
-            /* 三文件部署的第三件(V4.1 形态): 与 --zchain 同构的增益目录, 表逐元素相乘。
-             * 走全局 setter(同 --zchain-scale): ds4.h 已 500 行顶格, 不进 ds4_engine_opts。 */
             ds4_engine_v41_set_posttrain_dir(need_arg(&i, argc, argv, arg));
+        } else if (!strcmp(arg, "--posttrain-cal")) {
+            ds4_engine_v41_set_posttrain_cal_dir(need_arg(&i, argc, argv, arg));
         } else if (!strcmp(arg, "--engram-dir")) {
             ds4_engine_v41_set_engram_dir(need_arg(&i, argc, argv, arg));
         } else if (!strcmp(arg, "--score-nll")) {

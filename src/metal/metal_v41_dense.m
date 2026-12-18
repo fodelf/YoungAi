@@ -292,8 +292,38 @@ int ds4_gpu_v41_amp_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, con
                                  uint32_t n_tok, uint32_t D, uint32_t K) {
     if (!y || !x || !A || !B || !T || n_tok == 0 || K == 0) return 0;
     if (ds4_gpu_tensor_bytes(T) < (uint64_t)n_tok * K * 4 || ds4_gpu_tensor_bytes(y) < (uint64_t)n_tok * D * 4 || ds4_gpu_tensor_bytes(x) < (uint64_t)n_tok * D * 4) return 0;
+    if (n_tok <= DS4_V41_GEMV_MAX_TOK) {
+        v41_n_args a = { D, K, n_tok * K, 0, 0, 0, 0, 0 };
+        v41_bind bt[] = { V41_A(a), V41_T(T), V41_T(x), V41_T(B) };
+        if (!v41_launch_1d("kernel_v41_lowrank_t", bt, 4, (uint64_t)n_tok * K * 32u)) return 0;
+        v41_bind by[] = { V41_A(a), V41_T(y), V41_T(T), V41_T(A) };
+        return v41_launch("kernel_v41_lowrank_y", by, 4, MTLSizeMake((D + 255u) / 256u, n_tok, 1), MTLSizeMake(256, 1, 1));
+    }
     if (!v41_sgemm(x, D, 0, B, D, 1, T, K, n_tok, K, D, 1.0f, 0.0f, "v41 amp T=xB")) return 0;
     return v41_sgemm(T, K, 0, A, D, 0, y, D, n_tok, D, K, 1.0f, 1.0f, "v41 amp y+=TA");
+}
+int ds4_gpu_v41_amp_apply_bf16_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, const ds4_gpu_tensor *A16, const ds4_gpu_tensor *B16, ds4_gpu_tensor *T,
+                                      uint32_t n_tok, uint32_t D, uint32_t K) {
+    if (!y || !x || !A16 || !B16 || !T || !n_tok || !K || (D & 7u)) return 0;
+    if (ds4_gpu_tensor_bytes(T) < (uint64_t)n_tok * K * 4u || ds4_gpu_tensor_bytes(y) < (uint64_t)n_tok * D * 4u ||
+        ds4_gpu_tensor_bytes(x) < (uint64_t)n_tok * D * 4u || ds4_gpu_tensor_bytes(A16) < (uint64_t)K * D * 2u ||
+        ds4_gpu_tensor_bytes(B16) < (uint64_t)K * D * 2u) return 0;
+    if (n_tok <= DS4_V41_GEMV_MAX_TOK) {
+        v41_n_args a = { n_tok, D, K, 0, 0, 0, 0, 0 };
+        v41_bind bt[] = { V41_A(a), V41_T(T), V41_T(x), V41_T(B16) };
+        if (!v41_launch("kernel_q4_amp_bf16_t", bt, 4, MTLSizeMake((K + 7u) / 8u, 1, 1), MTLSizeMake(256, 1, 1))) return 0;
+        v41_bind by[] = { V41_A(a), V41_T(y), V41_T(T), V41_T(A16) };
+        return v41_launch("kernel_q4_amp_bf16_y", by, 4, MTLSizeMake((D + 7u) / 8u, 1, 1), MTLSizeMake(256, 1, 1));
+    }
+    if ((K % 32u) || (D % 32u)) return 0;
+    v41_wgemm_args a1 = { 0 };
+    a1.M = n_tok; a1.N = K; a1.K = D; a1.lda = D; a1.ldc = K; a1.wtype = V41_WT_BF16; a1.wcols = D;
+    v41_bind b1[] = { V41_A(a1), V41_T(B16), V41_T(x), V41_T(T) };
+    if (!v41_launch("kernel_v41_wgemm_bf16_mm", b1, 4, MTLSizeMake((n_tok + 31u) / 32u, (K + 63u) / 64u, 1), MTLSizeMake(128, 1, 1))) return 0;
+    v41_wgemm_args a2 = { 0 };
+    a2.M = n_tok; a2.N = D; a2.K = K; a2.lda = K; a2.ldc = D; a2.wtype = V41_WT_BF16; a2.wcols = K; a2.beta = 1u; a2.round_out = 1u;
+    v41_bind b2[] = { V41_A(a2), V41_T(A16), V41_T(T), V41_T(y) };
+    return v41_launch("kernel_v41_wgemm_bf16_mm", b2, 4, MTLSizeMake((n_tok + 31u) / 32u, (D + 63u) / 64u, 1), MTLSizeMake(128, 1, 1));
 }
 int ds4_gpu_v41_exit_delta_h_tensor(ds4_gpu_tensor *dh, ds4_gpu_tensor *T, const ds4_gpu_tensor *x,
                                     const ds4_gpu_tensor *dg, const ds4_gpu_tensor *A, const ds4_gpu_tensor *B,

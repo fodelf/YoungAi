@@ -52,6 +52,9 @@ int ds4_gpu_bwd_kl_tail(float tau, float cap);
  * 为什么: 45 轮 top-20 KL 蒸馏把 Σmin 从 0.838 推到 0.850, Same top 却停在 85.9 —— KL 动的是分布主体, 不同位里教师自信(p1 ≥ 0.5)的 552 位(3.6 pp)
  * 两条链一位没动; 这一项直接对 argmax 施力, 只在教师自己拿得准的位上。只在反传趟开(core_ptrain_pack.c pt_run_list grad=1), 评估趟关 ⇒ 留出仍是老口径。 */
 int ds4_gpu_bwd_kl_margin(float lam, float p1, float gap);
+/* 抗犹豫单侧质量 KL(Stage B): 仅在学生犹豫词总概率 P_H > 教师 Q_H 时加 λ·D_KL(Bern(Q_H)||Bern(P_H)),
+ * 严格单侧、零和、有界、C¹ 光滑; 评估趟传 lam=0 关闭。 */
+int ds4_gpu_bwd_kl_hesit(const int32_t *ids, uint32_t n, float lam);
 
 /* 教师 top-K: logits 第 row0..row0+m-1 行 → 概率最大的 K 个 (id, p) 与余量 1 − Σp(softmax 全词表)。
  * ★会改写 logits 这几行★(选中的位置置 −inf, 选 K 轮)—— 调用方读完才许调。tid[m][K] / tp[m][K] / trest[m]。 */

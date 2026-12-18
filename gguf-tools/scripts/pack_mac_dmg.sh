@@ -63,8 +63,8 @@ if compgen -G "metal/*.metal" >/dev/null; then
     mkdir -p "$RES/metal"
     cp metal/*.metal "$RES/metal/"
 fi
-cp gguf-tools/scripts/hf_install.sh "$RES/gguf-tools/scripts/"
-chmod +x "$RES/gguf-tools/scripts/hf_install.sh"
+cp gguf-tools/scripts/hf_install.sh gguf-tools/scripts/qwen4_install.sh "$RES/gguf-tools/scripts/"
+chmod +x "$RES/gguf-tools/scripts/hf_install.sh" "$RES/gguf-tools/scripts/qwen4_install.sh"
 cp LICENSE LICENSE-DeepSeek "$RES/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST

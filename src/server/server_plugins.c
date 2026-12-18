@@ -81,7 +81,8 @@ static void plugins_rewarm(server *s) {
 void server_plugins_apply(server *s, job *j) {
     struct server_plugin_switch *sw = j->sw;
     char err[256] = "";
-    const int rc = ds4_engine_v41_switch_plugins(sw->amp, sw->pt, err, sizeof err);
+    const char *keep_cal = (!strcmp(sw->amp, g_amp)) ? ds4_engine_v41_posttrain_cal_dir() : NULL;
+    const int rc = ds4_engine_v41_switch_plugins(sw->amp, sw->pt, keep_cal, err, sizeof err);
     if (rc == 0) {
         server_log(DS4_LOG_DEFAULT, "ds4-server: 插件已切换: 侧车 %s / 后训练 %s",
                    sw->amp[0] ? sw->amp : "(不挂)", sw->pt[0] ? sw->pt : "(不挂)");

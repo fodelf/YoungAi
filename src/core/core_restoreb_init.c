@@ -165,4 +165,37 @@ void rb_anchor_free(rb_anchor *an) {
         for (size_t k = 0; k < sizeof pl / sizeof *pl; k++) if (*pl[k]) { ds4_gpu_tensor_free(*pl[k]); *pl[k] = NULL; }
     }
 }
+
+/* 启动时从当前加载词表动态扫描中英犹豫词 token id(禁止硬编码模型词表 id) */
+uint32_t rb_collect_hesit_ids(ds4_engine *e, int32_t *out, uint32_t cap) {
+    static const char *const k_hesit[] = {
+        "?", "wait", "hmm", "hmmm", "actually", "maybe", "perhaps", "alternatively",
+        "hold", "reconsider", "recheck", "等等", "不过", "不对", "再想想"
+    };
+    if (!e || !out || !cap) return 0u;
+    uint32_t n = 0u;
+    for (uint32_t t = 0; t < DS4_N_VOCAB && n < cap; t++) {
+        size_t len = 0;
+        char *s = ds4_token_text(e, (int)t, &len);
+        if (!s) continue;
+        size_t a = 0, b = len;
+        while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) a++;
+        while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) b--;
+        const size_t m = b - a;
+        if (m >= 1u && m <= 31u) {
+            char buf[32];
+            for (size_t k = 0; k < m; k++) {
+                unsigned char u = (unsigned char)s[a + k];
+                if (u >= 'A' && u <= 'Z') u += 32;
+                buf[k] = (char)u;
+            }
+            buf[m] = '\0';
+            for (size_t j = 0; j < sizeof k_hesit / sizeof k_hesit[0]; j++) {
+                if (strcmp(buf, k_hesit[j]) == 0) { out[n++] = (int32_t)t; break; }
+            }
+        }
+        free(s);
+    }
+    return n;
+}
 #endif /* !DS4_NO_GPU */

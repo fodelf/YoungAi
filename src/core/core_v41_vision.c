@@ -34,7 +34,7 @@ static ds4_gpu_tensor *grow(ds4_gpu_tensor **t, uint64_t bytes, bool *ok) {
 static void free_list(ds4_gpu_tensor **l, size_t n) { for (size_t i = 0; i < n; i++) if (l[i]) { ds4_gpu_tensor_free(l[i]); l[i] = NULL; } }
 
 /* 侧车的页缓存丢掉: 下一张图再从 SSD 读。只对侧车做 —— 视觉塔在主文件里时主干的专家流式读也靠那份页缓存 */
-static void vis_drop_pages(const ds4_model *vm) {
+void vis_drop_pages(const ds4_model *vm) {
     if (vm != g_vision_model || !vm) return;
 #ifdef __linux__
     if (vm->fd >= 0) (void)posix_fadvise(vm->fd, 0, 0, POSIX_FADV_DONTNEED);
@@ -115,6 +115,7 @@ static bool vis_run_images(ds4_engine *e, const v41_image *im, uint32_t n_img, v
 }
 
 float *v41_vision_run(ds4_engine *e, const float *patches, uint32_t n_vit_h, uint32_t n_vit_w, uint32_t *n_llm_h, uint32_t *n_llm_w) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return qwen4_vision_run(e, patches, n_vit_h, n_vit_w, n_llm_h, n_llm_w);
     const ds4_v41_cfg *v = &g_ds4_v41;
     if (!v->vis_layers) { fprintf(stderr, "ds4: 这份 GGUF 没带视觉塔\n"); return NULL; }
     v41_image im; memset(&im, 0, sizeof im);
@@ -147,6 +148,7 @@ static bool vis_bias_vl_upload(ds4_engine *e) {
 
 /* 一个请求的全部图: 过塔 → 按 span 顺序铺进 embd(官方 merge_image_embeddings: IMAGE 位取 aligner 行(行主序), 三种定界位取学到的向量) */
 bool v41_vision_encode(ds4_engine *e, struct ds4_v41_images *imgs) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return qwen4_vision_encode(e, imgs);
     if (!imgs || imgs->encoded) return true;
     const ds4_v41_cfg *v = &g_ds4_v41; const ds4_vision_weights *V = &e->weights.vis;
     if (!v->vis_layers) { fprintf(stderr, "ds4: 这份 GGUF 没带视觉塔, 收不了图片\n"); return false; }
@@ -178,13 +180,25 @@ bool v41_vision_encode(ds4_engine *e, struct ds4_v41_images *imgs) {
 }
 
 /* ---- 公开 API(ds4_v41_api.h) ---- */
-int ds4_engine_v41_has_vision(ds4_engine *e) { return e && ds4_engine_is_v41(e) && g_ds4_v41.vis_layers > 0; }
-int ds4_engine_v41_image_token_id(ds4_engine *e) { return ds4_engine_v41_has_vision(e) ? g_ds4_v41.image_token_id : -1; }
+int ds4_engine_v41_has_vision(ds4_engine *e) {
+    if (!e) return 0;
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return g_ds4_qwen4.vis_layers > 0;
+    return ds4_engine_is_v41(e) && g_ds4_v41.vis_layers > 0;
+}
+int ds4_engine_v41_image_token_id(ds4_engine *e) {
+    if (!ds4_engine_v41_has_vision(e)) return -1;
+    return (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) ? g_ds4_qwen4.image_token_id : g_ds4_v41.image_token_id;
+}
+const char *ds4_engine_v41_image_placeholder(ds4_engine *e) {
+    (void)e;
+    return (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) ? "<|vision_start|><|image_pad|><|vision_end|>" : "<｜deepseek_image｜>";
+}
 
 static uint64_t fnv1a64(const uint8_t *b, size_t n) { uint64_t h = 1469598103934665603ULL; for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 1099511628211ULL; } return h ? h : 1u; }
 
 struct ds4_v41_images *ds4_v41_images_prepare(ds4_engine *e, const int *prompt, int n_prompt, const ds4_v41_image_src *srcs, int n_imgs,
                                               int **out_tokens, int *out_n, char *err, size_t errn) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return qwen4_images_prepare(e, prompt, n_prompt, srcs, n_imgs, out_tokens, out_n, err, errn);
     if (!ds4_engine_v41_has_vision(e)) { snprintf(err, errn, "这份模型没带视觉塔, 不能收图片"); return NULL; }
     const int32_t pid = g_ds4_v41.image_token_id;
     int nph = 0;
@@ -220,13 +234,14 @@ struct ds4_v41_images *ds4_v41_images_prepare(ds4_engine *e, const int *prompt, 
 void ds4_v41_images_free(struct ds4_v41_images *S) {
     if (!S) return;
     for (uint32_t i = 0; i < S->n; i++) free(S->img[i].patches);
-    free(S->img); free(S->row_of); free(S->sig_of);
+    free(S->img); free(S->row_of); free(S->sig_of); free(S->mrope_pos);
     if (S->embd) ds4_gpu_tensor_free(S->embd);
     free(S);
 }
 
 /* 预填期额外峰值(服务端准入账): 最大一张图的塔内激活 + 注意力暂存 + 权重暂存(一块 + aligner 两层)+ 全部 span 的嵌入行 */
 uint64_t ds4_v41_images_bytes(const struct ds4_v41_images *S) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return qwen4_images_bytes(S);
     if (!S) return 0;
     const ds4_v41_cfg *v = &g_ds4_v41;
     const uint64_t D = v->vis_dim, I = v->vis_inter, R = v->vis_ds, E = DS4_N_EMBD, PP = 3u * v->vis_patch * v->vis_patch;
@@ -243,6 +258,10 @@ uint64_t ds4_v41_images_bytes(const struct ds4_v41_images *S) {
 #else
 int ds4_engine_v41_has_vision(ds4_engine *e) { (void)e; return 0; }
 int ds4_engine_v41_image_token_id(ds4_engine *e) { (void)e; return -1; }
+const char *ds4_engine_v41_image_placeholder(ds4_engine *e) {
+    (void)e;
+    return (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) ? "<|vision_start|><|image_pad|><|vision_end|>" : "<｜deepseek_image｜>";
+}
 struct ds4_v41_images *ds4_v41_images_prepare(ds4_engine *e, const int *prompt, int n_prompt, const ds4_v41_image_src *srcs, int n_imgs,
                                               int **out_tokens, int *out_n, char *err, size_t errn) {
     (void)e; (void)prompt; (void)n_prompt; (void)srcs; (void)n_imgs; (void)out_tokens; (void)out_n;

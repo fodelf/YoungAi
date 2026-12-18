@@ -184,15 +184,17 @@ static int build_u(v41_ef *ef, float *U, const float *He, const float *HL, float
 
 /* V(行主序 [R][K], 归一化)上按 U 做误差反馈重指派, 写 idx; V 被改写成量化值 */
 static int ef_run(v41_ef *ef, const float *U, float *V, int R, int K, const float *C, int nc, int dim, int *idx) {
-    if (dim != 8 || K % EF_BLK) { fprintf(stderr, "★EF 只实现了 dim=8 且列数是 %d 的倍数(收到 dim %d K %d)★\n", EF_BLK, dim, K); return -1; }
+    if ((dim != 8 && dim != 4) || K % EF_BLK) { fprintf(stderr, "★EF 只支持 dim=4/8 且列数是 %d 的倍数(收到 dim %d K %d)★\n", EF_BLK, dim, K); return -1; }
     if (v41_dbuf_need(&ef->Err, sizeof(float) * (size_t)R * EF_BLK)) return -1;
     float *Err = (float *)ef->Err.p;
-    const size_t shb = (size_t)EF_BLK * 8 * sizeof(float) + (size_t)EF_CHUNK * 8 * sizeof(float);
+    const size_t shb = (size_t)(EF_BLK + EF_CHUNK) * (size_t)dim * sizeof(float);
     const float mone = -1.f, one = 1.f;
     for (int b0 = 0; b0 < K; b0 += EF_BLK) {
         const int b1 = b0 + EF_BLK;
-        for (int c0 = b0; c0 < b1; c0 += 8)
-            k_ef_group<8><<<(unsigned)((R + 255) / 256), 256, shb>>>(V, R, K, U, c0, b0, Err, C, nc, idx);
+        for (int c0 = b0; c0 < b1; c0 += dim) {
+            if (dim == 4) k_ef_group<4><<<(unsigned)((R + 255) / 256), 256, shb>>>(V, R, K, U, c0, b0, Err, C, nc, idx);
+            else          k_ef_group<8><<<(unsigned)((R + 255) / 256), 256, shb>>>(V, R, K, U, c0, b0, Err, C, nc, idx);
+        }
         V41_CK(cudaGetLastError());
         /* 块尾: V[:, b1:] −= Err(R×128)·U[b0:b1, b1:]。列主序: V'(K×R) 第 b1 行起 −= U_subᵀ((K−b1)×128)·Err'(128×R) */
         if (b1 < K) CB(cublasSgemm(ef->bl, CUBLAS_OP_T, CUBLAS_OP_N, K - b1, R, EF_BLK, &mone, U + (size_t)b1 * K + b0, K, Err, EF_BLK, &one, V + b1, K));

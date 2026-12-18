@@ -107,11 +107,12 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     char mdl[TR_PATH * 2], zch[TR_PATH * 2], store[4096], *extra[32], trace[TR_PATH + 96], ps[16], bud[16];
     static const char *const busy[] = { "ds4", "ds4-bench", "ds4-server", "ds4quant_run", "zlayer", "v41_amp_run", NULL };
     for (int i = 0; busy[i]; i++) if (tr_proc_kill(busy[i], 0)) { tr_logf(log, "★机器非空(实例锁: 大模型进程只许一个): %s 在跑★", busy[i]); goto out; }
-    const long avail = tr_mem_avail_mb();
-    if (avail >= 0 && avail < TR_SERVE_MIN_AVAIL_MB) { tr_logf(log, "★MemAvailable %ld MB < %d, 不起★", avail, TR_SERVE_MIN_AVAIL_MB); goto out; }
     if (!tr_pick_read(mdl, sizeof mdl, zch, sizeof zch, extra, 31, store, sizeof store)) { tr_logf(log, "★没有 gguf/serve_pick.txt: 先在模型页选一套并加载★"); goto out; }
     struct stat st;
     if (stat(mdl, &st) || !S_ISREG(st.st_mode)) { tr_logf(log, "★模型缺 %s★", mdl); goto out; }
+    const bool large_mdl = (unsigned long long)st.st_size >= (60ull << 30);
+    const long avail = tr_mem_avail_mb(), min_avail = large_mdl ? TR_SERVE_MIN_AVAIL_MB : 10000L;
+    if (avail >= 0 && avail < min_avail) { tr_logf(log, "★MemAvailable %ld MB < %ld, 不起★", avail, min_avail); goto out; }
     if (zch[0] && !has_gr(zch)) { tr_logf(log, "★侧车目录缺或没有 gr_L*.bin: %s★", zch); goto out; }
     /* ★每次起服都开 --trace★(09-29): 后训练的料是真实请求的原字节 + 引擎真吐的 token id, 只在 --trace 开着时落盘; 路径写进 trace/current 给采样段读 */
     char td[TR_PATH + 32]; snprintf(td, sizeof td, "%s/gguf/v41/night/trace", tr_root);
@@ -149,7 +150,8 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     const char *argv[64]; int na = tr_ds4_base_argv(argv, 40, mdl, zch, NULL, 0);
     argv[0] = srv_bin;
     snprintf(ps, sizeof ps, "%d", model_port); snprintf(bud, sizeof bud, "%d", TR_SERVE_BUDGET_MB);
-    argv[na++] = "--mem-budget-mb"; argv[na++] = bud; argv[na++] = "--host"; argv[na++] = "127.0.0.1"; argv[na++] = "--port"; argv[na++] = ps;
+    if (large_mdl) { argv[na++] = "--mem-budget-mb"; argv[na++] = bud; }
+    argv[na++] = "--host"; argv[na++] = "127.0.0.1"; argv[na++] = "--port"; argv[na++] = ps;
     argv[na++] = "--trace"; argv[na++] = trace;
     char asr[TR_PATH + 300];
     if (asr_dir(asr, sizeof asr)) { argv[na++] = "--asr"; argv[na++] = asr; }   /* 语音识别模型(docs/assistant_asr.md): 有就带上, 页面据此出麦克风 */
@@ -157,7 +159,8 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     for (int i = 0; extra[i] && na < 62; i++) argv[na++] = extra[i];   /* 第 3 行起原样透传(--engram-dir / 用户选的别的引擎参数) */
     argv[na] = NULL;
     char slog[TR_PATH + 96]; tr_ui_log_path("server", slog, sizeof slog);
-    tr_logf(log, "起模型子进程: %s (%.1f GB) 侧车 %s 预算 %d MB available %ld MB → 127.0.0.1:%d, 引擎日志 %s", mdl, (double)st.st_size / 1e9, zch[0] ? zch : "无", TR_SERVE_BUDGET_MB, avail, model_port, slog);
+    tr_logf(log, "起模型子进程: %s (%.1f GB) 侧车 %s 预算 %s MB available %ld MB → 127.0.0.1:%d, 引擎日志 %s",
+            mdl, (double)st.st_size / 1e9, zch[0] ? zch : "无", large_mdl ? bud : "auto", avail, model_port, slog);
     pid = tr_child_spawn(argv, slog, false);
     if (pid < 0) { tr_logf(log, "★fork 失败★"); goto out; }
     pthread_mutex_lock(&g.mu); g.pid = pid; g.port = model_port; pthread_mutex_unlock(&g.mu);

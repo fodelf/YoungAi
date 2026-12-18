@@ -101,6 +101,14 @@ void ds4_chat_set_system_token(bool present) {
     g_ds4_chat_system_token = present;
 }
 
+bool ds4_chat_is_qwen4(void) {
+    return g_ds4_chat_is_qwen4;
+}
+
+void ds4_chat_set_qwen4(bool present) {
+    g_ds4_chat_is_qwen4 = present;
+}
+
 uint32_t ds4_think_max_min_context(void) {
     return DS4_THINK_MAX_MIN_CONTEXT;
 }

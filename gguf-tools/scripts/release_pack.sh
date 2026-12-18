@@ -13,7 +13,7 @@ NAME="young-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)-$(date +%Y%m%d)
 FILES=(ds4-server ds4-train young ds4
        web/*.html web/*.jpg web/*.png web/*.ico web/manifest.webmanifest web/sw.js
        LICENSE LICENSE-DeepSeek README.md README.zh-CN.md
-       gguf-tools/scripts/hf_install.sh skills)
+       gguf-tools/scripts/hf_install.sh gguf-tools/scripts/qwen4_install.sh skills)
 [ -e ds4-seg ] && FILES+=(ds4-seg)
 [ "$(uname -s)" = Darwin ] && FILES+=(metal/*.metal)
 for opt in gguf-tools/bench/anchor_metrics gguf-tools/data/posttrain/hold.jsonl gguf/go-onebit/g7/wt2.ids; do

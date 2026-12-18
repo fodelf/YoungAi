@@ -18,6 +18,7 @@ const char DS4_REASONING_EFFORT_HIGH_PREFIX[] =
 const char DS4_REASONING_EFFORT_MAX_PREFIX[] =
     "Reasoning Effort: 100 (range 1-100, the higher the value, the more thorough the reasoning)\n\n";
 bool g_ds4_chat_system_token = false;
+bool g_ds4_chat_is_qwen4 = false;
 
 bool ds4_backend_uses_graph(ds4_backend backend) {
     return backend == DS4_BACKEND_METAL || backend == DS4_BACKEND_CUDA;
@@ -72,6 +73,7 @@ ds4_shape g_ds4_shape = {
 
 uint32_t g_ds4_compress_ratios[DS4_MAX_LAYER] = {0};
 ds4_v41_cfg g_ds4_v41;   /* V4.1 接线表; V4 模型下 active=0, 由 core_validate_v41.c 装填 */
+ds4_qwen4_cfg g_ds4_qwen4; /* Qwen4 接线表; 由 core_shape_select.c 装填 */
 /* Attention compression is read from GGUF metadata after validating that it
  * matches the exact layout expected for the loaded model shape. */
 uint32_t ds4_layer_compress_ratio(uint32_t il) {
@@ -92,6 +94,8 @@ uint32_t ds4_expected_layer_compress_ratio(uint32_t il) {
     case DS4_VARIANT_V41:
         /* V4.1 的压缩比是元数据的真值(0/1/2 按官方 config 逐层给), 没有"预期公式";
          * 校验在 core_validate_v41.c 只做取值范围检查。 */
+        return g_ds4_compress_ratios[il];
+    case DS4_VARIANT_QWEN4:
         return g_ds4_compress_ratios[il];
     default:
         ds4_die("unsupported DeepSeek4 model variant");

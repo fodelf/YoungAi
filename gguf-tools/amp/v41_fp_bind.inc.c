@@ -20,7 +20,50 @@ static int fill_mat(v41_st *S, const char *base, v41_fp_mat *M, int fp8) {
     }
     return 0;
 }
+static int fill_bf16(v41_st *S, const char *name, v41_fp_mat *M) {
+    const v41_st_ent *W = v41_st_find(S, name);
+    if (!W || strcmp(W->dtype, "BF16") || W->nd != 2) {
+        fprintf(stderr, "★HF 缺或不对 BF16 2D %s★\n", name); return -1;
+    }
+    M->w = v41_st_data(S, W); M->s = NULL;
+    if (!M->w) return -1;
+    M->rows = (int)W->shape[0]; M->cols = (int)W->shape[1];
+    M->sbr = 1; M->sbc = 1; M->fp8 = 2;
+    return 0;
+}
+
+static int resolve_layer_q4(ctx_t *c, int il) {
+    char nm[256];
+    snprintf(nm, sizeof nm, "model.language_model.layers.%d.mlp.experts.gate_up_proj", il);
+    const v41_st_ent *gu = v41_st_find(&c->S, nm);
+    snprintf(nm, sizeof nm, "model.language_model.layers.%d.mlp.experts.down_proj", il);
+    const v41_st_ent *dn = v41_st_find(&c->S, nm);
+    if (!gu || !dn || strcmp(gu->dtype, "BF16") || strcmp(dn->dtype, "BF16") || gu->nd != 3 || dn->nd != 3 ||
+        (int)gu->shape[0] != c->n_expert || (int)gu->shape[1] != 2 * c->MID || (int)gu->shape[2] != c->D ||
+        (int)dn->shape[0] != c->n_expert || (int)dn->shape[1] != c->D || (int)dn->shape[2] != c->MID) {
+        fprintf(stderr, "★L%02d Qwen4 HF 3D 专家缺/不对★\n", il); return -1;
+    }
+    const uint8_t *gup = v41_st_data(&c->S, gu), *dnp = v41_st_data(&c->S, dn);
+    if (!gup || !dnp) return -1;
+    const size_t step_gu = (size_t)c->MID * c->D * 2u;
+    for (int e = 0; e < c->n_expert; e++) {
+        const uint8_t *eb = gup + (size_t)e * 2u * step_gu;
+        c->ex[e].w1 = (v41_fp_mat){ eb, NULL, c->MID, c->D, 1, 1, 2 };
+        c->ex[e].w3 = (v41_fp_mat){ eb + step_gu, NULL, c->MID, c->D, 1, 1, 2 };
+        c->ex[e].w2 = (v41_fp_mat){ dnp + (size_t)e * step_gu, NULL, c->D, c->MID, 1, 1, 2 };
+    }
+    snprintf(nm, sizeof nm, "model.language_model.layers.%d.mlp.shared_expert.gate_proj.weight", il);
+    if (fill_bf16(&c->S, nm, &c->sh.w1)) return -1;
+    snprintf(nm, sizeof nm, "model.language_model.layers.%d.mlp.shared_expert.up_proj.weight", il);
+    if (fill_bf16(&c->S, nm, &c->sh.w3)) return -1;
+    snprintf(nm, sizeof nm, "model.language_model.layers.%d.mlp.shared_expert.down_proj.weight", il);
+    if (fill_bf16(&c->S, nm, &c->sh.w2)) return -1;
+    snprintf(nm, sizeof nm, "model.language_model.layers.%d.mlp.shared_expert_gate.weight", il);
+    return fill_bf16(&c->S, nm, &c->sh_gate);
+}
+
 static int resolve_layer(ctx_t *c, int il) {
+    if (c->is_qwen4) return resolve_layer_q4(c, il);
     char nm[256];
     for (int e = 0; e < c->n_expert; e++) {
         snprintf(nm, sizeof nm, "layers.%d.ffn.experts.%d.w1", il, e); if (fill_mat(&c->S, nm, &c->ex[e].w1, 0)) return -1;

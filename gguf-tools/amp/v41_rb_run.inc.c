@@ -56,13 +56,21 @@ static int rb_hook(void *ud, int il, int pos0, int n, int D, int n_used, float c
     if (!r->dWg[il]) {   /* 路由权重从 GGUF 取(与引擎同一份字节) */
         char nm[96]; snprintf(nm, sizeof nm, "blk.%d.ffn_gate_inp.weight", il);
         const ds4_gguf_tensor *tg = ds4_gguf_find(&c->gq, nm);
-        snprintf(nm, sizeof nm, "blk.%d.exp_probs_b.bias", il);
-        const ds4_gguf_tensor *tb = ds4_gguf_find(&c->gq, nm);
         uint64_t gb = 0, bb = 0;
-        const uint8_t *pg = tg ? ds4_gguf_tensor_data(&c->gq, tg, &gb) : NULL, *pb = tb ? ds4_gguf_tensor_data(&c->gq, tb, &bb) : NULL;
-        if (!pg || !pb || tg->type != DS4_GGT_BF16 || tb->type != DS4_GGT_F32 || gb != (uint64_t)E * D * 2 || bb != (uint64_t)E * 4 ||
-            v41_route_upload_gate_gpu((const uint16_t *)pg, (const float *)pb, E, D, &r->dWg[il], &r->dB[il])) {
-            fprintf(stderr, "★L%02d 路由张量缺/型不对/上传失败★\n", il); r->bad = 1; return -1;
+        const uint8_t *pg = tg ? ds4_gguf_tensor_data(&c->gq, tg, &gb) : NULL, *pb = NULL;
+        if (c->is_qwen4) {
+            if (!pg || tg->type != DS4_GGT_BF16 || gb != (uint64_t)E * D * 2 ||
+                v41_route_upload_gate_gpu((const uint16_t *)pg, NULL, E, D, &r->dWg[il], &r->dB[il])) {
+                fprintf(stderr, "★L%02d Qwen4 路由权重缺/型不对/上传失败★\n", il); r->bad = 1; return -1;
+            }
+        } else {
+            snprintf(nm, sizeof nm, "blk.%d.exp_probs_b.bias", il);
+            const ds4_gguf_tensor *tb = ds4_gguf_find(&c->gq, nm);
+            pb = tb ? ds4_gguf_tensor_data(&c->gq, tb, &bb) : NULL;
+            if (!pg || !pb || tg->type != DS4_GGT_BF16 || tb->type != DS4_GGT_F32 || gb != (uint64_t)E * D * 2 || bb != (uint64_t)E * 4 ||
+                v41_route_upload_gate_gpu((const uint16_t *)pg, (const float *)pb, E, D, &r->dWg[il], &r->dB[il])) {
+                fprintf(stderr, "★L%02d 路由张量缺/型不对/上传失败★\n", il); r->bad = 1; return -1;
+            }
         }
     }
     if (!r->fx[il]) {
@@ -74,8 +82,11 @@ static int rb_hook(void *ud, int il, int pos0, int n, int D, int n_used, float c
     }
     if (fseek(r->fx[il], (long)((size_t)pos0 * D * 4), SEEK_SET) || fread(r->hxf, 4, (size_t)n * D, r->fx[il]) != (size_t)n * D) { r->bad = 1; return -1; }
     if (cudaMemcpy(r->dXc, x, (size_t)n * D * 4, cudaMemcpyHostToDevice) || cudaMemcpy(r->dXf, r->hxf, (size_t)n * D * 4, cudaMemcpyHostToDevice) ||
-        v41_route_recompute_gpu(r->dXc, r->dWg[il], r->dB[il], NULL, n, D, E, K, r->scale, r->dsel, r->dw, r->dsc) ||
-        v41_route_recompute_gpu(r->dXf, r->dWg[il], r->dB[il], NULL, n, D, E, K, r->scale, r->dself, r->dwf, r->dscf) ||
+        (c->is_qwen4
+             ? (v41_route_recompute_qwen4_gpu(r->dXc, r->dWg[il], NULL, n, D, E, K, r->dsel, r->dw, r->dsc) ||
+                v41_route_recompute_qwen4_gpu(r->dXf, r->dWg[il], NULL, n, D, E, K, r->dself, r->dwf, r->dscf))
+             : (v41_route_recompute_gpu(r->dXc, r->dWg[il], r->dB[il], NULL, n, D, E, K, r->scale, r->dsel, r->dw, r->dsc) ||
+                v41_route_recompute_gpu(r->dXf, r->dWg[il], r->dB[il], NULL, n, D, E, K, r->scale, r->dself, r->dwf, r->dscf))) ||
         cudaMemcpy(r->hsel, r->dsel, (size_t)n * K * 4, cudaMemcpyDeviceToHost) || cudaMemcpy(r->hself, r->dself, (size_t)n * K * 4, cudaMemcpyDeviceToHost) ||
         cudaMemcpy(r->hsc, r->dsc, (size_t)n * E * 4, cudaMemcpyDeviceToHost)) { fprintf(stderr, "★L%02d 路由重算失败★\n", il); r->bad = 1; return -1; }
     double *acc = r->acc + (size_t)il * E; long *cnt = r->cnt + (size_t)il * E, *nq = r->nq + (size_t)il * E, *nf = r->nf + (size_t)il * E;

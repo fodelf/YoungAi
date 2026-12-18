@@ -23,6 +23,7 @@ static uint64_t ceil_div_u64(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 static uint32_t span_tokens(uint32_t lh, uint32_t lw) { return lh * (lw + 1u) + 2u; }   /* 官方 num_image_tokens */
 
 bool v41_image_plan(uint32_t w0, uint32_t h0, uint32_t *n_vit_h, uint32_t *n_vit_w, uint32_t *n_llm_h, uint32_t *n_llm_w, uint32_t *best_w, uint32_t *best_h) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return qwen4_image_plan(w0, h0, n_vit_h, n_vit_w, n_llm_h, n_llm_w, best_w, best_h);
     const ds4_v41_cfg *v = &g_ds4_v41;
     const uint64_t p = v->vis_patch, r = v->vis_ds, maxt = v->vis_max_tok;
     if (!w0 || !h0 || !p || !r || maxt < 4) return false;
@@ -96,7 +97,7 @@ static inline uint8_t pil_clip8(int32_t ss) {
     return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)v;
 }
 /* 先横后纵(ImagingResampleInner 的顺序); 任一维尺寸不变就跳过那一遍(PIL 同) */
-static uint8_t *pil_resize_rgb(const uint8_t *in, uint32_t w, uint32_t h, uint32_t tw, uint32_t th) {
+uint8_t *v41_pil_resize_rgb(const uint8_t *in, uint32_t w, uint32_t h, uint32_t tw, uint32_t th) {
     uint8_t *cur = xmalloc((size_t)w * h * 3); memcpy(cur, in, (size_t)w * h * 3);
     uint32_t cw = w;
     if (tw != w) {
@@ -135,7 +136,7 @@ uint8_t *v41_image_resize_pad(const uint8_t *rgb, uint32_t w, uint32_t h, uint32
         if (im_ratio > dest_ratio) { const long nh = py_round((double)h / (double)w * (double)best_w); if (nh != (long)best_h) th = (uint32_t)(nh > 0 ? nh : 1); }
         else { const long nw = py_round((double)w / (double)h * (double)best_h); if (nw != (long)best_w) tw = (uint32_t)(nw > 0 ? nw : 1); }
     }
-    uint8_t *rs = pil_resize_rgb(rgb, w, h, tw, th);
+    uint8_t *rs = v41_pil_resize_rgb(rgb, w, h, tw, th);
     if (tw == best_w && th == best_h) return rs;
     /* ImageOps.pad: 灰 (127,127,127) 底, 居中(round(差 × 0.5)) */
     uint8_t *out = xmalloc((size_t)best_w * best_h * 3);
@@ -147,7 +148,14 @@ uint8_t *v41_image_resize_pad(const uint8_t *rgb, uint32_t w, uint32_t h, uint32
     return out;
 }
 
+uint8_t *v41_decode_rgb(const uint8_t *bytes, size_t len, int *w, int *h) {
+    int comp = 0;
+    return stbi_load_from_memory(bytes, (int)len, w, h, &comp, 3);
+}
+void v41_decode_free(uint8_t *rgb) { stbi_image_free(rgb); }
+
 float *v41_image_patches(const uint8_t *bytes, size_t len, uint32_t *n_vit_h, uint32_t *n_vit_w, uint32_t *n_llm_h, uint32_t *n_llm_w, char *err, size_t errn) {
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return qwen4_image_patches(bytes, len, n_vit_h, n_vit_w, n_llm_h, n_llm_w, err, errn);
     const ds4_v41_cfg *v = &g_ds4_v41;
     int w = 0, h = 0, comp = 0;
     uint8_t *rgb = stbi_load_from_memory(bytes, (int)len, &w, &h, &comp, 3);   /* 3 = 丢 alpha 取 RGB(PIL convert("RGB") 同样不做合成) */

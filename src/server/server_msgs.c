@@ -326,14 +326,16 @@ bool model_alias_enables_thinking(const char *model) {
 }
 
 const char *server_model_id_from_engine(ds4_engine *engine) {
-    return ds4_engine_model_id(engine) == 1 ?
-           "deepseek-v4-pro" : "deepseek-v4-flash";
+    const int id = ds4_engine_model_id(engine);
+    if (id == 3) return "qwen4-35b-a3b";
+    return id == 1 ? "deepseek-v4-pro" : "deepseek-v4-flash";
 }
 
 bool server_model_alias_known(const char *id) {
     return id &&
            (!strcmp(id, "deepseek-v4-flash") ||
-            !strcmp(id, "deepseek-v4-pro"));
+            !strcmp(id, "deepseek-v4-pro") ||
+            !strcmp(id, "qwen4-35b-a3b"));
 }
 
 void stop_list_clear(stop_list *stops) {

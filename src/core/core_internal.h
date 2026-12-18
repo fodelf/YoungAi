@@ -198,6 +198,7 @@ extern const char DS4_REASONING_EFFORT_LOW_PREFIX[];
 extern const char DS4_REASONING_EFFORT_HIGH_PREFIX[];
 extern const char DS4_REASONING_EFFORT_MAX_PREFIX[];
 extern bool g_ds4_chat_system_token;   /* 装载的 tokenizer 有 <｜System｜>(core_bpe.c 装 vocab 时置); 文本渲染路(服务端)靠它决定写不写 */
+extern bool g_ds4_chat_is_qwen4;
 extern uint32_t g_ds4_compress_ratios[DS4_MAX_LAYER];
 extern uint32_t g_requested_threads;
 extern const gguf_type_info gguf_types[45];   /* [43]=fp4x32(V4.1 骨架) [44]=fp8_32x32(engram wkv) */
@@ -252,12 +253,16 @@ bool compressor_decode_one_decode_scratch( float * out_comp, const ds4_model * m
 void compressor_pool_decode_state( float * out, float * state_kv, float * state_score, uint32_t head_dim, uint32_t compress_ratio);
 void config_validate_model(const ds4_model *m);
 void v41_load_metadata(const ds4_model *m);          /* core_validate_v41.c: V4.1 接线表装填 */
+void qwen4_validate_and_load(const ds4_model *m);    /* core_validate_qwen4.c */
+void qwen4_validate_vision(const ds4_model *vm);     /* core_validate_qwen4.c */
+const char *ds4_engine_v41_engram_dir(void);         /* core_validate_v41.c */
 void ds4_select_shape_from_metadata(uint32_t n_layer, uint32_t n_embd, uint32_t n_vocab, uint32_t n_head, uint32_t n_head_kv,
         uint32_t n_head_dim, uint32_t n_value_dim, uint32_t n_rot, uint32_t n_lora_q, uint32_t n_lora_o, uint32_t n_out_group,
         uint32_t n_expert, uint32_t n_expert_used, uint32_t n_ff_exp, uint32_t n_expert_shared, uint32_t n_hash_layer,
         uint32_t n_swa, uint32_t n_indexer_head, uint32_t n_indexer_head_dim, uint32_t n_indexer_top_k, uint32_t n_hc,
         uint32_t n_hc_sinkhorn_iter);   /* core_shape_select.c */
 void weights_bind_v41(ds4_weights *w, const ds4_model *m);   /* core_bind_v41.c */
+void weights_bind_qwen4(ds4_weights *w, const ds4_model *m); /* core_bind_qwen4.c */
 void weights_bind_vision(ds4_weights *w, const ds4_model *m);   /* core_bind_vision.c: 视觉塔 + aligner(元数据 vis_layers>0 才绑) */
 /* 视觉塔所在的 GGUF(2026-10-13): --vision-gguf 侧车(g_vision_model)或主文件自带; 视觉张量的 abs_offset 都相对它的映射 */
 extern ds4_model *g_vision_model;
@@ -446,6 +451,7 @@ void tokenize_rendered_chat_vocab(const ds4_vocab *vocab, const char *text, toke
 DS4_MAYBE_UNUSED bool weights_model_map_spans( const ds4_weights *w, uint32_t layer_start, uint32_t layer_end, bool include_output, bool include_token_embd, ds4_model_map_span_vec *spans);
 bool weights_model_map_spans_split( const ds4_weights *w, ds4_model_map_span_vec *backbone, ds4_model_map_span_vec *experts);
 bool weights_model_map_spans_split_slice( const ds4_weights *w, uint32_t layer_start, uint32_t layer_end, bool include_output, bool include_token_embd, ds4_model_map_span_vec *backbone, ds4_model_map_span_vec *experts);
+void qwen4_model_map_include_backbone(ds4_model_map_span_vec *backbone);
 void weights_validate_layout(const ds4_model *m, const ds4_weights *w);
 void ds4_eval_ids_run(ds4_engine *e);
 void ds4_multi_bench_run(ds4_engine *e);

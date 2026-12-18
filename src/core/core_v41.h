@@ -61,8 +61,10 @@ typedef struct {
                                               * 只给梯度检查用: 让有限差分只量反传覆盖的那部分(选择当常量), 不吃离散翻转的跳变 */
 } v41_tsave;
 
+struct ds4_qwen4_state;
 typedef struct {
     uint32_t cap_tok, ctx;      /* 每块最多 token 数 / 位置容量 */
+    struct ds4_qwen4_state *q4;
     v41_tsave *tsave;           /* 后训练前向存档(core_ptrain*.c), NULL = 推理 */
     uint32_t n_past;            /* 已入缓存的位置数 */
     uint32_t n, pos0;           /* 本 chunk: token 数, 起始绝对位置 */
@@ -135,6 +137,7 @@ typedef struct {
     struct { int fd; int dio; uint8_t fp4; uint64_t size; const uint8_t *ram_map; } eshard[DS4_V41_MAX_ENGRAM];   /* 表分片 fd / DSE4 / RAM 映射 */
     void *ejob;                 /* engram 取行后台任务(core_v41_engram.c 私有): 前向一开始发, 到 engram 层再收 */
     ds4_gpu_tensor *ampA[DS4_MAX_LAYER], *ampB[DS4_MAX_LAYER];   /* 反修放大器 A[K][D] / B[K][D](f32, 设备常驻), 无=NULL */
+    ds4_gpu_tensor *ampA16[DS4_MAX_LAYER], *ampB16[DS4_MAX_LAYER];
     uint32_t ampK[DS4_MAX_LAYER];
     ds4_gpu_tensor *ampS[DS4_MAX_LAYER];   /* 带路由的放大器(10-29 段 B 试验件): 每个专家一组秩系数 S[NE][K](ampr_Lnn.bin), 无=NULL; 归属同 ampA */
     uint8_t amp_shared;         /* 1 = ampA/ampB 是进程级插件缓存的张量(core_v41_amp.c), 释放时只减引用不 free; 0 = 自己的(草稿态的塔件) */
@@ -301,6 +304,8 @@ extern const char *g_ds4_v41_draft_amp; /* --draft-amp <file>: 草稿器对齐�
 extern float g_ds4_v41_draft_amp_scale;  /* --draft-amp-scale β: 装载时 A *= β(诊断幅度用) */
 extern float g_ds4_v41_amp_scale;       /* --zchain-scale β: 加载时 A *= β(默认 1.0) */
 extern const char *g_ds4_v41_pt_dir;    /* --posttrain <dir>: 三文件部署第三件(后训练增益目录), 与 ② 的表逐元素相乘 */
+extern const char *g_ds4_v41_cal_dir;   /* --posttrain-cal <dir>: Qwen4 匹配 base.fnv 后默认挂载, 可用 --posttrain-cal off 关闭 */
+extern int g_ds4_v41_cal_explicit;      /* 1 = 用户显式传了 --posttrain-cal (<dir>|off|none), 跳过自动发现 */
 extern ds4_v41_moe_hook_fn g_ds4_v41_hook;   /* 反修钩子(ds4_engine_v41_set_moe_hook), 无=NULL */
 extern void *g_ds4_v41_hook_ud;
 extern int g_ds4_v41_hook_layer;   /* 钩子只在这一层回调(-1=每层); 见 ds4_engine_v41_set_moe_hook_layer */
@@ -308,7 +313,7 @@ extern ds4_v41_logits_fn g_ds4_v41_logits_hook;   /* --score-ids 出口 logits �
 extern void *g_ds4_v41_logits_ud;
 bool v41_attention_kv_only(ds4_engine *e, ds4_v41_state *st, uint32_t il);   /* CED 分界层: 只写全局 KV */
 extern const ds4_model *g_ds4_v41_model;   /* 引擎打开时指向 e->model(core_engine_open.c): 路由偏置侧车要按层找 exp_probs_b 张量(core_v41_amp.c) */
-bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir);   /* core_v41_amp.c: ②反修 + ③后训练 */
+bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir, const char *cal_dir);   /* core_v41_amp.c: ②反修 + ③后训练 + ④可选校准 */
 int v41_vqpatch_load(const char *dir);   /* core_v41_vqpatch.c(11-02): ③ 目录里的 V 步索引补丁 vqpatch_Lnn.bin; 先还原上一组; dir 空 = 只还原; <0 = 失败 */
 int v41_vqpatch_save(const char *dir);   /* 保存当前实际生效的补丁，返回层数；不重选码字、不改盘上 GGUF */
 const void *v41_vqpatch_records(uint32_t il, uint32_t *n);   /* 此刻挂着的这一层记录({专家|矩阵, 行, 列组, 新码|旧码}): V 步 vq_init= 续训把它们并进自己的日志 */
@@ -321,6 +326,7 @@ int v41_amp_hook(ds4_v41_state *st, uint32_t il);        /* 钩子回调(挂了�
 bool v41_amp_apply(ds4_v41_state *st, uint32_t il);      /* y += x·(B·A) → bf16(挂了该层才动) */
 ds4_gpu_tensor *v41_alloc(uint64_t bytes, bool *ok);   /* 小工具: 分配失败只置 ok=false, 调用方一路攒到最后再判 */
 /* logits_rows: 0 = 按 cap 开(打分路, 每个位置都要); 生成路给 DS4_MTP_MAX_BLOCK+2(解码 1 行 / 验证批 ≤ block+1 行 / 预填块末位 1 行) */
+ds4_gpu_tensor *v41_alloc(uint64_t bytes, bool *ok);
 bool v41_state_alloc(ds4_v41_state *st, uint32_t cap_tok, uint32_t ctx, uint32_t logits_rows);
 /* iscore 长到够放 rows_score 行 × ng_need 组(f32), cand 长到 rows_cand 行的候选列表(每行 1 + topk_blocks 个 i32, C2)(够了就是 no-op) */
 bool v41_index_scratch_prepare(ds4_v41_state *st, uint32_t ng_need, uint32_t rows_score, uint32_t rows_cand);
@@ -441,6 +447,8 @@ struct ds4_v41_images {
     uint32_t np, n_rows;                /* 展开后的提示长 / embd 行数(Σ n_tok) */
     int32_t *row_of;                    /* [np] 位置 → embd 行(-1 文本) */
     uint64_t *sig_of;                   /* [np] 位置 → 所属图片的 sig(0 文本) */
+    int32_t *mrope_pos;                 /* [np * 3] 3D (T,H,W) RoPE 坐标 (Qwen4 用, 其余 NULL) */
+    int32_t  rope_delta;                /* 续写位置偏移: kv_pos + rope_delta (Qwen4 用) */
     ds4_gpu_tensor *embd;               /* [n_rows][E] f32 */
     int encoded;
 };
@@ -449,7 +457,21 @@ bool v41_image_plan(uint32_t w, uint32_t h, uint32_t *n_vit_h, uint32_t *n_vit_w
 /* 解码(stb_image) → 官方 ImageOps.pad(双三次, 灰 127 补边; PIL 的定点卷积逐式) → 归一化舍 bf16 → 切 patch。返回 malloc 的 [n_vit][3·p·p], 失败 NULL + err */
 float *v41_image_patches(const uint8_t *bytes, size_t len, uint32_t *n_vit_h, uint32_t *n_vit_w, uint32_t *n_llm_h, uint32_t *n_llm_w, char *err, size_t errn);
 /* 只做预处理里"缩放+补边"这一步(金标夹具与 --vision-golden 对拍用): 返回 malloc 的 RGB8 [best_h][best_w][3] */
+uint8_t *v41_decode_rgb(const uint8_t *bytes, size_t len, int *w, int *h);
+void     v41_decode_free(uint8_t *rgb);
+uint8_t *v41_pil_resize_rgb(const uint8_t *in, uint32_t w, uint32_t h, uint32_t tw, uint32_t th);
 uint8_t *v41_image_resize_pad(const uint8_t *rgb, uint32_t w, uint32_t h, uint32_t best_w, uint32_t best_h);
+void vis_drop_pages(const ds4_model *vm);
+bool qwen4_image_plan(uint32_t w0, uint32_t h0, uint32_t *n_vit_h, uint32_t *n_vit_w,
+                      uint32_t *n_llm_h, uint32_t *n_llm_w, uint32_t *best_w, uint32_t *best_h);
+float *qwen4_image_patches(const uint8_t *bytes, size_t len, uint32_t *n_vit_h, uint32_t *n_vit_w,
+                           uint32_t *n_llm_h, uint32_t *n_llm_w, char *err, size_t errn);
+#ifndef DS4_NO_GPU
+bool qwen4_vision_encode(ds4_engine *e, struct ds4_v41_images *imgs);
+float *qwen4_vision_run(ds4_engine *e, const float *patches, uint32_t n_vit_h, uint32_t n_vit_w,
+                        uint32_t *n_llm_h, uint32_t *n_llm_w);
+uint64_t qwen4_images_bytes(const struct ds4_v41_images *S);
+#endif
 /* 跑 ViT + aligner, 填 imgs->embd(每个 span 每一位一行); 已编码直接返回 true。第一次还顺手把各层 bias_vl 上传成设备张量 */
 bool v41_vision_encode(ds4_engine *e, struct ds4_v41_images *imgs);
 /* 各层路由的图片位偏置(官方 gate.bias_vl)设备副本 [n_expert] f32(core_v41_vision.c 懒建, 40 × 384 × 4 B): 张量住侧车文件, 与主映射不是

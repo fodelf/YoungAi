@@ -94,6 +94,7 @@ static void v41_draft_byte_report(ds4_engine *e, const ds4_v41_draft *dr) {
 bool v41_draft_alloc(ds4_engine *e, ds4_v41_draft *dr) {
     const ds4_v41_cfg *v = &g_ds4_v41;
     memset(dr, 0, sizeof *dr);
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return false;
     if (!v->mtp_towers || !v->mtp_block || !v->n_mtp_target) return false;   /* 元数据不全 = 投机路不武装 */
     if (!e->weights.mtp.main_proj || !e->weights.mtp.markov_embd || !e->weights.mtp.confidence) return false;
     /* 三塔专家两种盘上形态都能武装(2026-09-20): 逐专家 fp4x32 走 cuda_v41_draft.inc.cu 的 dense MoE 核, VQ blob 走主干的

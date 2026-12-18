@@ -28,7 +28,7 @@ bool pt_run_alloc(ds4_engine *e, const pt_cfg *c, pt_run *r) {
     memset(r, 0, sizeof *r);
     const uint32_t cap = c->maxlen, E = DS4_N_EMBD, HC = DS4_N_HC;
     uint32_t K = c->rank;   /* 可训的秩; ② 带低秩件时下面加上 ② 的 k2(前 k2 行冻结) */
-    const bool multi = c->layer_lo < DS4_N_LAYER - 1u;   /* 末层以外也训 ⇒ 逐层反传(core_ptrain_layer.c) */
+    const bool multi = c->layer_lo < DS4_N_LAYER - 1u || DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4;   /* 末层以外也训 ⇒ 逐层反传(core_ptrain_layer.c) */
     /* 行缓冲(x/hc/logits/窗口块区)按 cap = maxlen; 组级缓存(comp_kv/index_k)按 ctx = max(ctxlen, maxlen)+8 —— 前缀形态整条样本的压缩行都要留着, 便宜 */
     const uint32_t ctx_total = c->ctxlen > cap ? c->ctxlen : cap;
     if (!v41_state_alloc(&r->st, cap, ctx_total + 8u, 0)) return false;   /* logits 每个位置都要(答案位那几行算 KL) */
@@ -224,18 +224,25 @@ bool pt_step_sample(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample *
     r->dec_slot[0] = r->dec_last;
     const double q2 = pt_tick(c);
     double q3 = q2, q4 = q2;
-    if (ok && grad && c->layer_lo < DS4_N_LAYER - 1u) {
-        /* 多层: 出口梯度铺回整段(答案位以外的行为 0) → RMSNorm → hc_pre 得末层输出处的 g_hc / g_pre, 再逐层往下 */
-        ds4_gpu_tensor *gv = pt_rows(r->gxn, r0, m, E);
-        ok = gv && ds4_gpu_tensor_fill_f32(r->gxn, 0.f, (uint64_t)n * E) &&
-             v41_exit_bwd_proj(mdl, e->weights.output, gv, glog, m) &&
-             ds4_gpu_bwd_rms_norm_tensor(r->gx, r->gxn, st->x, mdl->map, mdl->size, e->weights.output_norm->abs_offset, E, n, DS4_RMS_EPS, 0) &&
-             ds4_gpu_tensor_fill_f32(r->ghc, 0.f, (uint64_t)n * HC * E) &&
-             ds4_gpu_bwd_hc_pre_tensor(r->ghc, r->gpre, r->gx, st->hc, st->pre_mix, E, HC, n);
-        q3 = pt_tick(c);
-        if (ok) ok = pt_layers_bwd(e, c, r, n);
-        q4 = pt_tick(c);
-        if (gv) ds4_gpu_tensor_free(gv);
+    if (ok && grad && (c->layer_lo < DS4_N_LAYER - 1u || st->q4)) {
+        if (st->q4) {
+            ok = qwen4_exit_bwd(e, r, glog, r0, m, n);
+            q3 = pt_tick(c);
+            if (ok) ok = pt_layers_bwd(e, c, r, n);
+            q4 = pt_tick(c);
+        } else {
+            /* 多层: 出口梯度铺回整段(答案位以外的行为 0) → RMSNorm → hc_pre 得末层输出处的 g_hc / g_pre, 再逐层往下 */
+            ds4_gpu_tensor *gv = pt_rows(r->gxn, r0, m, E);
+            ok = gv && ds4_gpu_tensor_fill_f32(r->gxn, 0.f, (uint64_t)n * E) &&
+                 v41_exit_bwd_proj(mdl, e->weights.output, gv, glog, m) &&
+                 ds4_gpu_bwd_rms_norm_tensor(r->gx, r->gxn, st->x, mdl->map, mdl->size, e->weights.output_norm->abs_offset, E, n, DS4_RMS_EPS, 0) &&
+                 ds4_gpu_tensor_fill_f32(r->ghc, 0.f, (uint64_t)n * HC * E) &&
+                 ds4_gpu_bwd_hc_pre_tensor(r->ghc, r->gpre, r->gx, st->hc, st->pre_mix, E, HC, n);
+            q3 = pt_tick(c);
+            if (ok) ok = pt_layers_bwd(e, c, r, n);
+            q4 = pt_tick(c);
+            if (gv) ds4_gpu_tensor_free(gv);
+        }
     } else if (ok && grad) {
         const uint32_t il = DS4_N_LAYER - 1u;
         ds4_gpu_tensor *x = pt_rows(st->x, r0, m, E), *hc = pt_rows(st->hc, r0, m, (uint64_t)HC * E), *hcm = pt_rows(st->hc2, r0, m, (uint64_t)HC * E);

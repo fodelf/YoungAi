@@ -14,6 +14,7 @@
 #ifdef _WIN32
 #include <tlhelp32.h>
 static long g_win_dl_pid = 0;
+static int g_win_dl_kind = 0; /* 1=ds4, 2=qwen4 */
 #endif
 
 char tr_root[TR_PATH], tr_ftd[TR_PATH], tr_datad[TR_PATH];
@@ -114,15 +115,16 @@ static void scan_fn(pid_t pid, const char *cmd, void *ud) {
     if (prog_is(cmd, "ds4") && (strstr(cmd, " --cuda") || strstr(cmd, " --metal"))) p->ds4 = true;
     if (prog_is(cmd, "ds4") && strstr(cmd, " --ptrain ")) p->training = true;
     if (prog_is(cmd, "ds4-server")) p->server = true;
-    if (prog_is(cmd, "hf_install.sh")) p->dl = true;
+    if (prog_is(cmd, "hf_install.sh")) { p->dl = true; p->dl_ds4 = true; }
+    if (prog_is(cmd, "qwen4_install.sh")) { p->dl = true; p->dl_qwen4 = true; }
 }
 void tr_proc_scan(tr_procs *p) {
     memset(p, 0, sizeof *p);
     p->scanned = proc_each(scan_fn, p);
 #ifdef _WIN32
     if (g_win_dl_pid > 0) {
-        if (ds4_win_pid_alive(g_win_dl_pid)) p->dl = true;
-        else g_win_dl_pid = 0;
+        if (ds4_win_pid_alive(g_win_dl_pid)) { p->dl = true; if (g_win_dl_kind == 2) p->dl_qwen4 = true; else p->dl_ds4 = true; }
+        else { g_win_dl_pid = 0; g_win_dl_kind = 0; }
     }
 #endif
 }
@@ -176,23 +178,24 @@ bool tr_ui_log_path(const char *tag, char *out, size_t n) {
 }
 
 /* 模型页下载: bash hf_install.sh download --dir <hub> …(断点续传、逐片 sha256、拼装都在脚本里 —— 下载本身就是 python 的 hf CLI, 脚本只是它的包装) */
-bool tr_spawn_download(const char *const args[], char *err, size_t errn) {
+bool tr_spawn_download_for(const char *model_id, const char *const args[], char *err, size_t errn) {
     tr_procs p; tr_proc_scan(&p);
     if (p.dl) { snprintf(err, errn, "已经在下载"); return false; }
+    const bool q4 = model_id && !strcmp(model_id, "qwen4-35b");
     char script[TR_PATH + 64], logp[TR_PATH + 96];
     tr_ui_log_path("hub", logp, sizeof logp);
 #ifdef _WIN32
-    snprintf(script, sizeof script, "%.900s/gguf-tools/scripts/hf_install.ps1", tr_root);
+    snprintf(script, sizeof script, "%.900s/gguf-tools/scripts/%s", tr_root, q4 ? "qwen4_install.ps1" : "hf_install.ps1");
     const char *argv[28] = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "download" };
     int na = 7;
     for (int i = 0; args[i] && na < 27; i++) argv[na++] = args[i];
     argv[na] = NULL;
     long pid = ds4_win_spawn_log(argv, tr_root, logp, false, true, NULL);
     if (pid <= 0) { snprintf(err, errn, "启动下载失败"); return false; }
-    g_win_dl_pid = pid;
+    g_win_dl_pid = pid; g_win_dl_kind = q4 ? 2 : 1;
     return true;
 #else
-    snprintf(script, sizeof script, "%.900s/gguf-tools/scripts/hf_install.sh", tr_root);
+    snprintf(script, sizeof script, "%.900s/gguf-tools/scripts/%s", tr_root, q4 ? "qwen4_install.sh" : "hf_install.sh");
     const char *argv[24] = { "bash", script, "download" };
     int na = 3;
     for (int i = 0; args[i] && na < 23; i++) argv[na++] = args[i];
@@ -201,13 +204,17 @@ bool tr_spawn_download(const char *const args[], char *err, size_t errn) {
     return true;   /* 归 init, 不等它: 在不在由 /proc 扫判断 */
 #endif
 }
+bool tr_spawn_download(const char *const args[], char *err, size_t errn) {
+    return tr_spawn_download_for("deepseek-v41", args, err, errn);
+}
 /* 取消下载: 杀 hf_install.sh 和它拉起的 hf download(只认 --local-dir 在 hub 目录下的, 别人手敲的 hf download 不碰)。半截文件留着, 下次从断点接着下。 */
 #ifndef _WIN32
 typedef struct { const char *hub; int sig, n; } dl_kill;
 static void dl_kill_fn(pid_t pid, const char *cmd, void *ud) {
     dl_kill *k = ud;
-    char w1[64]; word_base(cmd, 1, w1, sizeof w1);   /* hf 命令行是 python3 …/bin/hf download …: 第 2 个词是 hf */
-    if (prog_is(cmd, "hf_install.sh") || (!strcmp(w1, "hf") && strstr(cmd, " download ") && strstr(cmd, k->hub))) { kill(pid, k->sig); k->n++; }
+    char w1[64]; word_base(cmd, 1, w1, sizeof w1);   /* hf/modelscope 命令行是 python3 …/bin/hf download …: 第 2 个词是 hf/modelscope */
+    if (prog_is(cmd, "hf_install.sh") || prog_is(cmd, "qwen4_install.sh") ||
+        ((!strcmp(w1, "hf") || !strcmp(w1, "modelscope")) && strstr(cmd, " download ") && strstr(cmd, k->hub))) { kill(pid, k->sig); k->n++; }
 }
 #endif
 bool tr_cancel_download(const char *hub, char *err, size_t errn) {

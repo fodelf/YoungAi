@@ -123,11 +123,23 @@ inline void v41_w8(uint wtype, device const uchar *w, ulong w_off, device const 
         o[4] = ds * float((q.y >> sh) & 0xFu) - dm;         o[5] = ds * float((q.y >> (8u + sh)) & 0xFu) - dm;
         o[6] = ds * float((q.y >> (16u + sh)) & 0xFu) - dm; o[7] = ds * float((q.y >> (24u + sh)) & 0xFu) - dm;
     } else if (wtype == V41_WT_BF16) {
-        device const ushort *p = (device const ushort *)(w + w_off + ((ulong)r * cols + c0) * 2u);
-        for (uint j = 0; j < 8u; j++) o[j] = v41_bf16_to_f32(p[j]);
+        const ulong bo = w_off + ((ulong)r * cols + c0) * 2u;
+        if ((bo & 15ul) == 0ul) {
+            const uint4 bv = *(device const uint4 *)(w + bo);
+            o[0] = as_type<float>((bv.x & 0xFFFFu) << 16); o[1] = as_type<float>(bv.x & 0xFFFF0000u);
+            o[2] = as_type<float>((bv.y & 0xFFFFu) << 16); o[3] = as_type<float>(bv.y & 0xFFFF0000u);
+            o[4] = as_type<float>((bv.z & 0xFFFFu) << 16); o[5] = as_type<float>(bv.z & 0xFFFF0000u);
+            o[6] = as_type<float>((bv.w & 0xFFFFu) << 16); o[7] = as_type<float>(bv.w & 0xFFFF0000u);
+        } else {
+            device const ushort *p = (device const ushort *)(w + bo);
+            for (uint j = 0; j < 8u; j++) o[j] = v41_bf16_to_f32(p[j]);
+        }
     } else if (wtype == V41_WT_F32) {
-        device const float *p = (device const float *)(w + w_off + ((ulong)r * cols + c0) * 4u);
-        for (uint j = 0; j < 8u; j++) o[j] = p[j];
+        const ulong bo = w_off + ((ulong)r * cols + c0) * 4u;
+        const float4 f0 = float4(*(device const packed_float4 *)(w + bo));
+        const float4 f1 = float4(*(device const packed_float4 *)(w + bo + 16u));
+        o[0] = f0.x; o[1] = f0.y; o[2] = f0.z; o[3] = f0.w;
+        o[4] = f1.x; o[5] = f1.y; o[6] = f1.z; o[7] = f1.w;
     } else {   /* FP8 e4m3 + 32×32 块 ue8m0 */
         device const uchar *p = w + w_off + (ulong)r * cols + c0;
         const float s = v41_e8m0_to_f32(sc[sc_off + (ulong)(r / 32u) * sbc + (c0 / 32u)]);

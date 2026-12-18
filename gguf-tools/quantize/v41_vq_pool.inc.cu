@@ -15,12 +15,21 @@ static int vq_upload_fp4(const uint8_t *const *w_host, const uint8_t *const *s_h
     }
     return 0;
 }
-/* 一个专家的归一化向量按 stride 取样, 追加到主机池 out_host(容量 cap 个向量, *n_io 是已有个数, 回填后累加)。 */
-extern "C" int v41_vq_pool_sample_from_fp4(const uint8_t *const *w_host, const uint8_t *const *s_host, const int *rows, const int *cols,
-                                           int nmat, int dim, int stride, float *out_host, long long cap, long long *n_io) {
-    float *w[8], *g[8], *V; uint16_t *gb[8]; long long nv;
-    if (stride < 1 || dim <= 0 || dim > VQ_MAXDIM) { fprintf(stderr, "★取样参数不合法★\n"); return -1; }
-    if (vq_upload_fp4(w_host, s_host, rows, cols, nmat, w)) return -1;
+/* 出厂 BF16 多矩阵上设备解成 f32(Qwen4 专家等原始 BF16 权重共用) */
+static int vq_upload_bf16(const uint16_t *const *w_host, const int *rows, const int *cols, int nmat, float **w) {
+    for (int m = 0; m < nmat; m++) {
+        int nn = 0;
+        if (v41_dbuf_need(&g_pool_dw[m], sizeof(float) * (size_t)rows[m] * cols[m])) return -1;
+        w[m] = (float *)g_pool_dw[m].p;
+        if (v41_upload_dequant((const uint8_t *)w_host[m], NULL, "BF16", rows[m], cols[m], 1, 1, w[m], &g_pool_scratch, &nn)) return -1;
+        if (nn) { fprintf(stderr, "★BF16 专家权重含 %d 个 NaN, 停车★\n", nn); return -1; }
+    }
+    return 0;
+}
+/* 公共取样路径: 已在 device f32 w[m] 的一个专家按 stride 取样进主机池 */
+static int vq_pool_sample_dev(float **w, const int *rows, const int *cols, int nmat, int dim, int stride,
+                              float *out_host, long long cap, long long *n_io) {
+    float *g[8], *V; uint16_t *gb[8]; long long nv;
     for (int m = 0; m < nmat; m++) CK(cudaMalloc(&gb[m], sizeof(uint16_t) * rows[m]));
     if (vq_prepare(w, rows, cols, nmat, dim, 1, gb, g, &V, &nv)) return -1;
     const long long ntr = nv / stride;
@@ -32,6 +41,21 @@ extern "C" int v41_vq_pool_sample_from_fp4(const uint8_t *const *w_host, const u
     cudaFree(Vtr); cudaFree(V);
     for (int m = 0; m < nmat; m++) { cudaFree(g[m]); cudaFree(gb[m]); }
     return 0;
+}
+/* 一个专家的归一化向量按 stride 取样, 追加到主机池 out_host(容量 cap 个向量, *n_io 是已有个数, 回填后累加)。 */
+extern "C" int v41_vq_pool_sample_from_fp4(const uint8_t *const *w_host, const uint8_t *const *s_host, const int *rows, const int *cols,
+                                           int nmat, int dim, int stride, float *out_host, long long cap, long long *n_io) {
+    float *w[8];
+    if (stride < 1 || dim <= 0 || dim > VQ_MAXDIM) { fprintf(stderr, "★取样参数不合法★\n"); return -1; }
+    if (vq_upload_fp4(w_host, s_host, rows, cols, nmat, w)) return -1;
+    return vq_pool_sample_dev(w, rows, cols, nmat, dim, stride, out_host, cap, n_io);
+}
+extern "C" int v41_vq_pool_sample_from_bf16(const uint16_t *const *w_host, const int *rows, const int *cols,
+                                            int nmat, int dim, int stride, float *out_host, long long cap, long long *n_io) {
+    float *w[8];
+    if (stride < 1 || dim <= 0 || dim > VQ_MAXDIM) { fprintf(stderr, "★取样参数不合法★\n"); return -1; }
+    if (vq_upload_bf16(w_host, rows, cols, nmat, w)) return -1;
+    return vq_pool_sample_dev(w, rows, cols, nmat, dim, stride, out_host, cap, n_io);
 }
 /* 池上训一本码本(Lloyd, 可带 ECVQ 惩罚 / E4M3 舍入), 回填 f16 位型 [nc×dim]。 */
 extern "C" int v41_vq_train_codebook(const float *V_host, long long nv, int dim, int nc, int iters, float lam, int cb_fp8, uint16_t *cb_out) {

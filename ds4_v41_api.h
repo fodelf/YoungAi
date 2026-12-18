@@ -26,12 +26,14 @@ void ds4_engine_v41_set_verify_k(unsigned k);   /* --dspark-verify N: 每轮验�
 void ds4_engine_v41_set_amp_dir(const char *dir);   /* --zchain <dir>: V4.1 反修放大器目录(amp_Lnn.bin), 每层 MoE 出口 y += x·(B·A) */
 void ds4_engine_v41_set_amp_scale(float s);         /* --zchain-scale β: 加载时把 A 乘 β(修正整体缩到 β 倍); ≤0 = 1.0 */
 void ds4_engine_v41_set_posttrain_dir(const char *dir);   /* --posttrain <dir>: 三文件部署的第三件(后训练增益), 与 --zchain 的表逐元素相乘 */
-/* 服务里热切换 ②③(目录给 NULL/空 = 不挂): 先用试探状态真装一遍, 装不上就保持原样返回 -1(err 写原因)。
+void ds4_engine_v41_set_posttrain_cal_dir(const char *dir); /* --posttrain-cal <dir>: 可选第二后训练叠加件(过度拒答校准, 默认关), 与 ②+③ 按秩拼接 */
+/* 服务里热切换 ②③④(目录给 NULL/空 = 不挂): 先用试探状态真装一遍, 装不上就保持原样返回 -1(err 写原因)。
  * ★调用时不许有活着的 V4.1 状态★(进程级的路由偏置/增益表会被换掉), 见 core_v41_state.c */
-int ds4_engine_v41_switch_plugins(const char *amp_dir, const char *pt_dir, char *err, size_t errn);
-/* 当前挂着的 ②③ 目录(没挂 = NULL), 给服务端报给页面 */
+int ds4_engine_v41_switch_plugins(const char *amp_dir, const char *pt_dir, const char *cal_dir, char *err, size_t errn);
+/* 当前挂着的 ②③④ 目录(没挂 = NULL), 给服务端报给页面 */
 const char *ds4_engine_v41_amp_dir(void);
 const char *ds4_engine_v41_posttrain_dir(void);
+const char *ds4_engine_v41_posttrain_cal_dir(void);
 void ds4_engine_v41_set_engram_dir(const char *dir);      /* --engram-dir <dir>: n-gram 表分片所在目录, 顶替 GGUF 里记的转换机绝对路径 */
 /* --score-nll FILE / --score-topk K FILE / --score-no-logits: --score-ids 的三个小出口。
  * 与 V4 的 --eval-nll/--eval-topk 同一份实现(core_score_aux.c)、同一种字节。
@@ -63,8 +65,11 @@ struct ds4_v41_images;
 struct ds4_v41_req;   /* 完整声明在下面的并发段; 这里先引名, 免得原型参数里的 struct 变成只在原型作用域里的新类型 */
 int ds4_engine_v41_has_vision(ds4_engine *e);
 int ds4_engine_v41_image_token_id(ds4_engine *e);   /* -1 = 没视觉塔 */
+const char *ds4_engine_v41_image_placeholder(ds4_engine *e);
 struct ds4_v41_images *ds4_v41_images_prepare(ds4_engine *e, const int *prompt, int n_prompt, const ds4_v41_image_src *imgs, int n_imgs,
-                                              int **out_tokens, int *out_n, char *err, size_t errn);   /* out_tokens 是 malloc 的, 调用方 free */
+                                              int **out_tokens, int *out_n, char *err, size_t errn);
+struct ds4_v41_images *qwen4_images_prepare(ds4_engine *e, const int *prompt, int n_prompt, const ds4_v41_image_src *imgs, int n_imgs,
+                                            int **out_tokens, int *out_n, char *err, size_t errn);   /* out_tokens 是 malloc 的, 调用方 free */
 void ds4_v41_images_free(struct ds4_v41_images *imgs);
 uint64_t ds4_v41_images_bytes(const struct ds4_v41_images *imgs);   /* 预填期额外峰值(服务端准入账) */
 int ds4_v41_req_set_images(struct ds4_v41_req *r, struct ds4_v41_images *imgs);   /* 开请求之后、第一块预填之前调; 1 = 挂上 */

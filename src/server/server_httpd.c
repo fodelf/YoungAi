@@ -162,9 +162,13 @@ static bool send_model(server *s, int fd, const char *id) {
 static bool send_models(server *s, int fd) {
     buf b = {0};
     ds4_buf_puts(&b, "{\"object\":\"list\",\"data\":[");
-    append_model_json(&b, s, "deepseek-v4-flash");
-    ds4_buf_putc(&b, ',');
-    append_model_json(&b, s, "deepseek-v4-pro");
+    if (ds4_engine_model_id(s->engine) == 3) {
+        append_model_json(&b, s, "qwen4-35b-a3b");
+    } else {
+        append_model_json(&b, s, "deepseek-v4-flash");
+        ds4_buf_putc(&b, ',');
+        append_model_json(&b, s, "deepseek-v4-pro");
+    }
     ds4_buf_puts(&b, "]}\n");
     bool ok = http_response(fd, s->enable_cors, 200, "application/json", b.ptr);
     ds4_buf_free(&b);

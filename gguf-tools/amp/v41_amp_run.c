@@ -117,6 +117,7 @@ typedef struct {
     const char *rb_dump; ds4_gguf gq;      /* 路由偏置侧车(v41_rb_run.inc.c): 教师 dump 目录 / GGUF(取路由张量) */
     /* 端到端择优(v41_e2e_select.inc.c): 教师锚句柄 / 当前基线(= 已挂层的读数) / 每个 λ 的解的主机副本 / 本层刚落了 rb / 已落盘的 rb 层数 */
     struct e2e_s *e2e; e2e_m e2e_base; gr_sols sol[2]; int nrb;   /* sol[0] = 不挂本层 Δb 的分支, sol[1] = 挂着 Δb 的分支 */
+    int is_qwen4, SFF; v41_fp_mat sh_gate;
     ds4_engine *eng; const int *ids_all; int ntok_all, no_engram_all;   /* 全前向要的句柄与料(解算在层循环深处, 带不进参数) */
     int ok_layers, skip_layers, kcount[NK]; double val_sum, dz_sum, t_fp, t_scan, t_solve, t_fwd, t_e2e;
 } ctx_t;
@@ -149,6 +150,8 @@ static int adv_run(ctx_t *c, ds4_engine *e, const char *list_path, const char *o
 static int *rows_spec_parse(const char *spec, int ntok, int *out_n); /* v41_sft_run.inc.c(行子集) */
 static int calib_dump(ds4_engine *e, const int *ids, int ntok, const char *dir, int nl, int no_engram, int D, int n_expert,
                       const char *gguf, const char *ids_path);   /* v41_calib_dump.inc.c(量化校准取料, --dump-calib) */
+int v41_q4_dump_x(ds4_engine *e, const int *ids, int ntok, const char *dump_dir, const char *out_logits, int no_engram);
+int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path, uint32_t K, int no_engram);
 
 
 /* 一趟取料前向: 挂目录现状, 钩子只认第 il 层, 收齐 ntok 行即停。 */
@@ -174,6 +177,8 @@ int main(int argc, char **argv) {
     c.out_dir = out;
     int mem_mb = 0, cache_mb = 0, no_engram = 0, nlayers = 40, only_layer = -1, dump_calib = 0;
     const char *fit_spec = NULL, *val_spec = NULL, *e2e_ref = NULL;
+    const char *engram_dir = NULL, *dump_x = NULL, *out_logits = NULL, *ptf1_seqs = NULL, *ptf1_out = NULL;
+    uint32_t ptf1_k = 64;
     c.eta_rel = 0.10f;
     /* 网格默认值: τ=1 nat(p_对/p_错 ≥ e, 给 bf16/rms 的二阶误差留余量), ρ 三档看"别处别动"多贵,
      * λ 四档同反修量纲。12 个候选, 秒级一个 —— 贵的是取料那 21 分钟, 不是解算。 */
@@ -214,6 +219,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--fit-rows") && i + 1 < argc) fit_spec = argv[++i];
         else if (!strcmp(argv[i], "--val-rows") && i + 1 < argc) val_spec = argv[++i];
         else if (!strcmp(argv[i], "--e2e-ref") && i + 1 < argc) e2e_ref = argv[++i];
+        else if (!strcmp(argv[i], "--engram-dir") && i + 1 < argc) engram_dir = argv[++i];
+        else if (!strcmp(argv[i], "--dump-x") && i + 1 < argc) dump_x = argv[++i];
+        else if (!strcmp(argv[i], "--out-logits") && i + 1 < argc) out_logits = argv[++i];
+        else if (!strcmp(argv[i], "--make-ptf1") && i + 3 < argc) { ptf1_seqs = argv[++i]; ptf1_out = argv[++i]; ptf1_k = (uint32_t)atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--target") && i + 1 < argc) {   /* --target kl:<教师锚> */
             const char *t = argv[++i];
             if (strncmp(t, "kl:", 3)) { fprintf(stderr, "★--target 只认 kl:<教师锚.bin>★\n"); return 2; }
@@ -244,6 +253,25 @@ int main(int argc, char **argv) {
     const int gr_seq = c.want_ye && !c.sft_list && !dump_calib;
     if (gr_seq && !e2e_ref) { fprintf(stderr, "★权重侧增益反修的择优尺是端到端尺, 必须给 --e2e-ref <拟合料教师锚.bin>(v41_judge.sh 落的 teacher_<料>_n<N>.bin)★\n"); return 2; }
     setvbuf(stdout, NULL, _IOLBF, 0);
+    if (engram_dir) ds4_engine_v41_set_engram_dir(engram_dir);
+    if (ptf1_seqs || dump_x) {
+        if (mem_mb > 0) ds4_set_mem_budget_mb(mem_mb);
+        if (cache_mb > 0) ds4_gpu_set_model_cache_limit_mb((uint64_t)cache_mb);
+        ds4_engine_options o2 = {0}; o2.model_path = gguf; o2.backend = DS4_BACKEND_CUDA; o2.zchain_path = "off";
+        ds4_engine *e2 = NULL;
+        if (ds4_engine_open(&e2, &o2) != 0 || !e2) return 1;
+        int r2 = 1;
+        if (ptf1_seqs) r2 = v41_q4_make_ptf1(e2, ptf1_seqs, ptf1_out, ptf1_k, no_engram);
+        else {
+            int *dids = malloc(sizeof(int) * (size_t)ntok), dn = 0, dt; FILE *df = fopen(ids_path, "r");
+            while (df && dn < ntok && fscanf(df, "%d", &dt) == 1) dids[dn++] = dt;
+            if (df) fclose(df);
+            if (dn == ntok) r2 = v41_q4_dump_x(e2, dids, ntok, dump_x, out_logits, no_engram);
+            free(dids);
+        }
+        ds4_engine_close(e2);
+        return r2;
+    }
     if (ntok < 2 || nlayers < 1 || nlayers > 64) { fprintf(stderr, "★ntok %d / layers %d★\n", ntok, nlayers); return 2; }
     /* 清单模式(后训练)自己按条读 ids, 这里的 <ids> 只是个占位; 行分层也由清单的 fit/val 列给,
      * 不走 .layout 窗分层 —— 两套分层同时生效只会打架, 而打架的结果在读数里看不出来。 */
@@ -278,8 +306,14 @@ int main(int argc, char **argv) {
     if (v41_st_open(&c.S, hf)) return 1;
     for (int i = 0; i < c.S.ne; i++) { int L, e; if (sscanf(c.S.e[i].name, "layers.%d.ffn.experts.%d.w1.weight", &L, &e) == 2 && L == 0 && e + 1 > c.n_expert) c.n_expert = e + 1; }
     const v41_st_ent *w1 = v41_st_find(&c.S, "layers.0.ffn.experts.0.w1.weight");
-    if (!c.n_expert || !w1 || w1->nd != 2) { fprintf(stderr, "★%s 不像 V4.1 HF 目录(没有 layers.0.ffn.experts.*)★\n", hf); return 1; }
-    c.MID = (int)w1->shape[0]; c.D = (int)w1->shape[1] * 2;
+    const v41_st_ent *qgu = v41_st_find(&c.S, "model.language_model.layers.0.mlp.experts.gate_up_proj");
+    const v41_st_ent *qsh = v41_st_find(&c.S, "model.language_model.layers.0.mlp.shared_expert.gate_proj.weight");
+    if (c.n_expert && w1 && w1->nd == 2) {
+        c.MID = (int)w1->shape[0]; c.D = (int)w1->shape[1] * 2;
+    } else if (qgu && qgu->nd == 3 && qsh && qsh->nd == 2) {
+        c.is_qwen4 = 1; c.n_expert = (int)qgu->shape[0]; c.MID = (int)qgu->shape[1] / 2;
+        c.D = (int)qgu->shape[2]; c.SFF = (int)qsh->shape[0];
+    } else { fprintf(stderr, "★%s 不像 V4.1/Qwen4 HF 目录★\n", hf); return 1; }
     if (only_layer >= 0) printf("[反修·引擎路] HF %d 专家 × [%d×%d], 拟合料 %s n=%d, ★只解 L%02d★, 白化 %d → %s\n", c.n_expert, c.MID, c.D, ids_path, ntok, only_layer, c.whiten, out);
     else printf("[反修·引擎路] HF %d 专家 × [%d×%d], 拟合料 %s n=%d, 前 %d 层, 白化 %d → %s\n", c.n_expert, c.MID, c.D, ids_path, ntok, nlayers, c.whiten, out);
     c.ex = calloc((size_t)c.n_expert, sizeof(v41_fp_ffn));
@@ -338,7 +372,7 @@ int main(int argc, char **argv) {
      * ⇒ 封顶缓存, 装不下的层走逐层流式(见 ds4_gpu_core.h)。必须在引擎打开(注册映射)之前设。 */
     if (cache_mb > 0) ds4_gpu_set_model_cache_limit_mb((uint64_t)cache_mb);
     ds4_engine_options opt; memset(&opt, 0, sizeof opt);
-    opt.model_path = gguf; opt.backend = DS4_BACKEND_CUDA;
+    opt.model_path = gguf; opt.backend = DS4_BACKEND_CUDA; opt.zchain_path = "off";
     ds4_engine *e = NULL;
     const double t0 = now_s();
     if (ds4_engine_open(&e, &opt) != 0 || !e) { fprintf(stderr, "★引擎打不开 %s★\n", gguf); return 1; }

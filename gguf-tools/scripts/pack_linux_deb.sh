@@ -51,8 +51,8 @@ done
 
 cp web/*.html web/*.jpg web/*.png web/manifest.webmanifest web/sw.js "$OPT/web/"
 cp -R skills "$OPT/"
-cp gguf-tools/scripts/hf_install.sh "$OPT/gguf-tools/scripts/"
-chmod 0755 "$OPT/gguf-tools/scripts/hf_install.sh"
+cp gguf-tools/scripts/hf_install.sh gguf-tools/scripts/qwen4_install.sh "$OPT/gguf-tools/scripts/"
+chmod 0755 "$OPT/gguf-tools/scripts/hf_install.sh" "$OPT/gguf-tools/scripts/qwen4_install.sh"
 cp LICENSE LICENSE-DeepSeek "$OPT/"
 
 ln -s /opt/young/young "$STAGE/usr/bin/young"

@@ -25,6 +25,11 @@ uint64_t ds4_gpu_current_allocated_bytes(void) {
     return (uint64_t)[g_device currentAllocatedSize];
 }
 
+int ds4_gpu_unified_memory_host(void) {
+    if (!g_initialized && !ds4_gpu_init()) return 0;
+    return (g_device != nil && [g_device hasUnifiedMemory]) ? 1 : 0;
+}
+
 int ds4_gpu_expert_offload_enabled(void) {
     if (g_expert_offload_cached < 0) {
         const int decision = (g_expert_offload_verdict >= 0) ? g_expert_offload_verdict : 0;

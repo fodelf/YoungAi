@@ -112,6 +112,8 @@ while [ $# -gt 0 ]; do
         --domain) DOMAIN="$2"; DOMAIN_SET=1; shift 2;;
         --host) HOST="$2"; shift 2;;
         --port) PORT="$2"; shift 2;;
+        --endpoint) shift 2;;
+        --no-xet) shift;;
         --pip-index) PIP_INDEX="$2"; shift 2;;
         --posttrain) WITH_PT=1; WITH_PT_SET=1; shift;;
         --no-posttrain) WITH_PT=0; WITH_PT_SET=1; shift;;

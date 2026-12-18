@@ -143,7 +143,11 @@ bool pt_vstep_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d, c
     /* 文档两类(11-02 晚): ids 流(判决尺那种裸 token 流, 第 0 个 id 顶 BOS ⇒ sids[0] ≠ BOS)每轮 1 篇一份; 前缀文档(BOS 开头的长行: agent 头行 10k 前缀 + 官方思考头 2k 靶)
      * 每轮 vq_docs 篇一份 —— 一篇只有 1~3 段, 单篇一份靶位太少选不出码字(v01 教训: 份内靶位少 = 噪声赢家) */
     uint32_t sdoc[256], pdoc[256], nsd = 0, npdc = 0;
-    for (uint32_t k = 0; k < ndocs; k++) { if (d->s[pool_doc[doc_st[k]]].sids[0] == e->vocab.bos_id) pdoc[npdc++] = k; else sdoc[nsd++] = k; }
+    for (uint32_t k = 0; k < ndocs; k++) {
+        const pt_sample *sd = &d->s[pool_doc[doc_st[k]]];
+        const bool is_pfx = e->vocab.bos_id >= 0 ? (sd->sids[0] == e->vocab.bos_id) : (sd->sa0 > 1u);
+        if (is_pfx) pdoc[npdc++] = k; else sdoc[nsd++] = k;
+    }
     const uint32_t NDOC = c->vq_docs ? c->vq_docs : 1u;
     const uint32_t Ss = nps ? c->vq_bs / c->batch : 0, S = Ss + (nsd ? 1u : 0u) + (npdc ? 1u : 0u);
     if (!S || (nps && c->vq_bs % c->batch)) { fprintf(stderr, "ds4: [V步] 料里既没有流段也没有短题, 或 vq_bs %u 不是 batch %u 的整数倍\n", c->vq_bs, c->batch); return false; }

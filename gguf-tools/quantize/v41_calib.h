@@ -35,6 +35,8 @@ int v41_calib_rows(const v41_calib *c, int e);           /* 专家 e 名下的 (
  * out[MID] = Σ rw²·h² 按列, 均值归一到 1。返回用到的行数; < 8 行不算(返回行数, out 不写 ⇒ 调用方退回平权); <0 = 出错 */
 int v41_calib_colw_h(v41_calib *c, int e, const uint8_t *w1, const uint8_t *s1, const uint8_t *w3, const uint8_t *s3,
                      int MID, int D, float *out);
+int v41_calib_colw_h_bf16(v41_calib *c, int e, const uint16_t *w1, const uint16_t *w3,
+                          int MID, int D, float *out);
 void v41_calib_close(v41_calib *c);
 
 /* ---- 级 2(误差反馈, v41_ef.cu)要的料 ---- */

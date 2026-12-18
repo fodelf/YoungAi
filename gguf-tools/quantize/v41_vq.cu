@@ -468,3 +468,11 @@ extern "C" int v41_vq_expert_from_fp4(const uint8_t *const *w_host, const uint8_
     if (vq_upload_fp4(w_host, s_host, rows, cols, nmat, w)) return -1;
     return v41_vq_expert_encode_gpu(w, rows, cols, nmat, dim, nc, iters, stride, cwx, cwh, cw_stats_only, ef, ef_ud, opt, idx_out, cb_out, gain_out, stats);
 }
+extern "C" int v41_vq_expert_from_bf16(const uint16_t *const *w_host, const int *rows, const int *cols, int nmat,
+                                       int dim, int nc, int iters, int stride,
+                                       const float *cwx, const float *cwh, int cw_stats_only, v41_vq_ef_fn ef, void *ef_ud, const v41_vq_opt *opt,
+                                       uint8_t **idx_out, uint16_t *cb_out, uint16_t **gain_out, double *stats) {
+    float *w[8];
+    if (vq_upload_bf16(w_host, rows, cols, nmat, w)) return -1;
+    return v41_vq_expert_encode_gpu(w, rows, cols, nmat, dim, nc, iters, stride, cwx, cwh, cw_stats_only, ef, ef_ud, opt, idx_out, cb_out, gain_out, stats);
+}

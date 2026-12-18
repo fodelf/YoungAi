@@ -282,3 +282,47 @@ void test_openai_stream_spaced_dsml_tool_call(void) {
     close(sv[0]);
     close(sv[1]);
 }
+
+void test_render_matches_official_qwen4_encoding(void) {
+    ds4_chat_set_qwen4(true);
+    chat_msgs sys_u = two_msgs("Be concise.", "Hi");
+    expect_render(&sys_u, DS4_THINK_NONE,
+                  "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n"
+                  "<|im_start|>system\nBe concise.<|im_end|>\n"
+                  "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think></think>");
+    expect_render(&sys_u, DS4_THINK_LOW,
+                  "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n"
+                  "<|im_start|>system\nBe concise.<|im_end|>\n"
+                  "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>");
+    expect_render(&sys_u, DS4_THINK_HIGH,
+                  "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"
+                  "<|im_start|>system\nBe concise.<|im_end|>\n"
+                  "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>");
+    expect_render(&sys_u, DS4_THINK_MAX,
+                  "<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n"
+                  "<|im_start|>system\nBe concise.<|im_end|>\n"
+                  "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>");
+    chat_msgs_free(&sys_u);
+
+    chat_msgs mt = {0};
+    push_msg(&mt, "user", "Q1", NULL, NULL);
+    push_msg(&mt, "assistant", "A1", "R1", NULL);
+    push_msg(&mt, "user", "Q2", NULL, NULL);
+    expect_render(&mt, DS4_THINK_HIGH,
+                  "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"
+                  "<|im_start|>user\nQ1<|im_end|>\n"
+                  "<|im_start|>assistant\n<think></think>A1<|im_end|>\n"
+                  "<|im_start|>user\nQ2<|im_end|>\n"
+                  "<|im_start|>assistant\n<think>");
+    chat_msgs_free(&mt);
+
+    chat_msgs keep_r = {0};
+    push_msg(&keep_r, "user", "Q1", NULL, NULL);
+    push_msg(&keep_r, "assistant", "A1", "R1", NULL);
+    expect_render(&keep_r, DS4_THINK_HIGH,
+                  "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"
+                  "<|im_start|>user\nQ1<|im_end|>\n"
+                  "<|im_start|>assistant\n<think>R1</think>A1<|im_end|>\n");
+    chat_msgs_free(&keep_r);
+    ds4_chat_set_qwen4(false);
+}

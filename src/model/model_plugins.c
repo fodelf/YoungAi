@@ -14,8 +14,12 @@ const char *tr_rel(const char *p) {
 
 static bool is_dir(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
 
-/* GGUF 的 n-gram 目录: <GGUF 所在目录>/../deepseek-engram 存在就是它, 否则空串 */
+/* GGUF 的 n-gram 目录: <GGUF 所在目录>/../deepseek-engram 存在就是它, 否则空串(Qwen4 用同目录 .engram4 PLE, 不挂 deepseek-engram) */
 void tr_engram_of(const char *gguf_abs, char *out, size_t n) {
+    out[0] = 0;
+    const char *bn = strrchr(gguf_abs, '/');
+    bn = bn ? bn + 1 : gguf_abs;
+    if (strstr(bn, "Qwen4") || strstr(bn, "qwen4")) return;
     char d[TR_PATH * 2 + 8]; snprintf(d, sizeof d, "%s", gguf_abs);
     char *s = strrchr(d, '/'); if (s) *s = 0;
     s = strrchr(d, '/'); if (s) *s = 0;

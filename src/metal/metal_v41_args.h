@@ -38,6 +38,7 @@ typedef struct { uint32_t n_tok, hc, iters, mh, dim, has_gpre, has_gpost, has_gc
 typedef struct { uint32_t NE, K, pad0, pad1; float rs; float pad2, pad3, pad4; } v41_brt_args;
 typedef struct { uint32_t which, R, C, n_act, v3, has_gov, OUTd, accumulate; uint32_t do_round, pad0, pad1, pad2; } v41_bvq_args;
 typedef struct { uint32_t hbase, B, window, n_head, hd, nb, pad0, pad1; float scale; float pad2, pad3, pad4; } v41_dk_args;
+typedef struct { uint64_t n_elem; uint32_t u0, u1, u2, u3, u4, u5; float f0, f1; } q4_vis_args;
 typedef struct { uint32_t V, K, pad0, pad1; float T, scale, pad2, pad3; } v41_tv_args;
 
 #endif /* DS4_METAL_V41_ARGS_H */

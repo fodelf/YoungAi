@@ -106,8 +106,10 @@ void usage(FILE *fp) {
         "      the model when it exists (weights are read per image and dropped afterwards, never resident); off = never attach one.\n"
         "  --posttrain DIR\n"
         "      V4.1 three-file deploy, third file: post-training gain directory multiplied into --zchain.\n"
+        "  --posttrain-cal DIR|off\n"
+        "      Optional second post-training overlay (Qwen4 auto-loads matching calibration by base.fnv; off disables).\n"
         "  --engram-dir DIR\n"
-        "      V4.1: folder holding the official n-gram table shards (else the path baked into the GGUF).\n"
+        "      Folder or file for the n-gram/PLE table (else sibling next to model, then GGUF metadata path).\n"
         "  --mm-image-cmd CMD\n"
         "      External multimodal image encoder command (default: probe ./mm-ui).\n"
         "  --mem-budget-mb N\n"
@@ -209,7 +211,7 @@ void usage(FILE *fp) {
         "      shutdown   save the live conversation when the server exits cleanly\n"
         "\n"
         "Normal server command:\n"
-        "  ./ds4-server --cuda -m gguf/v41/<model>.gguf --zchain <amplifier dir>   (V4.1: context comes from the model metadata, there is no --ctx)\n"
+        "  ./ds4-server -m gguf/qwen4/<model>.gguf   (context comes from model metadata; backend/MTP/sidecars auto-configure)\n"
         "\n"
         "Notes:\n"
         "  Use /v1/chat/completions, /v1/responses, /v1/completions, or /v1/messages.\n"
@@ -302,6 +304,8 @@ server_config parse_options(int argc, char **argv) {
         } else if (!strcmp(arg, "--posttrain")) {
             /* 三文件部署第三件(V4.1): 与 --zchain 同构的增益目录, 装载时与 ② 逐元素相乘。与 CLI 同一个全局 setter。 */
             ds4_engine_v41_set_posttrain_dir(need_arg(&i, argc, argv, arg));
+        } else if (!strcmp(arg, "--posttrain-cal")) {
+            ds4_engine_v41_set_posttrain_cal_dir(need_arg(&i, argc, argv, arg));
         } else if (!strcmp(arg, "--engram-dir")) {
             ds4_engine_v41_set_engram_dir(need_arg(&i, argc, argv, arg));
         } else if (!strcmp(arg, "--finetune")) {

@@ -1136,30 +1136,8 @@
 
   <!-- ============ 模型 ============ -->
   <section class="view" id="v-models">
-    <div class="card hero-model" id="m-card">
-      <div class="hm-head">
-        <img src="/icon-192.png" alt="">
-        <div class="hm-meta">
-          <div class="hm-title" id="m-name">DeepSeek-V4.1-Flash-1214</div>
-          <div class="muted" id="m-sub" data-i18n="m_card_sub">本地大模型 · 约 225 GB · 推荐 128 GB 内存</div>
-        </div>
-        <span class="badge" id="m-badge">–</span>
-      </div>
-      <div class="chips" id="m-chips"></div>
-      <div id="m-prog-wrap" style="display:none">
-        <div class="progress"><div id="m-prog-bar"></div></div>
-        <div class="hm-prog-row"><span id="m-prog-txt"></span><span id="m-prog-spd"></span></div>
-      </div>
-      <div class="hm-acts">
-        <button class="primary" id="m-act" data-i18n="m_dl">下载模型</button>
-        <button class="danger" id="m-cancel" style="display:none" data-i18n="m_cancel">取消下载</button>
-        <button class="ghost" id="m-chat" style="display:none" data-i18n="m_go_chat">去对话</button>
-        <button class="ghost hm-del" id="m-del" style="display:none" data-i18n-title="m_del" aria-label="删除模型"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
-        <select id="m-ep"><option value="" data-i18n="m_ep_hf">Hugging Face 官方</option><option value="https://hf-mirror.com" data-i18n="m_ep_mirror">国内镜像 (hf-mirror)</option></select>
-      </div>
-      <div class="muted" id="m-note"></div>
-      <details id="m-log-wrap" style="display:none"><summary class="muted" data-i18n="m_log_t">查看日志</summary><pre class="box" id="m-log" style="margin-top:8px;max-height:200px"></pre></details>
-    </div>
+    <div id="m-cards" style="display:flex;flex-direction:column;gap:14px"></div>
+    <details id="m-log-wrap" class="card" style="display:none;margin-top:14px;padding:12px 16px"><summary class="muted" data-i18n="m_log_t">查看日志</summary><pre class="box" id="m-log" style="margin-top:8px;max-height:220px"></pre></details>
   </section>
 
   <!-- ============ 训练(含训练 / 语料 / 记录) ============ -->
@@ -1528,7 +1506,7 @@ const I18N = {
     mo_all: "显示全部({0})", mo_fewer: "只看最近 12 条",
     mo_totals: "自 {0}: {1} 条请求 · 读提示 {2} token{3}(复用 {4}) · 生成 {5} token{6}{7}", mo_tot_speed: " · {0} t/s", mo_tot_drafts: " · 草稿接受 {0}%",
     mo_cc: "磁盘 KV 缓存", mo_cc_budget: "占用预算", mo_cc_mem: "{0} / {1} GB", mo_cc_sum: "{0} / {1} 条请求复用了提示前缀", mo_cc_parked: "盘上检查点", mo_cc_pr: "存盘 / 装回", mo_cc_evicted: " · 逐出 {0}",
-    hint_models: "一键下载并启动 DeepSeek-V4.1-Flash-1214，开始本地对话", hint_train: "使用你自己的数据微调模型、管理语料并查看训练记录", hint_data: "上传问答数据或文档资料",
+    hint_models: "一键下载、切换并运行 DeepSeek-V4.1-Flash-1214 与 Qwen4-35B-A3B-1bit", hint_train: "使用你自己的数据微调模型、管理语料并查看训练记录", hint_data: "上传问答数据或文档资料",
     load_model: "启动模型", go_dl_model: "下载模型", pt: "自定义微调", clear: "清空", send: "发送", stop: "停止", updated: "更新 {0}",
     eng_unreachable: "连不上", eng_connecting: "连接中", eng_switching: "切换中", eng_switching_sub: "正在切换模型，稍等", eng_unloading_sub: "正在停止当前模型，稍等",
     eng_serving: "模型运行中", eng_port: "端口 {0}", eng_loading: "正在启动模型", eng_loading_sub: "加载完成后即可对话",
@@ -1564,21 +1542,23 @@ const I18N = {
     empty_note: "全程在你自己的机器上跑。记住的事随时能改，超出你允许范围的事先问你。",
     ph_input: "输入消息, Enter 发送, Shift+Enter 换行", ph_noinput: "模型未启动，暂时无法发送消息",
     ban_switch: "正在切换模型，稍等…", ban_train: "模型正在训练中{0}，完成后自动恢复对话",
-    ban_loading: "模型正在启动，完成后即可开始对话…", ban_lobby: "模型尚未启动，点击右侧按钮立即启动", ban_nolocal: "尚未下载模型，点击右侧按钮前往下载 DeepSeek-V4.1-Flash-1214",
+    ban_loading: "模型正在启动，完成后即可开始对话…", ban_lobby: "模型尚未启动，点击右侧按钮立即启动", ban_nolocal: "尚未下载模型，点击右侧按钮前往下载本地大模型",
     server_err: "服务端错误", gen_stopped: "已停止", gen_stats: "{0} token · {1} t/s · 首字 {2} s",
     m_card_sub: "本地大模型 · 约 225 GB · 推荐 128 GB 内存",
-    mem_ok: "支持本机 {0} GB 内存", mem_bad: "本机 {0} GB 内存不足(推荐 128 GB)",
+    m_sub_ds4: "本地大模型 · 约 225.6 GB · 推荐 128 GB 内存 · 1M 上下文",
+    m_sub_qwen4: "轻量多模态大模型 · 约 22.1 GB · 推荐 16 GB+ 内存 / 24 GB 显存 · 原生 MTP",
+    mem_ok: "支持本机 {0} GB 内存", mem_bad: "本机 {0} GB 内存不足(推荐 {1} GB)",
     ms_serving: "运行中", ms_training: "训练中", ms_loading: "启动中…", ms_downloading: "下载中…", ms_ready: "已就绪", ms_notdl: "未下载",
     m_mem: "本机内存 {0} GB", m_dl_sz: "下载体积约 {0}", m_disk_sz: "占用 {0}",
-    m_inuse: "运行中", m_load: "启动模型", m_go_chat: "去对话", m_del: "删除模型", m_del_using: "模型正在运行，无法删除",
+    m_inuse: "运行中", m_load: "启动模型", m_switch: "切换并启动", m_go_chat: "去对话", m_del: "删除模型", m_del_using: "模型正在运行，无法删除",
     m_del_q: "删除 {0}?\n将释放约 {1} 磁盘空间，删后可随时重新下载。", m_del_done: "已删除 {0}，释放 {1}",
     m_ep_hf: "Hugging Face 官方", m_ep_mirror: "国内镜像 (hf-mirror)",
     m_dl: "下载模型", m_cancel: "取消下载", m_dl_resume: "继续下载", m_log_t: "查看日志",
     dl_prog: "已下载 {0} / {1} ({2}%)", dl_paused: "已暂停，点击继续下载",
-    dl_ing_speed: "{0} MB/s · 约剩 {1}", dl_ing: "准备下载中…", dl_dest_hint: "后台下载中，关闭窗口也会继续（完整体积约 225 GB）",
-    m_ready_hint: "模型已下载就绪，点击「启动模型」即可开始对话", m_running_hint: "DeepSeek-V4.1-Flash-1214 正在本机运行，点击「去对话」开始使用",
-    dl_note: "一键下载全部所需权重并自动校验，支持断点续传（约 225 GB，推荐 128 GB 内存）。", dl_lastfail: "上次下载未完成: {0}",
-    dl_started: "开始下载 DeepSeek-V4.1-Flash-1214（关闭窗口也会继续）", dl_fail: "无法开始下载: {0}", dl_cancel_confirm: "取消下载? 已下载的内容会保留，之后可随时继续。", dl_cancelled: "已取消下载",
+    dl_ing_speed: "{0} MB/s · 约剩 {1}", dl_ing: "准备下载中…", dl_dest_hint: "后台下载中，关闭窗口也会继续",
+    m_ready_hint: "模型已下载就绪，点击按钮即可启动对话", m_running_hint: "{0} 正在本机运行，点击「去对话」开始使用",
+    dl_note: "一键下载全部所需权重并自动校验，支持断点续传。", dl_lastfail: "上次下载未完成: {0}",
+    dl_started: "开始下载 {0}（关闭窗口也会继续）", dl_fail: "无法开始下载: {0}", dl_cancel_confirm: "取消下载? 已下载的内容会保留，之后可随时继续。", dl_cancelled: "已取消下载",
     ld_confirm: "确认重启并切换到 {0}？大约需要 1~2 分钟，期间对话暂不可用。", ld_fail: "启动失败: {0}",
     ld_deferred: "正在训练中，将在训练完成后自动启动模型", ld_started: "正在启动模型(约 1~2 分钟)",
     pl_after: "这条回答结束后切换", pl_fail: "切换失败: {0}", pl_on: "已开启微调: {0}", pl_newer: "(有新结果: {0}，关再开切换)", pl_can: "可开启微调: {0}", pl_tip: "开启/关闭自己训练的微调结果",
@@ -1721,7 +1701,7 @@ const I18N = {
     mo_all: "Show all ({0})", mo_fewer: "Show fewer",
     mo_totals: "Since {0}: {1} requests · {2} prompt tokens read{3} ({4} reused) · {5} written{6}{7}", mo_tot_speed: " at {0} t/s", mo_tot_drafts: " · drafts accepted {0}%",
     mo_cc: "Disk KV cache", mo_cc_budget: "Budget used", mo_cc_mem: "{0} / {1} GB", mo_cc_sum: "{0} of {1} requests reused part of their prompt", mo_cc_parked: "Checkpoints on disk", mo_cc_pr: "Parked / restored", mo_cc_evicted: " · {0} evicted",
-    hint_models: "Download and start DeepSeek-V4.1-Flash-1214 locally in one click", hint_train: "Fine-tune the model, manage datasets, and view training runs", hint_data: "Upload Q&A datasets or documents",
+    hint_models: "Download, switch, and run DeepSeek-V4.1-Flash-1214 & Qwen4-35B-A3B-1bit locally", hint_train: "Fine-tune the model, manage datasets, and view training runs", hint_data: "Upload Q&A datasets or documents",
     load_model: "Start model", go_dl_model: "Download model", pt: "Custom fine-tune", clear: "Clear", send: "Send", stop: "Stop", updated: "Updated {0}",
     eng_unreachable: "Unreachable", eng_connecting: "Connecting", eng_switching: "Switching", eng_switching_sub: "Switching model, hold on", eng_unloading_sub: "Stopping the current model, hold on",
     eng_serving: "Model running", eng_port: "port {0}", eng_loading: "Starting model", eng_loading_sub: "Chat opens once startup completes",
@@ -1755,21 +1735,23 @@ const I18N = {
     empty_note: "Runs entirely on your own machine. You can see and edit everything it remembers, and it asks before going beyond what you've allowed.",
     ph_input: "Type a message; Enter to send, Shift+Enter for a new line", ph_noinput: "Model not running yet, cannot send right now",
     ban_switch: "Switching model, hold on…", ban_train: "Training in progress{0}; chat resumes when finished",
-    ban_loading: "Starting the model; chat opens automatically once ready…", ban_lobby: "Model not started yet. Click Start model to begin.", ban_nolocal: "Model not downloaded yet. Click Download model to get DeepSeek-V4.1-Flash-1214.",
+    ban_loading: "Starting the model; chat opens automatically once ready…", ban_lobby: "Model not started yet. Click Start model to begin.", ban_nolocal: "Model not downloaded yet. Click Download model to get a local model.",
     server_err: "Server error", gen_stopped: "Stopped", gen_stats: "{0} tokens · {1} t/s · first token {2} s",
     m_card_sub: "Local frontier model · ~225 GB · 128 GB RAM recommended",
-    mem_ok: "Fits {0} GB RAM here", mem_bad: "{0} GB RAM below recommended 128 GB",
+    m_sub_ds4: "Local frontier MoE · ~225.6 GB · 128 GB RAM · 1M context",
+    m_sub_qwen4: "Compact multimodal MoE · ~22.1 GB · 16 GB+ RAM / 24 GB VRAM · Native MTP",
+    mem_ok: "Fits {0} GB RAM here", mem_bad: "{0} GB RAM below recommended {1} GB",
     ms_serving: "Running", ms_training: "Training", ms_loading: "Starting…", ms_downloading: "Downloading…", ms_ready: "Ready", ms_notdl: "Not downloaded",
     m_mem: "{0} GB RAM", m_dl_sz: "~{0} total download", m_disk_sz: "{0} on disk",
-    m_inuse: "Running", m_load: "Start model", m_go_chat: "Open chat", m_del: "Delete model", m_del_using: "Cannot delete while running",
+    m_inuse: "Running", m_load: "Start model", m_switch: "Switch & start", m_go_chat: "Open chat", m_del: "Delete model", m_del_using: "Cannot delete while running",
     m_del_q: "Delete {0}?\nFrees {1} on disk. You can re-download it anytime.", m_del_done: "Deleted {0}, freed {1}",
     m_ep_hf: "Hugging Face (official)", m_ep_mirror: "hf-mirror.com mirror (China)",
     m_dl: "Download model", m_cancel: "Cancel download", m_dl_resume: "Resume download", m_log_t: "View log",
     dl_prog: "{0} / {1} ({2}%)", dl_paused: "Paused — click Resume download",
-    dl_ing_speed: "{0} MB/s · ~{1} left", dl_ing: "Starting download…", dl_dest_hint: "Downloading in background (~225 GB total)",
-    m_ready_hint: "Downloaded and verified. Click Start model to chat.", m_running_hint: "DeepSeek-V4.1-Flash-1214 is running locally.",
-    dl_note: "One-click resumable download with automatic SHA-256 verification (~225 GB, 128 GB RAM recommended).", dl_lastfail: "Last download didn't finish: {0}",
-    dl_started: "Download started (continues in background)", dl_fail: "Download didn't start: {0}", dl_cancel_confirm: "Cancel the download? Progress is kept and can be resumed anytime.", dl_cancelled: "Cancelled",
+    dl_ing_speed: "{0} MB/s · ~{1} left", dl_ing: "Starting download…", dl_dest_hint: "Downloading in background",
+    m_ready_hint: "Downloaded and verified. Click Start model to chat.", m_running_hint: "{0} is running locally.",
+    dl_note: "One-click resumable download with automatic SHA-256 verification.", dl_lastfail: "Last download didn't finish: {0}",
+    dl_started: "Started downloading {0} (continues in background)", dl_fail: "Download didn't start: {0}", dl_cancel_confirm: "Cancel the download? Progress is kept and can be resumed anytime.", dl_cancelled: "Cancelled",
     ld_confirm: "Restart and switch to {0}? Takes ~1–2 min.", ld_fail: "Start failed: {0}",
     ld_deferred: "Training active; model will start after training finishes", ld_started: "Starting model (~1–2 min)",
     pl_after: "Will switch after this answer finishes", pl_fail: "Switch failed: {0}", pl_on: "Custom fine-tune on: {0}", pl_newer: " (newer available: {0})", pl_can: "Available fine-tune: {0}", pl_tip: "Toggle your custom fine-tune",
@@ -2255,8 +2237,13 @@ async function act(url, body, okMsg, sw) {
 }
 $("btn-load").onclick = $("btn-load2").onclick = () => {
   if (!mdata || !mdata.local || !mdata.local.length) { location.hash = "models"; return; }
-  if (mdata.pick && mdata.pick.gguf) act("/api/train/serve", {}, t("load_started"), 2);
-  else loadModel(mdata.local[0].path);
+  if (mdata.pick && mdata.pick.gguf) { act("/api/train/serve", {}, t("load_started"), 2); return; }
+  const tot = mdata.mem_total_mb || 0;
+  const fit = tot ? mdata.local.find(m => {
+    const sp = typeof modelSpecFor === "function" ? modelSpecFor(m.path) : null;
+    return !sp || tot >= sp.minMemMb;
+  }) : null;
+  loadModel((fit || mdata.local[0]).path);
 };
 $("btn-train").onclick = () => { if (!$("data").value) { toast(t("pick_data_first"), true); return; }
   const ex = [$("extra").value.trim(), $("evalf").value ? "eval=" + $("evalf").value : ""].filter(Boolean).join(",");
@@ -4353,13 +4340,20 @@ document.addEventListener("contextmenu", e => { if (isApp() && e.target.closest(
 $("k-copy").onclick = () => copyText($("k-new-key").textContent, $("k-copy"));
 document.querySelectorAll("#v-api .snip .copy").forEach(b => b.onclick = () => copyText($(b.dataset.snip).textContent, b));
 
-/* ---------------- 模型 (单一 DeepSeek-V4.1-Flash-1214 卡片) ---------------- */
+/* ---------------- 模型 (DeepSeek-V4.1-Flash-1214 & Qwen4-35B-A3B-1bit 卡片) ---------------- */
 let mdata = null, dlPrev = null, dlSpeed = 0;
 const GB = b => (b / 1e9).toFixed(1) + " GB";
 const modelName = p => (p || "").split("/").pop().replace(/\.gguf$/, "");
-const prettyModelName = p => /DeepSeek-V4\.1-Flash-1214/i.test(p || "") ? "DeepSeek-V4.1-Flash-1214" : modelName(p);
-$("m-ep").value = lsGet("ds4.studio.ep", "");
-$("m-ep").onchange = () => lsSet("ds4.studio.ep", $("m-ep").value);
+const MODEL_SPECS = [
+  { id: "deepseek-v41", title: "DeepSeek-V4.1-Flash-1214", subKey: "m_sub_ds4", minMemGb: 128, minMemMb: 115000, defaultBytes: 113556639424, match: p => /DeepSeek-V4\.1-Flash-1214/i.test(p || ""), hasMirror: false },
+  { id: "qwen4-35b", title: "Qwen4-35B-A3B-1bit", subKey: "m_sub_qwen4", minMemGb: 16, minMemMb: 15000, defaultBytes: 12133591328, match: p => /Qwen4-35B-A3B/i.test(p || "") && !/fp-ref/i.test(p || ""), hasMirror: true },
+];
+const modelSpecFor = p => MODEL_SPECS.find(s => s.match(p)) || null;
+const prettyModelName = p => { const s = modelSpecFor(p); return s ? s.title : modelName(p); };
+const hubBytes = (h, k) => h && h[k] ? h[k].bytes || 0 : 0;
+const hubHave = (h, k) => h && h[k] ? h[k].have || 0 : 0;
+const hubTot = h => hubBytes(h, "gguf") + hubBytes(h, "engram") + hubBytes(h, "vision") + hubBytes(h, "seg");
+const hubGot = h => hubHave(h, "gguf") + hubHave(h, "engram") + hubHave(h, "vision") + hubHave(h, "seg");
 
 async function loadModels(light) {
   try {
@@ -4367,102 +4361,143 @@ async function loadModels(light) {
     mdata = light && mdata ? Object.assign({}, mdata, r) : r;
   } catch (e) { return; }
   noteAutoReload(); renderPlug();
-  const h = mdata.hub;
-  if (h) {
-    const tot = (h.gguf ? h.gguf.bytes : 0) + (h.engram ? h.engram.bytes : 0) + (h.seg ? h.seg.bytes : 0);
-    const have = (h.gguf ? h.gguf.have : 0) + (h.engram ? h.engram.have : 0) + (h.seg ? h.seg.have : 0), now = performance.now();
-    if (dlPrev && mdata.downloading && now > dlPrev.t) { const v = Math.max(0, (have - dlPrev.have) / ((now - dlPrev.t) / 1000)); dlSpeed = dlSpeed ? dlSpeed * 0.7 + v * 0.3 : v; }
+  const hubs = mdata.hubs && mdata.hubs.length ? mdata.hubs : (mdata.hub ? [mdata.hub] : []);
+  const ah = hubs.find(x => x.downloading) || hubs[0];
+  if (ah) {
+    const tot = hubTot(ah), have = hubGot(ah), now = performance.now();
+    if (dlPrev && mdata.downloading && dlPrev.id === ah.id && now > dlPrev.t) {
+      const v = Math.max(0, (have - dlPrev.have) / ((now - dlPrev.t) / 1000));
+      dlSpeed = dlSpeed ? dlSpeed * 0.7 + v * 0.3 : v;
+    }
     if (!mdata.downloading) dlSpeed = 0;
-    dlPrev = { t: now, have };
+    dlPrev = { id: ah.id, t: now, have };
     $("nav-dl").textContent = $("tab-dl").textContent = mdata.downloading && tot ? Math.floor(100 * have / tot) + "%" : "";
   }
   renderEngine();
   if (curTab() === "models") renderModels();
 }
-function memBadge(bytes) {
+function memBadge(spec) {
   const tot = mdata.mem_total_mb; if (!(tot > 0)) return null;
-  const ok = bytes / 1048576 + 10000 <= tot;
-  return node("span", "badge " + (ok ? "green" : "red"), t(ok ? "mem_ok" : "mem_bad", (tot / 1024).toFixed(0)));
+  const ok = tot >= spec.minMemMb;
+  return node("span", "badge " + (ok ? "green" : "red"), t(ok ? "mem_ok" : "mem_bad", (tot / 1024).toFixed(0), spec.minMemGb));
 }
 function lastLines(t, n) { return t.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split(/\r|\n/).filter(x => x.trim()).slice(-n).join("\n"); }
 function fmtEta(s) { return !isFinite(s) || s <= 0 ? "" : fmtDur(s); }
 function renderModels() {
   const d = mdata; if (!d) return;
-  const mode = status ? status.mode : "", dl = !!d.downloading, h = d.hub || {};
-  const lm = (d.local || []).find(m => /DeepSeek-V4\.1-Flash-1214/i.test(m.path)) || (d.local || [])[0] || null;
-  const tot = (h.gguf ? h.gguf.bytes : 0) + (h.engram ? h.engram.bytes : 0) + (h.seg ? h.seg.bytes : 0);
-  const have = (h.gguf ? h.gguf.have : 0) + (h.engram ? h.engram.have : 0) + (h.seg ? h.seg.have : 0);
+  const box = $("m-cards"); box.replaceChildren();
+  const mode = status ? status.mode : "", anyDl = !!d.downloading;
   const serving = mode === "serving" && !switching && !!d.loaded, loading = mode === "loading" || !!switching, train = mode === "training";
-  const ready = !!lm && !dl;
-
-  $("m-name").textContent = lm ? prettyModelName(lm.path) : "DeepSeek-V4.1-Flash-1214";
-  let bcls = "", bkey = "ms_notdl";
-  if (serving) { bcls = "blue"; bkey = "ms_serving"; }
-  else if (loading) { bcls = "amber"; bkey = "ms_loading"; }
-  else if (train) { bcls = "green"; bkey = "ms_training"; }
-  else if (dl) { bcls = "blue"; bkey = "ms_downloading"; }
-  else if (ready) { bcls = "green"; bkey = "ms_ready"; }
-  const b = $("m-badge"); b.className = "badge " + bcls; b.textContent = t(bkey);
-
-  const chips = $("m-chips"); chips.replaceChildren();
-  const ramNeed = lm ? lm.bytes : (h.gguf ? h.gguf.bytes : 113556639424);
-  if (lm) chips.appendChild(node("span", "badge", t("m_disk_sz", GB(tot > lm.bytes ? tot : lm.bytes))));
-  else if (tot > 0) chips.appendChild(node("span", "badge", t("m_dl_sz", GB(tot))));
-  const mb = memBadge(ramNeed); if (mb) chips.appendChild(mb);
-
-  const showProg = dl || (!ready && tot > 0 && have > 0);
-  $("m-prog-wrap").style.display = showProg ? "" : "none";
-  if (showProg) {
-    const pct = tot ? Math.min(100, 100 * have / tot) : 0;
-    $("m-prog-bar").style.width = pct + "%";
-    $("m-prog-txt").textContent = t("dl_prog", GB(have), GB(tot), pct.toFixed(1));
-    $("m-prog-spd").textContent = dl ? (dlSpeed > 0 ? t("dl_ing_speed", (dlSpeed / 1e6).toFixed(1), fmtEta((tot - have) / dlSpeed)) : t("dl_ing")) : t("dl_paused");
-  }
-
-  const actBtn = $("m-act"), canBtn = $("m-cancel"), chatBtn = $("m-chat"), delBtn = $("m-del"), epSel = $("m-ep");
-  actBtn.style.display = (serving || dl) ? "none" : "";
-  actBtn.disabled = loading || train;
-  actBtn.textContent = t(loading ? "ms_loading" : train ? "ms_training" : ready ? "m_load" : have > 0 ? "m_dl_resume" : "m_dl");
-  actBtn.onclick = ready ? () => loadModel(lm.path) : startDownload;
-  canBtn.style.display = dl ? "" : "none";
-  chatBtn.style.display = serving ? "" : "none";
-  chatBtn.className = serving ? "primary" : "ghost";
-  chatBtn.onclick = () => { location.hash = "chat"; };
-  epSel.style.display = ready ? "none" : "";
-  epSel.disabled = dl || loading || train;
-  delBtn.style.display = ready ? "" : "none";
-  delBtn.disabled = serving || loading || train || dl;
-  delBtn.title = t(serving ? "m_del_using" : "m_del");
-  delBtn.onclick = ready ? () => deleteModel(lm) : null;
-
+  const hubs = d.hubs && d.hubs.length ? d.hubs : (d.hub ? [Object.assign({ id: "deepseek-v41", downloading: anyDl }, d.hub)] : []);
   const hubTxt = lastLines(d.hub_log || "", 12), loadTxt = lastLines(d.load_log || "", 14);
-  const badDl = !dl && !ready ? (hubTxt.split("\n").reverse().find(l => /\bERROR:/.test(l)) || "") : "";
-  const note = $("m-note");
-  if (badDl) { note.className = "bad"; note.textContent = t("dl_lastfail", badDl.replace(/^.*ERROR:\s*/, "")); }
-  else {
-    note.className = "muted";
-    note.textContent = dl ? t("dl_dest_hint") : serving ? t("m_running_hint") : ready ? t("m_ready_hint") : t("dl_note");
-  }
-  const showLog = dl ? hubTxt : (!serving && (loading || badDl || loadTxt)) ? (loadTxt || hubTxt) : "";
+  const badDl = !anyDl ? (hubTxt.split("\n").reverse().find(l => /\bERROR:/.test(l)) || "") : "";
+
+  MODEL_SPECS.forEach(spec => {
+    const lm = (d.local || []).find(m => spec.match(m.path)) || null;
+    const h = hubs.find(x => x.id === spec.id) || {};
+    const tot = hubTot(h), have = hubGot(h);
+    const isDl = !!h.downloading || (anyDl && hubs.length === 1 && spec.id === "deepseek-v41");
+    const isServing = serving && d.loaded && ((lm && d.loaded.gguf === lm.path) || spec.match(d.loaded.gguf));
+    const ready = !!lm && !isDl;
+
+    const card = node("div", "card hero-model");
+    const head = node("div", "hm-head");
+    const img = document.createElement("img"); img.src = "/icon-192.png"; img.alt = "";
+    const meta = node("div", "hm-meta");
+    meta.appendChild(node("div", "hm-title", lm ? prettyModelName(lm.path) : spec.title));
+    meta.appendChild(node("div", "muted", t(spec.subKey)));
+    let bcls = "", bkey = "ms_notdl";
+    if (isServing) { bcls = "blue"; bkey = "ms_serving"; }
+    else if (loading && d.pick && spec.match(d.pick.gguf)) { bcls = "amber"; bkey = "ms_loading"; }
+    else if (train && d.pick && spec.match(d.pick.gguf)) { bcls = "green"; bkey = "ms_training"; }
+    else if (isDl) { bcls = "blue"; bkey = "ms_downloading"; }
+    else if (ready) { bcls = "green"; bkey = "ms_ready"; }
+    head.appendChild(img); head.appendChild(meta); head.appendChild(node("span", "badge " + bcls, t(bkey)));
+    card.appendChild(head);
+
+    const chips = node("div", "chips");
+    if (lm) chips.appendChild(node("span", "badge", t("m_disk_sz", GB(tot > lm.bytes ? tot : lm.bytes))));
+    else if (tot > 0) chips.appendChild(node("span", "badge", t("m_dl_sz", GB(tot))));
+    const mb = memBadge(spec); if (mb) chips.appendChild(mb);
+    card.appendChild(chips);
+
+    if (isDl || (!ready && tot > 0 && have > 0)) {
+      const pw = document.createElement("div");
+      const pr = node("div", "progress"), pb = document.createElement("div");
+      const pct = tot ? Math.min(100, 100 * have / tot) : 0;
+      pb.style.width = pct + "%"; pr.appendChild(pb); pw.appendChild(pr);
+      const row = node("div", "hm-prog-row");
+      row.appendChild(node("span", null, t("dl_prog", GB(have), GB(tot), pct.toFixed(1))));
+      row.appendChild(node("span", null, isDl ? (dlSpeed > 0 ? t("dl_ing_speed", (dlSpeed / 1e6).toFixed(1), fmtEta((tot - have) / dlSpeed)) : t("dl_ing")) : t("dl_paused")));
+      pw.appendChild(row); card.appendChild(pw);
+    }
+
+    const acts = node("div", "hm-acts");
+    let epSel = null;
+    if (spec.hasMirror && !ready) {
+      epSel = document.createElement("select");
+      [["", "m_ep_hf"], ["https://hf-mirror.com", "m_ep_mirror"]].forEach(([v, k]) => {
+        const o = document.createElement("option"); o.value = v; o.textContent = t(k); epSel.appendChild(o);
+      });
+      epSel.value = lsGet("ds4.studio.ep." + spec.id, lsGet("ds4.studio.ep", ""));
+      epSel.onchange = () => lsSet("ds4.studio.ep." + spec.id, epSel.value);
+      epSel.disabled = anyDl || loading || train;
+    }
+    if (!isServing && !isDl) {
+      const actBtn = node("button", "primary", t(loading && d.pick && spec.match(d.pick.gguf) ? "ms_loading" : ready ? (serving ? "m_switch" : "m_load") : have > 0 ? "m_dl_resume" : "m_dl"));
+      actBtn.disabled = loading || train || (!ready && anyDl);
+      actBtn.onclick = ready ? () => loadModel(lm.path) : () => startDownload(spec, epSel ? epSel.value : "");
+      acts.appendChild(actBtn);
+    }
+    if (isDl) {
+      const canBtn = node("button", "danger", t("m_cancel"));
+      canBtn.onclick = cancelDownload;
+      acts.appendChild(canBtn);
+    }
+    if (isServing) {
+      const chatBtn = node("button", "primary", t("m_go_chat"));
+      chatBtn.onclick = () => { location.hash = "chat"; };
+      acts.appendChild(chatBtn);
+    }
+    if (ready) {
+      const delBtn = node("button", "ghost hm-del", "");
+      delBtn.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+      delBtn.disabled = isServing || loading || train || anyDl;
+      delBtn.title = t(isServing ? "m_del_using" : "m_del");
+      delBtn.setAttribute("aria-label", delBtn.title);
+      delBtn.onclick = () => deleteModel(lm, h);
+      acts.appendChild(delBtn);
+    }
+    if (epSel) acts.appendChild(epSel);
+    card.appendChild(acts);
+
+    const note = node("div", badDl && !ready && !anyDl ? "bad" : "muted");
+    if (badDl && !ready && !anyDl) note.textContent = t("dl_lastfail", badDl.replace(/^.*ERROR:\s*/, ""));
+    else note.textContent = isDl ? t("dl_dest_hint") : isServing ? t("m_running_hint", spec.title) : ready ? t("m_ready_hint") : t("dl_note");
+    card.appendChild(note);
+    box.appendChild(card);
+  });
+
+  const showLog = anyDl ? hubTxt : (!serving && (loading || badDl || loadTxt)) ? (loadTxt || hubTxt) : "";
   $("m-log-wrap").style.display = showLog ? "" : "none";
   $("m-log").textContent = showLog;
 }
-async function startDownload() {
+async function startDownload(spec, endpoint) {
   try {
-    const r = await getJSON("/api/models/download", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ endpoint: $("m-ep").value }) });
-    if (r.ok) toast(t("dl_started")); else toast(t("dl_fail", r.error), true);
+    const body = { model: spec.id };
+    if (endpoint) body.endpoint = endpoint;
+    const r = await getJSON("/api/models/download", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.ok) toast(t("dl_started", spec.title)); else toast(t("dl_fail", r.error), true);
   } catch (e) { toast(t("not_sent", e), true); }
   setTimeout(loadModels, 1500);
 }
-$("m-cancel").onclick = async () => {
+async function cancelDownload() {
   if (!(await ask(t("dl_cancel_confirm"), true))) return;
   try { const r = await getJSON("/api/models/cancel", { method: "POST" }); toast(r.ok ? t("dl_cancelled") : t("fail", r.error), !r.ok); } catch (e) { toast(t("not_sent", e), true); }
   setTimeout(loadModels, 2500);
-};
-async function deleteModel(m) {
-  const h = mdata && mdata.hub ? mdata.hub : {};
-  const tot = (h.gguf ? h.gguf.bytes : m.bytes) + (h.engram ? h.engram.bytes : 0) + (h.seg ? h.seg.bytes : 0);
+}
+async function deleteModel(m, h) {
+  const tot = h ? hubTot(h) : m.bytes;
   if (!(await ask(t("m_del_q", prettyModelName(m.path), GB(tot > m.bytes ? tot : m.bytes)), true, t("ask_del")))) return;
   try {
     const r = await getJSON("/api/models/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gguf: m.path }) });

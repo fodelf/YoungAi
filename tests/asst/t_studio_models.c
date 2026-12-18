@@ -84,6 +84,13 @@ int studio_models_test(const char *base) {
       CHECKM(bn[0], "BASE_REPO in %s", sh);
       snprintf(p, sizeof p, "%s/gguf-tools", d); mkdir(p, 0700); snprintf(p, sizeof p, "%s/gguf-tools/scripts", d); mkdir(p, 0700);
       snprintf(p, sizeof p, "%s/gguf-tools/scripts/hf_install.sh", d); unlink(p); CHECKM(symlink(sh, p) == 0, "install.sh symlink");
+      char qsh[4400], qbn[256] = "";
+      snprintf(qsh, sizeof qsh, "%s/gguf-tools/scripts/qwen4_install.sh", cwd);
+      FILE *qf = fopen(qsh, "r");
+      while (qf && fgets(l, sizeof l, qf)) if (sscanf(l, "BASE_REPO=\"%*[^/]/%255[^\"]\"", qbn) == 1) break;
+      if (qf) fclose(qf);
+      CHECKM(qbn[0], "BASE_REPO in %s", qsh);
+      snprintf(p, sizeof p, "%s/gguf-tools/scripts/qwen4_install.sh", d); unlink(p); CHECKM(symlink(qsh, p) == 0, "qwen4_install.sh symlink");
       snprintf(p, sizeof p, "%s/hf", d); mkdir(p, 0700);
       const char *dirs[] = { "older-release", bn };
       for (int i = 0; i < 2; i++) {
@@ -95,22 +102,34 @@ int studio_models_test(const char *base) {
           CHECKM(rc == 200 && out.ptr && strstr(out.ptr, "\"repo\":\"") && strstr(out.ptr, want),   /* 有 repo = probe 真跑了, 空提示才算数 */
                  "%s with shards in hf/%s: %s", want, dirs[i], out.ptr ? strstr(out.ptr, "\"engram_hint\"") : "");
       }
-      /* 本机模型只列当前底座(同一个 BASE_REPO)的; 下次要装的 beta 不是这个底座也照列; 备份目录里的同名拷贝不再列一行 */
-      char cur[4600], bk[4600], old[4600], cs[4700], k[700];
+      /* 本机模型列当前底座(hf_install.sh 与 qwen4_install.sh 的 BASE_REPO), 跳过 -fp-ref; 下次要装的 beta 不是这个底座也照列; 备份目录里的同名拷贝不再列一行 */
+      char cur[4600], bk[4600], old[4600], qcur[4600], qref[4600], cs[4700], k[700], qk[700];
       snprintf(cur, sizeof cur, "%s/gguf/m/%s-q4.gguf", d, bn); snprintf(old, sizeof old, "%s/gguf/m/older-base-q4.gguf", d);
+      snprintf(qcur, sizeof qcur, "%s/gguf/m/%s-1bit.gguf", d, qbn); snprintf(qref, sizeof qref, "%s/gguf/m/%s-fp-ref.gguf", d, qbn);
       snprintf(p, sizeof p, "%s/gguf/m/bk", d); mkdir(p, 0700); snprintf(bk, sizeof bk, "%s/gguf/m/bk/%s-q4.gguf", d, bn);
-      CHECKM(sparse(cur) && sparse(old) && sparse(bk), "base fixtures");
+      CHECKM(sparse(cur) && sparse(old) && sparse(bk) && sparse(qcur) && sparse(qref), "base fixtures");
       snprintf(cs, sizeof cs, "%s/gguf/m/%s-q4-grrb", d, bn); mkdir(cs, 0700);
       { char m[4800]; snprintf(m, sizeof m, "%s/manifest.txt", cs); FILE *s = fopen(m, "w"); if (s) { fputs("x\n", s); fclose(s); } }
       tr_req r; memset(&r, 0, sizeof r); snprintf(r.method, sizeof r.method, "GET"); snprintf(r.path, sizeof r.path, "/api/models/list");
-      snprintf(r.query, sizeof r.query, "hub=0");
       out.len = 0; const int rc = tr_models_api(&r, &out, 0, 18000);
       snprintf(k, sizeof k, "\"path\":\"gguf/m/%s-q4.gguf\"", bn);
+      snprintf(qk, sizeof qk, "\"path\":\"gguf/m/%s-1bit.gguf\"", qbn);
       const char *loc = out.ptr ? strstr(out.ptr, "\"local\":") : NULL;
-      CHECKM(rc == 200 && loc && strstr(loc, k), "current base listed: %s", loc);
-      CHECKM(loc && !strstr(loc, "older-base") && !strstr(loc, "gguf/m/bk/"), "older base and backup copy hidden: %s", loc);
+      const char *hubs = out.ptr ? strstr(out.ptr, "\"hubs\":[") : NULL;
+      CHECKM(rc == 200 && loc && strstr(loc, k) && strstr(loc, qk), "current bases listed: %s", loc);
+      CHECKM(loc && !strstr(loc, "older-base") && !strstr(loc, "-fp-ref.") && !strstr(loc, "gguf/m/bk/"), "older base, fp-ref and backup copy hidden: %s", loc);
       CHECKM(loc && strstr(loc, "\"path\":\"gguf/m/beta.gguf\""), "picked model of another base still listed: %s", loc);
-      unlink(cur); unlink(old); unlink(bk); }
+      CHECKM(hubs && strstr(hubs, "\"id\":\"deepseek-v41\"") && strstr(hubs, "\"id\":\"qwen4-35b\""), "hubs list includes both models: %s", hubs ? hubs : "");
+      { char egd[4600], eg_q4[4600], eg_ds4[4600], gq4[4600], gds4[4600];
+        snprintf(egd, sizeof egd, "%s/gguf/deepseek-engram", d); mkdir(egd, 0700);
+        snprintf(gq4, sizeof gq4, "%s/gguf/qwen4/Qwen4-35B-A3B-1bit.gguf", d);
+        snprintf(gds4, sizeof gds4, "%s/gguf/v41/DeepSeek-V4.1-Flash-1214-vq8sh14-q4k-mtpnative.gguf", d);
+        tr_engram_of(gq4, eg_q4, sizeof eg_q4);
+        tr_engram_of(gds4, eg_ds4, sizeof eg_ds4);
+        CHECKM(eg_q4[0] == 0, "tr_engram_of skips deepseek-engram for qwen4: %s", eg_q4);
+        CHECKM(!strcmp(eg_ds4, egd), "tr_engram_of resolves deepseek-engram for ds4: %s", eg_ds4);
+        rmdir(egd); }
+      unlink(cur); unlink(old); unlink(bk); unlink(qcur); unlink(qref); }
 
     /* 选轮的 wt2 教师锚按装着的 GGUF 选(model_train_pick.c tr_wt2_teacher): 最长的底座名前缀胜, 名字后面必须紧跟 '-' 或 '.', 都不对上用不带后缀的 */
     { const char *tf[] = { "teacher_g7_wt2_n512.bin", "teacher_g7_wt2_n512_Base-X.bin", "teacher_g7_wt2_n512_Base-X-1017.bin", "log_teacher_g7_wt2_n512_Base-X-1017-q.txt" };

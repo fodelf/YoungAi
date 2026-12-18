@@ -12,12 +12,16 @@
 extern "C" {
 #endif
 
-/* 路由权重上设备: bf16 [E][D] → f32; bias f32 [E]。调用方用完 cudaFree 两个指针。返回 0 成功。 */
+/* 路由权重上设备: bf16 [E][D] → f32; bias f32 [E](可 NULL)。调用方用完 cudaFree 两个指针。返回 0 成功。 */
 int v41_route_upload_gate_gpu(const uint16_t *hWg_bf16, const float *hB, int E, int D, float **dWg_out, float **dB_out);
 
 /* 路由重算(全设备指针)。dDb 非 NULL = 选择分再加 Δb[E]; dscore_out [n][E] 必须给(选择分, 含 bias 与 Δb)。返回 0 成功。 */
 int v41_route_recompute_gpu(const float *dX, const float *dWg, const float *dB, const float *dDb, int n, int D, int E, int K, float scale,
                             int *dsel_out, float *dw_out, float *dscore_out);
+
+/* Qwen4 softmax-topk 路由重算: v = bf16(X·Wgᵀ), p = softmax(v), score = v(+Δb), 按 score 选 top-K, w = bf16(p_sel/Σp_sel)。 */
+int v41_route_recompute_qwen4_gpu(const float *dX, const float *dWg, const float *dDb, int n, int D, int E, int K,
+                                  int *dsel_out, float *dw_out, float *dscore_out);
 
 #ifdef __cplusplus
 }

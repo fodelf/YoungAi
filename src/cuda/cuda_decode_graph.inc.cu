@@ -51,6 +51,8 @@ static int decode_graph_pdl_edges(cudaGraph_t graph) {
          * 它不可能在 PDL 登记表里(登记的全是本仓的核), 本来就不该改它的入边。 */
         if (cudaGraphKernelNodeGetParams(to[i], &kp) != cudaSuccess) { (void)cudaGetLastError(); continue; }
         if (!v41_pdl_is_ready(kp.func)) continue;
+        cudaFuncAttributes fa;
+        if (cudaFuncGetAttributes(&fa, kp.func) != cudaSuccess || fa.ptxVersion < 90) { (void)cudaGetLastError(); continue; }
         cudaGraphEdgeData pe; memset(&pe, 0, sizeof pe);
         pe.from_port = cudaGraphKernelNodePortLaunchCompletion; pe.type = cudaGraphDependencyTypeProgrammatic;
         /* ★改不成程序化的边保持普通边, 整张图照用★(2026-10-06 实撞): 合批整步图里缓存段按路分流(ds4_gpu_lanes_fork, 各路一条流), 道间 fork/join

@@ -351,6 +351,55 @@ void base_native_default_stops(stop_list *stops) {
     stop_list_push(stops, xstrdup("\n# Assistant:"));
 }
 
+static const char *q4_effort_str(ds4_think_mode m) {
+    return m == DS4_THINK_NONE ? "off" : m == DS4_THINK_LOW ? "low" : m == DS4_THINK_MAX ? "xhigh" : "high";
+}
+
+static char *render_chat_prompt_qwen4(const chat_msgs *msgs, const char *tool_schemas, ds4_think_mode think_mode) {
+    const bool think = ds4_think_mode_enabled(think_mode);
+    const bool tool_context = chat_history_uses_tool_context(msgs, tool_schemas);
+    buf sys = {0}, out = {0};
+    int last_user_idx = -1;
+    if (tool_schemas && tool_schemas[0]) append_tools_prompt_text(&sys, tool_schemas);
+    for (int i = 0; i < msgs->len; i++) {
+        const chat_msg *m = &msgs->v[i];
+        if (role_is_system(m->role)) {
+            if (sys.len) ds4_buf_puts(&sys, "\n\n");
+            ds4_buf_puts(&sys, m->content ? m->content : "");
+        } else if (role_is_user_like(m->role)) {
+            last_user_idx = i;
+        }
+    }
+    ds4_buf_printf(&out, "<|im_start|>system\nReasoning effort is set to %s.<|im_end|>\n", q4_effort_str(think_mode));
+    if (sys.len) ds4_buf_printf(&out, "<|im_start|>system\n%s<|im_end|>\n", sys.ptr);
+    ds4_buf_free(&sys);
+    bool pending_assistant = false;
+    for (int i = 0; i < msgs->len; i++) {
+        const chat_msg *m = &msgs->v[i];
+        if (role_is_system(m->role)) continue;
+        if (!strcmp(m->role, "assistant")) {
+            ds4_buf_puts(&out, "<|im_start|>assistant\n<think>");
+            if (think && (tool_context || i > last_user_idx) && m->reasoning && m->reasoning[0])
+                ds4_buf_puts(&out, m->reasoning);
+            ds4_buf_puts(&out, "</think>");
+            ds4_buf_puts(&out, m->content ? m->content : "");
+            append_dsml_tool_calls_text(&out, &m->calls);
+            ds4_buf_puts(&out, "<|im_end|>\n");
+            pending_assistant = false;
+        } else {
+            const char *role = (!strcmp(m->role, "tool") || !strcmp(m->role, "function")) ? "tool" : "user";
+            ds4_buf_printf(&out, "<|im_start|>%s\n%s%s<|im_end|>\n", role, m->content ? m->content : "",
+                           !strcmp(role, "tool") ? "\n" : "");
+            pending_assistant = true;
+        }
+    }
+    if (pending_assistant) {
+        ds4_buf_puts(&out, "<|im_start|>assistant\n");
+        ds4_buf_puts(&out, think ? "<think>" : "<think></think>");
+    }
+    return ds4_buf_take(&out);
+}
+
 char *render_chat_prompt_text(const chat_msgs *msgs, const char *tool_schemas,
                                      const tool_schema_orders *tool_orders,
                                      ds4_think_mode think_mode, size_t *conv_off) {
@@ -359,6 +408,8 @@ char *render_chat_prompt_text(const chat_msgs *msgs, const char *tool_schemas,
     /* base 底模 (--base-native): 换母语骨架; 默认=既有 chat 帧, 字节不变 */
     if (g_base_native)
         return render_chat_prompt_base_native(msgs, tool_schemas, conv_off);
+    if (ds4_chat_is_qwen4())
+        return render_chat_prompt_qwen4(msgs, tool_schemas, think_mode);
     const bool think = ds4_think_mode_enabled(think_mode);
     const bool tool_context = chat_history_uses_tool_context(msgs, tool_schemas);
     const bool has_schemas = tool_schemas && tool_schemas[0];

@@ -59,6 +59,8 @@ Section "Young" SecMain
   SetOutPath "$INSTDIR\gguf-tools\scripts"
   File "..\..\gguf-tools\scripts\hf_install.ps1"
   File "..\..\gguf-tools\scripts\hf_install.sh"
+  File "..\..\gguf-tools\scripts\qwen4_install.ps1"
+  File "..\..\gguf-tools\scripts\qwen4_install.sh"
 
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
