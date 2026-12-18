@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# install.sh — one-click installer and launcher for DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF
+# install.sh — one-click installer and launcher for DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF
 # (NVIDIA DGX Spark CUDA 13 & 128 GB Apple Silicon macOS Metal).
 set -uo pipefail
 
-REPO="wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF"
+REPO="wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF"
 BASE_REPO="deepseek-ai/DeepSeek-V4.1-Flash-1214"
 GGUF="DeepSeek-V4.1-Flash-1214-vq8sh14-q4k-mtpnative.gguf"
 GGUF_BYTES=113556639424
@@ -37,6 +37,7 @@ sidecar_of() {
 DOMAINS="restore | none"
 POSTTRAIN="posttrain-restore-20261215"
 POSTTRAIN_DOMAIN="restore"
+POSTTRAIN_CAL="posttrain-cal-20261215"
 
 BUDGET_MB=110000
 START_FLOOR_MB=100000
@@ -48,7 +49,7 @@ cat <<'EOF'
 Usage: bash install.sh [command] [options]
 
 Commands:
-  install            Preflight, download (~225.6 GB incl. DSE4 v2 tables & vision), verify, start API server (default)
+  install            Preflight, download (~225.7 GB incl. DSE4 v2 tables & vision), verify, start API server (default)
   download           Download platform binaries, model weights, and Engram tables only
   start              Start ds4-server in the background and run a smoke check
   stop               Stop the running ds4-server
@@ -62,10 +63,14 @@ Options:
   --domain NAME      Sidecar domain: restore (default) or none
   --host ADDR        Server listen address (default: 127.0.0.1)
   --port N           Server listen port (default: 8000)
-  --pip-index URL    Pip index URL when bootstrapping the modelscope CLI venv
+  --endpoint URL     Hugging Face mirror/endpoint URL (e.g. https://hf-mirror.com)
+  --pip-index URL    Pip index URL when bootstrapping the hf CLI venv
   --posttrain        Enable ③ Stage B restoration overlay (default ON with --domain restore)
   --no-posttrain     Disable ③ Stage B restoration overlay
-  --bare             Run bare quantized base without ②/③ plug-ins
+  --cal              Enable ④ boundary-preserving over-refusal calibration overlay (default ON)
+  --no-cal           Disable ④ boundary-preserving over-refusal calibration overlay
+  --bare             Run bare quantized base without ②/③/④ plug-ins
+  --no-xet           Disable hf_xet and download over plain HTTPS/LFS
   --no-start         Download and verify without starting the server
   --verify           Also run full SHA-256 verification on merged GGUF, DSE4 tables, and vision sidecar
   -h, --help         Show this help
@@ -79,10 +84,13 @@ DOMAIN="restore"
 DOMAIN_SET=0
 HOST="127.0.0.1"
 PORT=8000
+ENDPOINT=""
 PIP_INDEX=""
 WITH_PT=1
 WITH_PT_SET=0
+WITH_CAL=1
 BARE=0
+NO_XET=0
 START=1
 VERIFY_ALL=0
 CHAT_ARGS=()
@@ -99,6 +107,8 @@ while [ $# -gt 0 ]; do
                         --domain) DOMAIN="$2"; DOMAIN_SET=1; shift 2;;
                         --posttrain) WITH_PT=1; WITH_PT_SET=1; shift;;
                         --no-posttrain) WITH_PT=0; WITH_PT_SET=1; shift;;
+                        --cal) WITH_CAL=1; shift;;
+                        --no-cal) WITH_CAL=0; shift;;
                         --bare) BARE=1; shift;;
                         --) shift; CHAT_ARGS+=("$@"); break;;
                         *) CHAT_ARGS+=("$@"); break;;
@@ -112,12 +122,14 @@ while [ $# -gt 0 ]; do
         --domain) DOMAIN="$2"; DOMAIN_SET=1; shift 2;;
         --host) HOST="$2"; shift 2;;
         --port) PORT="$2"; shift 2;;
-        --endpoint) shift 2;;
-        --no-xet) shift;;
+        --endpoint) ENDPOINT="$2"; shift 2;;
         --pip-index) PIP_INDEX="$2"; shift 2;;
         --posttrain) WITH_PT=1; WITH_PT_SET=1; shift;;
         --no-posttrain) WITH_PT=0; WITH_PT_SET=1; shift;;
+        --cal) WITH_CAL=1; shift;;
+        --no-cal) WITH_CAL=0; shift;;
         --bare) BARE=1; shift;;
+        --no-xet) NO_XET=1; shift;;
         --no-start) START=0; shift;;
         --verify) VERIFY_ALL=1; shift;;
         -h|--help) usage; exit 0;;
@@ -125,7 +137,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ "$BARE" = 1 ] && { DOMAIN="none"; WITH_PT=0; }
+[ "$BARE" = 1 ] && { DOMAIN="none"; WITH_PT=0; WITH_CAL=0; }
 [ "$WITH_PT" = 1 ] && [ "$DOMAIN_SET" = 0 ] && DOMAIN="$POSTTRAIN_DOMAIN"
 MODEL="$DIR/model"
 ENGRAM="$DIR/deepseek-engram"
@@ -150,7 +162,7 @@ alive() { [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
 
 SIDECAR=$(sidecar_of "$DOMAIN") || die "unknown --domain '$DOMAIN' (choose $DOMAINS)"
 if [ "$WITH_PT" = 1 ] && [ "$DOMAIN" != "$POSTTRAIN_DOMAIN" ]; then
-    if [ "$WITH_PT_SET" = 0 ]; then WITH_PT=0
+    if [ "$WITH_PT_SET" = 0 ]; then WITH_PT=0; WITH_CAL=0
     else die "--posttrain was trained on '$POSTTRAIN_DOMAIN' and cannot stack on --domain $DOMAIN"; fi
 fi
 
@@ -224,22 +236,21 @@ preflight() {
     fi
 }
 
-ensure_ms() {
-    if command -v modelscope >/dev/null 2>&1; then MS=modelscope; return; fi
-    if [ -x "$HOME/.local/bin/modelscope" ]; then MS="$HOME/.local/bin/modelscope"; return; fi
-    if [ -x "$HOME/msenv/bin/modelscope" ]; then MS="$HOME/msenv/bin/modelscope"; return; fi
-    MS="$DIR/.msenv/bin/modelscope"
-    [ -x "$MS" ] && return
-    say "installing ModelScope CLI into $DIR/.msenv"
+ensure_hf() {
+    if command -v hf >/dev/null 2>&1; then HF=hf; return; fi
+    if [ -x "$HOME/.local/bin/hf" ]; then HF="$HOME/.local/bin/hf"; return; fi
+    HF="$DIR/.hfenv/bin/hf"
+    [ -x "$HF" ] && return
+    say "installing Hugging Face CLI into $DIR/.hfenv"
     mkdir -p "$DIR"
-    python3 -m venv "$DIR/.msenv" || die "python3 venv failed (install python3-venv if missing)"
+    python3 -m venv "$DIR/.hfenv" || die "python3 venv failed (install python3-venv if missing)"
     if [ -n "$PIP_INDEX" ]; then
-        "$DIR/.msenv/bin/pip" install -q -i "$PIP_INDEX" -U modelscope \
-            || die "pip install modelscope failed"
+        "$DIR/.hfenv/bin/pip" install -q -i "$PIP_INDEX" -U "huggingface_hub[hf_xet]" \
+            || die "pip install huggingface_hub failed"
     else
-        "$DIR/.msenv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple -U modelscope \
-            || "$DIR/.msenv/bin/pip" install -q -U modelscope \
-            || die "pip install modelscope failed (try --pip-index https://pypi.tuna.tsinghua.edu.cn/simple)"
+        "$DIR/.hfenv/bin/pip" install -q -U "huggingface_hub[hf_xet]" \
+            || "$DIR/.hfenv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple -U "huggingface_hub[hf_xet]" \
+            || die "pip install huggingface_hub failed (try --pip-index https://pypi.tuna.tsinghua.edu.cn/simple)"
     fi
 }
 
@@ -312,7 +323,7 @@ merge_parts() {
     for ((i = k + 1; i <= NPART; i++)); do
         p=$(part_name "$i")
         say "② base part $i/$NPART"
-        "$MS" download "$REPO" "$p" --local-dir "$MODEL" >/dev/null || die "download of $p failed; rerun to resume"
+        "$HF" download "$REPO" "$p" --local-dir "$MODEL" >/dev/null || die "download of $p failed; rerun to resume"
         check_sha_entry "$MODEL/SHA256SUMS" "$p" "$MODEL/$p"
         cat "$MODEL/$p" >>"$out" || die "cannot append $p (disk full?)"
         echo "$i" >"$prog"
@@ -327,7 +338,7 @@ merge_engram() {
     if engram_ok; then say "③ DSE4 v2 Engram tables already present in $ENGRAM, skipping"; return; fi
     mkdir -p "$ENGRAM"
     say "③ downloading SHA256SUMS.engram4"
-    "$MS" download "$REPO" "SHA256SUMS.engram4" --local-dir "$ENGRAM" >/dev/null || die "download of SHA256SUMS.engram4 failed"
+    "$HF" download "$REPO" "SHA256SUMS.engram4" --local-dir "$ENGRAM" >/dev/null || die "download of SHA256SUMS.engram4 failed"
     local idx fname out prog k i p
     for idx in 0 1; do
         fname="${ENGRAM_FILES[$idx]}"
@@ -344,7 +355,7 @@ merge_engram() {
         for ((i = k + 1; i <= ENGRAM_NPART; i++)); do
             p=$(engram_part_name "$idx" "$i")
             say "③ $fname part $i/$ENGRAM_NPART"
-            "$MS" download "$REPO" "$p" --local-dir "$ENGRAM" >/dev/null || die "download of $p failed; rerun to resume"
+            "$HF" download "$REPO" "$p" --local-dir "$ENGRAM" >/dev/null || die "download of $p failed; rerun to resume"
             check_sha_entry "$ENGRAM/SHA256SUMS.engram4" "$p" "$ENGRAM/$p"
             cat "$ENGRAM/$p" >>"$out" || die "cannot append $p (disk full?)"
             echo "$i" >"$prog"
@@ -358,11 +369,21 @@ merge_engram() {
 
 download() {
     detect_platform
+    [ -n "$ENDPOINT" ] && export HF_ENDPOINT="$ENDPOINT"
+    [ "$NO_XET" = 1 ] && export HF_HUB_DISABLE_XET=1
     mkdir -p "$MODEL"
-    curl -sf -m 15 -o /dev/null "https://www.modelscope.cn/api/v1/models/$REPO" \
-        || die "cannot reach https://www.modelscope.cn within 15s (network/proxy issue?)"
+    if [ -z "$ENDPOINT" ] && [ -z "${HF_ENDPOINT:-}" ]; then
+        if ! curl -sf -m 6 -o /dev/null "https://huggingface.co/api/models/$REPO" && \
+           curl -sf -m 10 -o /dev/null "https://hf-mirror.com/api/models/$REPO"; then
+            export HF_ENDPOINT="https://hf-mirror.com"
+            say "huggingface.co unreachable, auto-switching to https://hf-mirror.com"
+        fi
+    fi
+    local ep="${HF_ENDPOINT:-https://huggingface.co}"
+    curl -sf -m 15 -o /dev/null "$ep/api/models/$REPO" \
+        || die "cannot reach $ep within 15s (network/proxy issue? try --endpoint https://hf-mirror.com)"
     say "① $REPO ($PLAT): binaries, sidecars, vision, docs → $MODEL"
-    "$MS" download "$REPO" --local-dir "$MODEL" "${EXCLUDE_ARGS[@]}" \
+    "$HF" download "$REPO" --local-dir "$MODEL" "${EXCLUDE_ARGS[@]}" \
         || die "download failed; run the same command again to resume"
     [ -s "$MODEL/SHA256SUMS" ] || die "SHA256SUMS missing from download"
     [ -x "$BIN_DIR/ds4" ] || chmod +x "$BIN_DIR/ds4" 2>/dev/null || true
@@ -380,6 +401,7 @@ verify_files() {
     engram_ok || die "Engram tables missing in $ENGRAM (run 'bash install.sh download' first)"
     [ -n "$SIDECAR" ] && { [ -s "$MODEL/$SIDECAR/manifest.txt" ] || die "missing Stage A sidecar $MODEL/$SIDECAR"; }
     [ "$WITH_PT" = 0 ] || [ -s "$MODEL/$POSTTRAIN/base.fnv" ] || die "missing Stage B adapter $MODEL/$POSTTRAIN"
+    [ "$WITH_CAL" = 0 ] || [ -s "$MODEL/$POSTTRAIN_CAL/base.fnv" ] || die "missing calibration overlay $MODEL/$POSTTRAIN_CAL"
     [ -x "$BIN_DIR/ds4" ] && [ -x "$BIN_DIR/ds4-server" ] || die "missing executables under $BIN_DIR"
     if [ "$PLAT" = "darwin-arm64" ]; then
         [ -s "$MODEL/metal/v41_common.metal" ] || die "missing Metal shaders under $MODEL/metal/"
@@ -405,6 +427,7 @@ build_runtime_args() {
     RUNTIME_ARGS=("$BACKEND_FLAG" -m "$MODEL/$GGUF")
     [ -n "$SIDECAR" ] && RUNTIME_ARGS+=(--zchain "$MODEL/$SIDECAR")
     [ "$WITH_PT" = 1 ] && RUNTIME_ARGS+=(--posttrain "$MODEL/$POSTTRAIN")
+    [ "$WITH_CAL" = 1 ] && [ -s "$MODEL/$POSTTRAIN_CAL/base.fnv" ] && RUNTIME_ARGS+=(--posttrain-cal "$MODEL/$POSTTRAIN_CAL")
     [ -s "$MODEL/$VISION" ] && RUNTIME_ARGS+=(--vision-gguf "$MODEL/$VISION")
     RUNTIME_ARGS+=(--engram-dir "$ENGRAM" --mem-budget-mb "$BUDGET_MB")
 }
@@ -432,11 +455,11 @@ start() {
     fi
     build_runtime_args
     mkdir -p "$LOGS"
-    say "starting ds4-server ($PLAT, domain=$DOMAIN, posttrain=$WITH_PT) on $HOST:$PORT (~2 min load; log: $LOGS/server.log)"
+    say "starting ds4-server ($PLAT, domain=$DOMAIN, posttrain=$WITH_PT, cal=$WITH_CAL) on $HOST:$PORT (~2 min load; log: $LOGS/server.log)"
     nohup "$BIN_DIR/ds4-server" "${RUNTIME_ARGS[@]}" --host "$HOST" --port "$PORT" \
         >"$LOGS/server.log" 2>&1 </dev/null &
     echo $! >"$PIDF"
-    echo "$PLAT domain=$DOMAIN on $HOST:$PORT" >"$INFOF"
+    echo "$PLAT domain=$DOMAIN cal=$WITH_CAL on $HOST:$PORT" >"$INFOF"
     if [ "$PLAT" = "linux-aarch64" ]; then
         export -f watchdog
         nohup bash -c "watchdog $(cat "$PIDF") $KILL_MB '$LOGS/watchdog.log'" >/dev/null 2>&1 </dev/null &
@@ -494,7 +517,7 @@ chat() {
 }
 
 incomplete_bytes() {
-    find "$1" -maxdepth 3 \( -name '*._____temp' -o -name '*.tmp' -o -name '*.incomplete' \) 2>/dev/null | while read -r f; do fsize "$f"; done | awk '{s += $1} END {print s + 0}'
+    find "$1/.cache/huggingface/download" -name '*.incomplete' 2>/dev/null | while read -r f; do fsize "$f"; done | awk '{s += $1} END {print s + 0}'
 }
 
 probe() {
@@ -532,9 +555,9 @@ probe() {
 }
 
 case "$CMD" in
-    download) detect_platform; ensure_ms; use_engram_src; check_disk; download; verify_files; say "downloaded into $DIR";;
+    download) detect_platform; ensure_hf; use_engram_src; check_disk; download; verify_files; say "downloaded into $DIR";;
     probe)    probe;;
-    install)  preflight; ensure_ms; use_engram_src; check_disk; download; verify_files
+    install)  preflight; ensure_hf; use_engram_src; check_disk; download; verify_files
               say "installed in $DIR"
               [ "$START" = 1 ] && start;;
     start)    preflight; use_engram_src; start;;

@@ -1545,7 +1545,7 @@ const I18N = {
     ban_loading: "模型正在启动，完成后即可开始对话…", ban_lobby: "模型尚未启动，点击右侧按钮立即启动", ban_nolocal: "尚未下载模型，点击右侧按钮前往下载本地大模型",
     server_err: "服务端错误", gen_stopped: "已停止", gen_stats: "{0} token · {1} t/s · 首字 {2} s",
     m_card_sub: "本地大模型 · 约 225 GB · 推荐 128 GB 内存",
-    m_sub_ds4: "本地大模型 · 约 225.6 GB · 推荐 128 GB 内存 · 1M 上下文",
+    m_sub_ds4: "本地大模型 · 约 225.7 GB · 推荐 128 GB 内存 · 1M 上下文",
     m_sub_qwen4: "轻量多模态大模型 · 约 22.1 GB · 推荐 16 GB+ 内存 / 24 GB 显存 · 原生 MTP",
     mem_ok: "支持本机 {0} GB 内存", mem_bad: "本机 {0} GB 内存不足(推荐 {1} GB)",
     ms_serving: "运行中", ms_training: "训练中", ms_loading: "启动中…", ms_downloading: "下载中…", ms_ready: "已就绪", ms_notdl: "未下载",
@@ -1738,7 +1738,7 @@ const I18N = {
     ban_loading: "Starting the model; chat opens automatically once ready…", ban_lobby: "Model not started yet. Click Start model to begin.", ban_nolocal: "Model not downloaded yet. Click Download model to get a local model.",
     server_err: "Server error", gen_stopped: "Stopped", gen_stats: "{0} tokens · {1} t/s · first token {2} s",
     m_card_sub: "Local frontier model · ~225 GB · 128 GB RAM recommended",
-    m_sub_ds4: "Local frontier MoE · ~225.6 GB · 128 GB RAM · 1M context",
+    m_sub_ds4: "Local frontier MoE · ~225.7 GB · 128 GB RAM · 1M context",
     m_sub_qwen4: "Compact multimodal MoE · ~22.1 GB · 16 GB+ RAM / 24 GB VRAM · Native MTP",
     mem_ok: "Fits {0} GB RAM here", mem_bad: "{0} GB RAM below recommended {1} GB",
     ms_serving: "Running", ms_training: "Training", ms_loading: "Starting…", ms_downloading: "Downloading…", ms_ready: "Ready", ms_notdl: "Not downloaded",
@@ -4345,7 +4345,7 @@ let mdata = null, dlPrev = null, dlSpeed = 0;
 const GB = b => (b / 1e9).toFixed(1) + " GB";
 const modelName = p => (p || "").split("/").pop().replace(/\.gguf$/, "");
 const MODEL_SPECS = [
-  { id: "deepseek-v41", title: "DeepSeek-V4.1-Flash-1214", subKey: "m_sub_ds4", minMemGb: 128, minMemMb: 115000, defaultBytes: 113556639424, match: p => /DeepSeek-V4\.1-Flash-1214/i.test(p || ""), hasMirror: false },
+  { id: "deepseek-v41", title: "DeepSeek-V4.1-Flash-1214", subKey: "m_sub_ds4", minMemGb: 128, minMemMb: 115000, defaultBytes: 113556639424, match: p => /DeepSeek-V4\.1-Flash-1214/i.test(p || ""), hasMirror: true },
   { id: "qwen4-35b", title: "Qwen4-35B-A3B-1bit", subKey: "m_sub_qwen4", minMemGb: 16, minMemMb: 15000, defaultBytes: 12133591328, match: p => /Qwen4-35B-A3B/i.test(p || "") && !/fp-ref/i.test(p || ""), hasMirror: true },
 ];
 const modelSpecFor = p => MODEL_SPECS.find(s => s.match(p)) || null;
@@ -4525,10 +4525,10 @@ function bestPt(z) {
   const n = want ? (mdata.posttrains || []).find(p => p.fnv === want) : null;
   return n ? n.path : "";
 }
-async function sendPlug(z, p) {
+async function sendPlug(z, p, c) {
   plugBusy = true; renderPlug();
   try {
-    const r = await getJSON("/api/models/plugins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zchain: z || "none", posttrain: p }) });
+    const r = await getJSON("/api/models/plugins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zchain: z || "none", posttrain: p, posttrain_cal: c || "" }) });
     if (r.ok) { if (busy()) toast(t("pl_after")); } else toast(t("pl_fail", r.error), true);
   } catch (e) { toast(t("not_sent", e), true); }
   plugBusy = false; await loadModels(true);
@@ -4612,7 +4612,7 @@ document.addEventListener("keydown", e => {
 });
 $("pick").onclick = e => { if (e.target === $("pick")) closePick(); };   /* 点菜单外面 = 关 */
 window.addEventListener("resize", closePick);
-$("pt-on").onchange = async () => { const z = mdata.loaded.zchain; await sendPlug(z, $("pt-on").checked ? bestPt(z) : ""); };
+$("pt-on").onchange = async () => { const z = mdata.loaded.zchain; await sendPlug(z, $("pt-on").checked ? bestPt(z) : "", mdata.loaded.posttrain_cal || ""); };
 
 /* 确认框: 替掉浏览器自带的 confirm()。返回 Promise<bool>; danger = 确定键标红(删除 / 停训练这类收不回的), yes = 确定键上的字。
    Esc / 点框外 = 取消; 确定键开框就聚焦, 回车直接确定。Esc 在捕获阶段截住, 免得从设置弹窗里弹的确认把设置弹窗也一起关了 */

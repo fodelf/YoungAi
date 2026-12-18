@@ -21,7 +21,7 @@
 #define TR_UP_TRIES 120               /* 等 /v1/models 可达: 120 × 5 s = 10 分钟(冷启拷 106 GB 到页缓存约 1.5 分钟; 盘慢的机器给足) */
 #define TR_SMOKE_PROMPT "{\"model\":\"deepseek-chat\",\"temperature\":0,\"max_tokens\":48,\"messages\":[{\"role\":\"user\",\"content\":\"用一句话回答：1+1等于几？\"}]}"
 
-static struct { pthread_mutex_t mu; tr_model_phase phase; pid_t pid; int port; } g = { PTHREAD_MUTEX_INITIALIZER, TR_MODEL_IDLE, 0, 0 };
+static struct { pthread_mutex_t mu; tr_model_phase phase; pid_t pid; int port; int wd_kill_mb; } g = { PTHREAD_MUTEX_INITIALIZER, TR_MODEL_IDLE, 0, 0, TR_WD_KILL_MB };
 static void set_phase(tr_model_phase p) { pthread_mutex_lock(&g.mu); g.phase = p; pthread_mutex_unlock(&g.mu); }
 tr_model_phase tr_model_state(void) { pthread_mutex_lock(&g.mu); const tr_model_phase p = g.phase; pthread_mutex_unlock(&g.mu); return p; }
 
@@ -72,11 +72,14 @@ static void *watchdog(void *arg) {
 #else
         if (waitpid(pid, &st, WNOHANG) == pid) break;
 #endif
+        pthread_mutex_lock(&g.mu);
+        const int kill_mb = g.wd_kill_mb > 0 ? g.wd_kill_mb : TR_WD_KILL_MB;
+        pthread_mutex_unlock(&g.mu);
         const long a = tr_mem_avail_mb();
-        if (a >= 0 && a < TR_WD_KILL_MB) bad++; else bad = 0;
+        if (a >= 0 && a < kill_mb) bad++; else bad = 0;
         if (bad >= 2) {
             char lp[TR_PATH + 96]; tr_ui_log_path("serve", lp, sizeof lp);
-            FILE *lf = fopen(lp, "a"); tr_logf(lf, "★看门狗: MemAvailable %ld MB < %d 连续两次, 杀 ds4-server★", a, TR_WD_KILL_MB); if (lf) fclose(lf);
+            FILE *lf = fopen(lp, "a"); tr_logf(lf, "★看门狗: MemAvailable %ld MB < %d 连续两次, 杀 ds4-server★", a, kill_mb); if (lf) fclose(lf);
             tr_child_kill(pid); break;
         }
     }
@@ -111,7 +114,7 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     struct stat st;
     if (stat(mdl, &st) || !S_ISREG(st.st_mode)) { tr_logf(log, "★模型缺 %s★", mdl); goto out; }
     const bool large_mdl = (unsigned long long)st.st_size >= (60ull << 30);
-    const long avail = tr_mem_avail_mb(), min_avail = large_mdl ? TR_SERVE_MIN_AVAIL_MB : 10000L;
+    const long avail = tr_mem_avail_mb(), min_avail = large_mdl ? TR_SERVE_MIN_AVAIL_MB : 4000L;
     if (avail >= 0 && avail < min_avail) { tr_logf(log, "★MemAvailable %ld MB < %ld, 不起★", avail, min_avail); goto out; }
     if (zch[0] && !has_gr(zch)) { tr_logf(log, "★侧车目录缺或没有 gr_L*.bin: %s★", zch); goto out; }
     /* ★每次起服都开 --trace★(09-29): 后训练的料是真实请求的原字节 + 引擎真吐的 token id, 只在 --trace 开着时落盘; 路径写进 trace/current 给采样段读 */
@@ -163,7 +166,8 @@ bool tr_model_start_sync(int model_port, FILE *log) {
             mdl, (double)st.st_size / 1e9, zch[0] ? zch : "无", large_mdl ? bud : "auto", avail, model_port, slog);
     pid = tr_child_spawn(argv, slog, false);
     if (pid < 0) { tr_logf(log, "★fork 失败★"); goto out; }
-    pthread_mutex_lock(&g.mu); g.pid = pid; g.port = model_port; pthread_mutex_unlock(&g.mu);
+    const int wd_kill = large_mdl ? TR_WD_KILL_MB : 1000;
+    pthread_mutex_lock(&g.mu); g.pid = pid; g.port = model_port; g.wd_kill_mb = wd_kill; pthread_mutex_unlock(&g.mu);
     bool up = false;
 #ifndef _WIN32
     int st2 = 0;
@@ -178,9 +182,9 @@ bool tr_model_start_sync(int model_port, FILE *log) {
         sleep(5);
     }
     if (!up) { tr_logf(log, "★没起来(%s), 看 %s★", pid < 0 ? "进程已退" : "10 分钟 /v1/models 还不可达", slog); goto out; }
-    const long a2 = tr_mem_avail_mb();
-    tr_logf(log, "起来后 MemAvailable %ld MB(地板 %d)", a2, TR_SERVE_FLOOR_MB);
-    if (a2 >= 0 && a2 < TR_SERVE_FLOOR_MB) { tr_logf(log, "★余量 %ld MB < %d, 会 swap/读盘假死, 停★", a2, TR_SERVE_FLOOR_MB); goto out; }
+    const long a2 = tr_mem_avail_mb(), floor_mb = large_mdl ? TR_SERVE_FLOOR_MB : 1500L;
+    tr_logf(log, "起来后 MemAvailable %ld MB(地板 %ld)", a2, floor_mb);
+    if (a2 >= 0 && a2 < floor_mb) { tr_logf(log, "★余量 %ld MB < %ld, 会 swap/读盘假死, 停★", a2, floor_mb); goto out; }
     ds4_buf ans = {0};
     const int code = tr_http_local(model_port, "POST", "/v1/chat/completions", TR_SMOKE_PROMPT, &ans, 600);
     const bool smoke = code == 200 && ans.ptr && strstr(ans.ptr, "\"choices\"");
@@ -190,7 +194,7 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     pthread_t th; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_create(&th, &at, watchdog, (void *)(intptr_t)pid); pthread_attr_destroy(&at);
     set_phase(TR_MODEL_UP);
-    tr_logf(log, "SERVE1M_UP pid %d, 看门狗红线 %d MB", (int)pid, TR_WD_KILL_MB);
+    tr_logf(log, "SERVE1M_UP pid %d, 看门狗红线 %d MB", (int)pid, wd_kill);
     ok = true;
 out:
     if (!ok) {

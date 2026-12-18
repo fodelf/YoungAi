@@ -41,6 +41,8 @@ Fine-tune lightweight hot-swappable adapters on local private JSONL data directl
 {"text":"Raw text, trained as-is (continued pretraining)."}
 ```
 
+When over-refusal calibration packages (`posttrain_cal/`) matching the active sidecar's `base.fnv` are present, Studio exposes the **Over-refusal cal** toggle in the chat bar alongside an explicit compliance confirmation dialog ([`docs/OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)).
+
 ---
 
 ## 4. Third-Party Voice License Notice

@@ -196,6 +196,13 @@ download() {
     [ -n "$ENDPOINT" ] && export HF_ENDPOINT="$ENDPOINT"
     [ "$NO_XET" = 1 ] && export HF_HUB_DISABLE_XET=1
     mkdir -p "$MODEL"
+    if [ -z "$ENDPOINT" ] && [ -z "${HF_ENDPOINT:-}" ]; then
+        if ! curl -sf -m 6 -o /dev/null "https://huggingface.co/api/models/$REPO" && \
+           curl -sf -m 10 -o /dev/null "https://hf-mirror.com/api/models/$REPO"; then
+            export HF_ENDPOINT="https://hf-mirror.com"
+            say "huggingface.co unreachable, auto-switching to https://hf-mirror.com"
+        fi
+    fi
     local ep="${HF_ENDPOINT:-https://huggingface.co}"
     curl -sf -m 15 -o /dev/null "$ep/api/models/$REPO" \
         || die "cannot reach $ep within 15s (network/proxy issue? try --endpoint https://hf-mirror.com)"

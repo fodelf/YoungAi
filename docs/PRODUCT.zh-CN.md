@@ -41,6 +41,8 @@ make cuda-generic && ./ds4-train --host 0.0.0.0 --port 8000   # macOS 用 make�
 {"text":"一段原文，原样训练（继续预训练）。"}
 ```
 
+当 `gguf/v41/posttrain_cal/` 中存在与当前侧车 `base.fnv` 匹配的过度拒答校准包时，工作台聊天栏会提供**宽松合规 / Over-refusal cal** 开关及明确的合规确认提示（详见 [`docs/OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)）。
+
 ---
 
 ## 四、第三方语音组件许可说明

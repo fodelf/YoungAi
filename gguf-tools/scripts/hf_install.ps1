@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# hf_install.ps1 — Windows installer & disk probe for DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF
+# hf_install.ps1 — Windows installer & disk probe for DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
@@ -10,7 +10,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$Repo = "wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF"
+$Repo = "wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF"
 $BaseRepo = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
 $Gguf = "DeepSeek-V4.1-Flash-1214-vq8sh14-q4k-mtpnative.gguf"
 [int64]$GgufBytes = 113556639424
@@ -37,22 +37,29 @@ $SidecarMap = @{
     "none"    = ""
 }
 $Posttrain = "posttrain-restore-20261215"
+$PosttrainCal = "posttrain-cal-20261215"
 
 $Dir = Join-Path $env:USERPROFILE "youngai-deepseek-v41"
 $EngramSrc = ""
+$Endpoint = $env:HF_ENDPOINT
+$NoXet = $false
 $Domain = "restore"
 $DomainSet = $false
 $WithPt = $true
 $WithPtSet = $false
+$WithCal = $true
 $Bare = $false
 
 for ($i = 0; $i -lt $Rest.Count; $i++) {
     switch ($Rest[$i]) {
         "--dir" { $Dir = $Rest[++$i] }
         "--engram-dir" { $EngramSrc = $Rest[++$i] }
+        "--endpoint" { $Endpoint = $Rest[++$i] }
         "--domain" { $Domain = $Rest[++$i]; $DomainSet = $true }
         "--posttrain" { $WithPt = $true; $WithPtSet = $true }
         "--no-posttrain" { $WithPt = $false; $WithPtSet = $true }
+        "--no-cal" { $WithCal = $false }
+        "--no-xet" { $NoXet = $true }
         "--bare" { $Bare = $true }
         "--no-start" { }
         "--verify" { }
@@ -63,7 +70,7 @@ for ($i = 0; $i -lt $Rest.Count; $i++) {
     }
 }
 
-if ($Bare) { $Domain = "none"; $WithPt = $false }
+if ($Bare) { $Domain = "none"; $WithPt = $false; $WithCal = $false }
 if ($WithPt -and -not $DomainSet) { $Domain = "restore" }
 if (-not $SidecarMap.ContainsKey($Domain)) { throw "unknown --domain '$Domain'" }
 $Sidecar = $SidecarMap[$Domain]
@@ -152,10 +159,30 @@ function Say([string]$Msg) {
     Write-Host "[youngai $ts] $Msg"
 }
 
+function Resolve-Endpoint {
+    if (-not [string]::IsNullOrWhiteSpace($script:Endpoint)) {
+        return $script:Endpoint.TrimEnd('/')
+    }
+    try {
+        $null = Invoke-WebRequest -Uri "https://huggingface.co/api/models/$Repo" -TimeoutSec 6 -UseBasicParsing
+        $script:Endpoint = "https://huggingface.co"
+    } catch {
+        try {
+            $null = Invoke-WebRequest -Uri "https://hf-mirror.com/api/models/$Repo" -TimeoutSec 10 -UseBasicParsing
+            $script:Endpoint = "https://hf-mirror.com"
+            Say "huggingface.co unreachable, auto-switching to https://hf-mirror.com"
+        } catch {
+            $script:Endpoint = "https://huggingface.co"
+        }
+    }
+    return $script:Endpoint
+}
+
 function Fetch-File([string]$RelPath, [string]$DestPath) {
     $parent = Split-Path -Parent $DestPath
     if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-    $url = "https://www.modelscope.cn/models/$Repo/resolve/master/$RelPath"
+    $ep = Resolve-Endpoint
+    $url = "$ep/$Repo/resolve/main/$RelPath"
     $tmp = "$DestPath.partdownload"
     if (Test-Path -LiteralPath $DestPath -PathType Leaf) { Remove-Item -LiteralPath $DestPath -Force }
     $curl = Get-Command "curl.exe" -ErrorAction SilentlyContinue
@@ -202,13 +229,16 @@ function Invoke-Download {
     New-Item -ItemType Directory -Force -Path $ModelDir | Out-Null
     New-Item -ItemType Directory -Force -Path $EngramDir | Out-Null
 
-    $msCmd = Get-Command "modelscope" -ErrorAction SilentlyContinue
-    Say "downloading metadata, vision sidecar, and Stage A/B overlays -> $ModelDir"
+    $ep = Resolve-Endpoint
+    $env:HF_ENDPOINT = $ep
+    if ($NoXet) { $env:HF_HUB_DISABLE_XET = "1" }
+    $hfCmd = Get-Command "hf" -ErrorAction SilentlyContinue
+    Say "downloading metadata, vision sidecar, and Stage A/B/cal overlays -> $ModelDir"
     Fetch-File "SHA256SUMS" (Join-Path $ModelDir "SHA256SUMS")
 
-    if ($msCmd) {
-        & $msCmd.Source download $Repo --local_dir $ModelDir --exclude "*.part*-of-*" "bin/*" "metal/*"
-        if ($LASTEXITCODE -ne 0) { throw "modelscope download failed ($LASTEXITCODE)" }
+    if ($hfCmd) {
+        & $hfCmd.Source download $Repo --local-dir $ModelDir --exclude "*.part*-of-*" "bin/*" "metal/*"
+        if ($LASTEXITCODE -ne 0) { throw "hf download failed ($LASTEXITCODE)" }
     } else {
         foreach ($line in Get-Content -LiteralPath (Join-Path $ModelDir "SHA256SUMS")) {
             if ($line -match '^[0-9a-fA-F]{64}\s+\*?\.?/?(.+)$') {

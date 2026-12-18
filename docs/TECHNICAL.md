@@ -914,8 +914,9 @@ The one-command installer and its options are in the [README](../README.md#quick
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine/` | Restore sidecar (145 MB): gains + router biases (40 MB) and rank-64 correction (105 MB) in one directory |
 | `posttrain-code-20261022/` | ③ post-training file, 101 MB: `amp_L00.bin` … `amp_L39.bin` (rank 64 per layer, f32) + `base.fnv` (the code sidecar's fingerprint); pairs with the code sidecar only |
 | `posttrain-restore-20261208/` | Default full-brain post-training package (447.8 MB, `r238b`, 2-stage `FP4x32`): pairs with the restore sidecar (layer 10–29 index patch + `head_fp4.bin` + 40-layer `amp`); `posttrain-restore-20261129/` stays as the previous Nov 29 snapshot |
-| `bin/ds4`, `bin/ds4-server` | Prebuilt DGX Spark (`linux-aarch64`, CUDA 13) binaries with Strata v5 and DSE4 v2 Engram enabled |
-| `bin/darwin-arm64/ds4`, `bin/darwin-arm64/ds4-server` | Prebuilt Apple Silicon (`darwin-arm64`, Metal) binaries with Strata v5 and DSE4 v2 Engram enabled |
+| `posttrain-cal-20261202/` | Optional over-refusal calibration overlay (52.4 MB, `base.fnv = 15b450a63f12242c 65`); pairs with the restore sidecar via `--posttrain-cal` |
+| `bin/ds4`, `bin/ds4-server` | Prebuilt DGX Spark (`linux-aarch64`, CUDA 13) binaries with Strata v5, DSE4 v2 Engram, and `--posttrain-cal` enabled |
+| `bin/darwin-arm64/ds4`, `bin/darwin-arm64/ds4-server` | Prebuilt Apple Silicon (`darwin-arm64`, Metal) binaries with Strata v5, DSE4 v2 Engram, and `--posttrain-cal` enabled |
 | `LICENSE`, `LICENSE-DeepSeek` | MIT notices for the engine (incl. GGML) and for the model weights |
 
 **Step 1 — download and assemble.** By hand this needs 227 GB free during assembly (the installer needs one
@@ -1003,18 +1004,21 @@ Started from the source tree they are there; an install made by `install.sh` has
 # plus --no-dspark for plain greedy (speed baselines); drop --zchain to run the bare base
 ```
 
-**The post-training package.** The code post-training file (§4.3) pairs with the code sidecar; the full-brain package pairs with the restore sidecar:
+**The post-training & calibration overlays.** The code post-training file (§4.3) pairs with the code sidecar; the full-brain package and optional over-refusal calibration overlay pair with the restore sidecar:
 
 ```sh
 # Code sidecar + code post-training (101 MB)
 ./bin/ds4-server … --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-code_fit_n15360-engine \
     --posttrain posttrain-code-20261022
 
-# Restore sidecar + default full-brain post-training (447.8 MB)
+# Restore sidecar + default full-brain post-training (447.8 MB) + optional over-refusal calibration (52.4 MB)
+hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-20261202/*" --local-dir ~/youngai/model
 ./bin/ds4-server --cuda -m DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf \
     --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine \
     --posttrain posttrain-restore-20261208 \
+    --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
     --engram-dir /data/DeepSeek-V4.1-Flash-1017 --mem-budget-mb 110000 --port 8000
+# In Studio, copy or symlink posttrain-cal-20261202 into gguf/v41/posttrain_cal/posttrain-cal-20261202/ so matching loads enable it by default.
 ```
 
 For a ③ you train yourself (*Train* tab, or `./ds4 --ptrain`), use your directory and the sidecar it was trained on.
@@ -1079,6 +1083,12 @@ the build predates Mac support: pull the latest source and run `make` again.
   slightly fewer thinking steps (omit `--posttrain` if unwanted).
   The Studio's *Post-train* switch only lists ③ files trained on this machine; Hugging Face packages are loaded via
   `install.sh --posttrain` or `ds4-server --posttrain`.
+- **Optional over-refusal calibration overlay (`--posttrain-cal` / `gguf/v41/posttrain_cal/`):** GitHub ships source
+  code only, while the verified 52.4 MB pack [`posttrain-cal-20261202`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/tree/main/posttrain-cal-20261202)
+  (passing benign over-refusal drop, zero red-line refusal regression, and WT2/code KL checks on DGX Spark; see
+  [`docs/OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)) is published on Hugging Face. Direct CLI runs load it only when
+  `--posttrain-cal` is passed explicitly; in the Studio, placing a `base.fnv`-matching pack under
+  `gguf/v41/posttrain_cal/` enables the switch **on by default** when loading that model and you can toggle it off anytime.
 - **Five domains.** Finance, code, law, medicine and science (§5.1), all five sidecars in the Hugging Face repository.
   All are judged teacher-forced on held-out text; the restore sidecar has additionally run the small-subset task
   benchmarks in §5.1.

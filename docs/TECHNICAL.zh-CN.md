@@ -775,8 +775,9 @@ GPQA（80.0 ± 7.3，对方 85–88）和 HMMT（50.0 ± 13.4，对方 54–63�
 | `DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine/` | 还原侧车（145 MB）：同一目录整合增益 + 路由偏置（40 MB）与秩 64 修正（105 MB） |
 | `posttrain-code-20261022/` | ③ 后训练文件，101 MB：`amp_L00.bin` … `amp_L39.bin`（每层秩 64，f32）+ `base.fnv`（编程侧车的指纹）；只配编程侧车 |
 | `posttrain-restore-20261208/` | 默认全层大脑后训练包（447.8 MB，`r238b`，2-stage `FP4x32`）：配对还原侧车（第 10–29 层索引补丁 + `head_fp4.bin` + 40 层 `amp`）；`posttrain-restore-20261129/` 保留为上一版本对照 |
-| `bin/ds4`、`bin/ds4-server` | DGX Spark（`linux-aarch64` CUDA 13）预编译二进制，内置 Strata v5 与 DSE4 v2 Engram 支持 |
-| `bin/darwin-arm64/ds4`、`bin/darwin-arm64/ds4-server` | Apple Silicon（`darwin-arm64` Metal）预编译二进制，内置 Strata v5 与 DSE4 v2 Engram 支持 |
+| `posttrain-cal-20261202/` | 可选过度拒答校准包（52.4 MB，`base.fnv = 15b450a63f12242c 65`），配对还原侧车，通过 `--posttrain-cal` 挂载 |
+| `bin/ds4`、`bin/ds4-server` | DGX Spark（`linux-aarch64` CUDA 13）预编译二进制，内置 Strata v5、DSE4 v2 Engram 与 `--posttrain-cal` 支持 |
+| `bin/darwin-arm64/ds4`、`bin/darwin-arm64/ds4-server` | Apple Silicon（`darwin-arm64` Metal）预编译二进制，内置 Strata v5、DSE4 v2 Engram 与 `--posttrain-cal` 支持 |
 | `LICENSE`、`LICENSE-DeepSeek` | 引擎（含 GGML）与模型权重各自的 MIT 声明 |
 
 **第一步：下载并拼回基座。** 手动拼接时需要 227 GB 空闲空间（一键脚本只多占一份的空间，因为它每追加一份就删一份）。
@@ -847,18 +848,21 @@ SIDECAR=DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-vqfin41_vqhalf_a_n81
 # 去掉 --zchain 就是裸基座
 ```
 
-**后训练包。** 随基座发布的编程后训练文件（见 4.3）配编程侧车；全层大脑后训练包配还原侧车：
+**后训练与校准叠加包。** 随基座发布的编程后训练文件（见 4.3）配编程侧车；全层大脑后训练包与可选过度拒答校准包配还原侧车：
 
 ```sh
 # 编程侧车 + 编程后训练文件（101 MB）
 ./bin/ds4-server … --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-code_fit_n15360-engine \
     --posttrain posttrain-code-20261022
 
-# 还原侧车 + 默认全层大脑后训练包（447.8 MB）
+# 还原侧车 + 默认全层大脑后训练包（447.8 MB）+ 可选过度拒答校准包（52.4 MB）
+hf download wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017 --include "posttrain-cal-20261202/*" --local-dir ~/youngai/model
 ./bin/ds4-server --cuda -m DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative.gguf \
     --zchain DeepSeek-V4.1-Flash-1017-vq8sh14-q4k-mtpnative-grrb-restore_fit_n15360-engine \
     --posttrain posttrain-restore-20261208 \
+    --posttrain-cal ~/youngai/model/posttrain-cal-20261202 \
     --engram-dir /data/DeepSeek-V4.1-Flash-1017 --mem-budget-mb 110000 --port 8000
+# 在工作台使用：将 posttrain-cal-20261202 拷贝或软链至 gguf/v41/posttrain_cal/posttrain-cal-20261202/，加载匹配模型时默认开启。
 ```
 
 你自己训出来的 ③（"训练"页，或 `./ds4 --ptrain`）换成你的目录，`--zchain` 换成训它时挂的那份侧车。③ 里的 `base.fnv`
@@ -903,6 +907,7 @@ bf16 的地方逐元素相同；注意力差在一个 bf16 舍入格以内；每
 - **随基座发布的后训练文件**只在留出文本和两条长思考轨迹上判过。两条轨迹判不了"修到了原件"，四个检查点之间收口概率跳 2 倍
   （见 4.3）：在两条 1 万–3 万 token 的真实长思考上，收口概率是原件的 1.6–2 倍，难题可能少想几步（不需要时可去掉 `--posttrain`）。
   工作台的"后训练"开关只列本机训出来的 ③，从 Hugging Face 下载的包需通过 `install.sh --posttrain` 或 `ds4-server --posttrain` 挂载。
+- **可选过度拒答校准包（`--posttrain-cal` / `gguf/v41/posttrain_cal/`）**：GitHub 仓库仅存放源码，通过三道门槛验收的 52.4 MB 成品包 [`posttrain-cal-20261202`](https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/tree/main/posttrain-cal-20261202) 发布在 Hugging Face（详见 [`docs/OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)）。命令行需显式传入 `--posttrain-cal`；在工作台中，当本机 `gguf/v41/posttrain_cal/` 下放有 `base.fnv` 匹配的校准包时，加载该模型会**默认开启**对应开关，也可随时在聊天栏关闭。
 - **五个领域。** 金融、编程、法律、医疗、科研（指标见 5.1），五个侧车都在 Hugging Face 仓库里。所有侧车都只在留出文本上做过 teacher-forced 判决；还原侧车另外跑过 5.1 中的小子集任务基准。
 - **单机串行调度与网页访问边界**：单机单模型实例下，后台定时任务与交互式对话按队列顺序执行，而非并发运行；需要登录鉴权或包含验证码的网站无法由助理直接打开，助理解释未打开的原因而不会虚构内容。
 - **我们只在一种机器上做端到端验证。** 本页数字主要来自 DGX Spark（外加 5.2 中的 Colab A100/L4/T4 Strata 实测）；只有 5.2 的 Mac 速度和第七节的 Mac 数值检查是贡献者在 128 GB 的 M5 Max 上量的。我们手上的 Mac 只有 16 GB，只跑 133 项 GPU 核测试（见第七节"在 Mac 上编译和运行"）。

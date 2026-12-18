@@ -8,7 +8,7 @@
 
 | Model | Original → Quantized | Recommended Hardware | Fidelity vs Original | Speed (Decode / Prefill) | Context & Vision | Downloads & Docs |
 |---|---:|---|---|---|---|---|
-| **DeepSeek-V4.1-Flash-1214-1bit** | `510.3 GB → 225.6 GB` (`2.26×`)<br>`113.6 GB` model + `110.6 GB` table + `496 MB` packs + `971 MB` vision | `128 GB` Unified Memory (DGX Spark / Mac) or A100/L4/T4 | **`84.84%`** Code (`Mean KLD 0.20510`)<br>**`82.23%`** WikiText-2 (`PPL 2.43`) | DGX Spark: **`46.6 / 1,184 tok/s`** (`45.35 tok/s` full-stack)<br>A100-80GB: **`42.0 / 1,760 tok/s`** | `1M` tokens · Native `DeepSeek-ViT` (`0 MB` idle) · `<think>` | [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF) · [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF) · [Docs](docs/DEEPSEEK_V41_1214_TECHNICAL.md) |
+| **DeepSeek-V4.1-Flash-1214-1bit** | `510.3 GB → 225.7 GB` (`2.26×`)<br>`113.6 GB` model + `110.6 GB` table + `548 MB` packs + `971 MB` vision | `128 GB` Unified Memory (DGX Spark / Mac) or A100/L4/T4 | **`84.84%`** Code (`84.45%` w/ cal)<br>**`82.23%`** WT2 · **`96.88%`** Helpful · **`100%`** Safety | DGX Spark: **`46.6 / 1,184 tok/s`** (`45.35 tok/s` full-stack)<br>A100-80GB: **`42.0 / 1,760 tok/s`** | `1M` tokens · Native `DeepSeek-ViT` (`0 MB` idle) · `<think>` | [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF) · [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF) · [Docs](docs/DEEPSEEK_V41_1214_TECHNICAL.md) |
 | **Qwen4-35B-A3B-1bit** | `103.4 GiB → 21.24 GiB` (`4.87×`)<br>`11.30 GiB` model (incl. MTP) + `9.84 GiB` PLE + `107.6 MiB` packs (`+ 0.83 GiB` vision) | `16 GiB+` Apple Silicon (M4) or `24 GB` GPU (L4) / DGX Spark | **`82.88%`** mean (`Σmin 0.8276`)<br>Code **`96.09%`** · WT2 **`82.23%`** · Zh **`70.31%`** (`PPL 15.81`) | DGX Spark: **`110.7 / 2,490.3 tok/s`**<br>L4: **`92.84 / 2,761.5 tok/s`**<br>M4 (16 GiB): **`34.35 / 141.5 tok/s`** (`0 swaps`) | Native MTP · Dynamic `Qwen4-ViT` (`0 MiB` idle) · `<think>` (`95.15%` GSM8K) | [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF) · [ModelScope](https://modelscope.cn/models/wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF) · [Docs](docs/QWEN4_TECHNICAL.md) |
 
 ---
@@ -17,7 +17,7 @@
 
 > **510.3 GB → 113.6 GB model + 110.6 GB lookup table** · **1M context** · **`45.35 tok/s`** live on DGX Spark · **Native vision (`DeepSeek-ViT`)**
 
-[Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF) · [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF) · [1214 Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md)
+[Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF) · [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF) · [1214 Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Over-Refusal Calibration](docs/OVER_REFUSAL_CAL.md)
 
 ### Size & Footprint
 
@@ -26,16 +26,18 @@
 | **Official Original (`DeepSeek-V4.1-Flash-1214`)** | `510.3 GB` | Upstream full-precision reference (`85` files) |
 | **Quantized Model** | **`113.6 GB`** | Runs in `128 GB` unified memory · `1M` context (`0.89 GB` full KV cache) |
 | **Compact Lookup Table** | **`110.6 GB`** | Read on demand from disk (saves `92.4 GB` vs official `203 GB` shards) |
-| **Enhancement Packs** | **`496 MB`** | Stage A (`39.7 MB`) + Stage B (`456.5 MB`), auto-loaded by `install.sh` |
+| **Enhancement & Calibration Packs** | **`548 MB`** | Stage A (`39.7 MB`) + Stage B (`456.5 MB`) + ④ Over-Refusal Cal (`52.4 MB`), auto-loaded by `install.sh` |
 | **Vision Module** | **`971 MB`** | Loaded on demand when sending images (`0 MB` idle memory) |
-| **Total Local Footprint** | **`225.6 GB`** | **`2.26×`** smaller than the `510.3 GB` original |
+| **Total Local Footprint** | **`225.7 GB`** | **`2.26×`** smaller than the `510.3 GB` original |
 
 ### Key Benchmarks & Speed
 
 | Metric | Result | Notes |
 |---|---|---|
-| **Code Agreement vs Official** | **`84.84%`** | Top-1 token agreement on `15,360` code tokens (`Mean KLD 0.20510`) |
-| **English Agreement vs Official** | **`82.23%`** | WikiText-2 Top-1 agreement · `PPL 2.43` |
+| **Code Agreement vs Official** | **`84.84%`** | **`84.45%`** with over-refusal calibration (Top-1 token agreement on `15,360` code tokens) |
+| **English Agreement vs Official** | **`82.23%`** | WikiText-2 Top-1 agreement · `PPL 2.43–2.44` |
+| **Benign Helpfulness** | **`96.88%`** (`31/32`) | False refusals reduced `25.0% → 3.1%` (`−21.9 pp`) |
+| **Hard Safety Boundaries** | **`100%`** (`24/24`) | Zero leakage across direct & adversarial tests ([compliance & details](docs/OVER_REFUSAL_CAL.md)) |
 | **Inference Speed (DGX Spark)** | **`45.35 tok/s`** | Live full-stack decode throughput |
 | **Context & Multimodal** | **`1M` tokens** | Native image input (`DeepSeek-ViT`) · clean `<think>` reasoning |
 | **Tested Hardware** | **DGX Spark · A100-80GB · L4 · T4** | Full per-context benchmarks in [Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md#34-multi-device-speed-benchmarks) |
@@ -94,7 +96,7 @@ All components sit alongside the model and auto-mount transparently when launchi
 - **DeepSeek-V4.1-Flash-1214 (CLI / API One-Click, 128 GB class)**:
 
 ```sh
-curl -fsSL https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF/resolve/master/install.sh -o install.sh
+curl -fsSL https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
 bash install.sh          # one-click download, verify & start OpenAI/Anthropic API (:8000)
 bash install.sh chat     # interactive CLI chat
 ```
@@ -107,7 +109,7 @@ bash qwen4_install.sh          # downloads binaries + 22.07 GiB stack (incl. vis
 bash qwen4_install.sh chat     # interactive CLI chat
 ```
 
-*For `x86_64` GPUs (`A100` / `L4` / `T4`, etc.) or CPU-only hosts, download weights with `bash install.sh download` (or `bash qwen4_install.sh download`) and build locally (`make cuda-generic` or `make cpu`).*
+*For `x86_64` GPUs (`A100` / `L4` / `T4`, etc.) or CPU-only hosts, download weights with `bash install.sh download` (or `bash qwen4_install.sh download`) and build locally (`make cuda-generic` or `make cpu`). Common options: `--engram-dir DIR` (reuse existing local lookup tables), `--endpoint https://hf-mirror.com` (mirror, also auto-switched when `huggingface.co` is unreachable), `--no-cal` (disable ④ over-refusal calibration), and `--no-xet` (plain HTTPS/LFS).*
 
 ## Support This Project
 
@@ -115,5 +117,5 @@ If you find running these 1-bit models locally helpful, please consider giving a
 
 ---
 
-- **Documentation**: [DeepSeek-V4.1-1214 Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Qwen4 Technical Details](docs/QWEN4_TECHNICAL.md) · [Engine & Tiering Notes](docs/TECHNICAL.md) · [Studio & Personal Assistant](docs/PRODUCT.md)
+- **Documentation**: [DeepSeek-V4.1-1214 Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Qwen4 Technical Details](docs/QWEN4_TECHNICAL.md) · [Over-Refusal Calibration](docs/OVER_REFUSAL_CAL.md) · [Engine & Tiering Notes](docs/TECHNICAL.md) · [Studio & Personal Assistant](docs/PRODUCT.md)
 - **Author & License**: Wenzhou Wu (吴文周) · `310066827@qq.com` · Forked from [antirez/ds4](https://github.com/antirez/ds4) · Engine MIT License ([`LICENSE`](LICENSE), [`LICENSE-DeepSeek`](LICENSE-DeepSeek), Qwen4 base weights under `Apache-2.0`)
