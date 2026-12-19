@@ -23,7 +23,7 @@ WORK="$(mktemp -d "/tmp/young_deb_${ARCH}_XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 REQ_BINS=(young ds4-train)
-OPT_BINS=(ds4-server ds4 ds4-seg)
+OPT_BINS=(ds4-server ds4 ds4-seg ds4-phone)
 for bin in "${REQ_BINS[@]}"; do
     [ -x "$bin" ] || { echo "缺少可执行文件: $bin" >&2; exit 1; }
 done
@@ -38,7 +38,7 @@ fi
 
 STAGE="$WORK/pkg"
 OPT="$STAGE/opt/young"
-mkdir -p "$STAGE/DEBIAN" "$OPT/web" "$OPT/gguf-tools/scripts" \
+mkdir -p "$STAGE/DEBIAN" "$OPT/web" "$OPT/gguf-tools/scripts" "$OPT/scripts" \
          "$STAGE/usr/bin" "$STAGE/usr/share/applications" \
          "$STAGE/usr/share/icons/hicolor/512x512/apps" \
          "$STAGE/usr/share/icons/hicolor/192x192/apps"
@@ -53,6 +53,9 @@ cp web/*.html web/*.jpg web/*.png web/manifest.webmanifest web/sw.js "$OPT/web/"
 cp -R skills "$OPT/"
 cp gguf-tools/scripts/hf_install.sh gguf-tools/scripts/qwen4_install.sh "$OPT/gguf-tools/scripts/"
 chmod 0755 "$OPT/gguf-tools/scripts/hf_install.sh" "$OPT/gguf-tools/scripts/qwen4_install.sh"
+for s in phone_fetch_rootfs.sh phone_prepare_linux.sh; do
+    [ -f "scripts/$s" ] && cp "scripts/$s" "$OPT/scripts/" && chmod 0755 "$OPT/scripts/$s"
+done
 cp LICENSE LICENSE-DeepSeek "$OPT/"
 
 ln -s /opt/young/young "$STAGE/usr/bin/young"

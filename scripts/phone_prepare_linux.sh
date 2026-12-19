@@ -12,10 +12,12 @@
 # 不装任何包、不起任何服务。
 # 出错会怎样: 不是 root → 退 2; layer 没拉 → 退 3 并指向取料脚本; sha256 不对 → 退 4 不解。
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 [ "$(id -u)" = 0 ] || { echo "要 root: sudo $0"; exit 2; }
-OWNER="${SUDO_USER:-}"; [ -n "$OWNER" ] || { echo "拿不到 SUDO_USER(请用 sudo 跑, 不要 su 进 root 再跑)"; exit 2; }
+OWNER="${SUDO_USER:-$([ -n "${PKEXEC_UID:-}" ] && id -nu "$PKEXEC_UID" 2>/dev/null || true)}"
+[ -n "$OWNER" ] || { echo "拿不到调用用户(请用 sudo 或 pkexec 跑)"; exit 2; }
 PH="$ROOT/gguf/phone"
+DL_DIR="${2:-$PH}"
 BIN="$ROOT/ds4-phone"
 [ -x "$BIN" ] || { echo "先 make ds4-phone($BIN 不在)"; exit 3; }
 
@@ -28,16 +30,20 @@ echo 'options binder_linux devices=binder,hwbinder,vndbinder' > /etc/modprobe.d/
 grep -q binder /proc/filesystems && echo "binder: 模块已载, binderfs 可用" || { echo "模块载了但 /proc/filesystems 里没有 binder"; exit 1; }
 
 # ② rootfs
-[ -f "$PH/layer.tar.gz" ] || { echo "$PH/layer.tar.gz 不在: 先在能上 Docker Hub 的机器跑 scripts/phone_fetch_rootfs.sh push"; exit 3; }
-want="$(cut -c8- "$PH/layer.sha256" 2>/dev/null)"
-have="$(sha256sum "$PH/layer.tar.gz" | cut -d' ' -f1)"
+mkdir -p "$PH"
+TAR_PATH="$DL_DIR/layer.tar.gz"
+SHA_PATH="$DL_DIR/layer.sha256"
+[ -f "$TAR_PATH" ] || { TAR_PATH="$PH/layer.tar.gz"; SHA_PATH="$PH/layer.sha256"; }
+[ -f "$TAR_PATH" ] || { echo "$DL_DIR/layer.tar.gz 不在: 先跑 scripts/phone_fetch_rootfs.sh 取料"; exit 3; }
+want="$(cut -c8- "$SHA_PATH" 2>/dev/null)"
+have="$(sha256sum "$TAR_PATH" | cut -d' ' -f1)"
 [ -n "$want" ] && [ "$want" = "$have" ] || { echo "layer.tar.gz sha256 对不上(要 $want, 是 $have), 不解"; exit 4; }
 if [ -x "$PH/rootfs/init" ] && [ "$(cat "$PH/rootfs/.layer.sha256" 2>/dev/null)" = "$want" ]; then
     echo "rootfs 已是这一层, 不重解"
 else
     rm -rf "$PH/rootfs.tmp"; mkdir -p "$PH/rootfs.tmp"
     echo "解 rootfs(640 MB gzip → ~1.5 GB) …"
-    tar -xzf "$PH/layer.tar.gz" -C "$PH/rootfs.tmp" --numeric-owner --xattrs --xattrs-include='*' || { echo "解包失败"; rm -rf "$PH/rootfs.tmp"; exit 1; }
+    tar -xzf "$TAR_PATH" -C "$PH/rootfs.tmp" --numeric-owner --xattrs --xattrs-include='*' || { echo "解包失败"; rm -rf "$PH/rootfs.tmp"; exit 1; }
     echo "$want" > "$PH/rootfs.tmp/.layer.sha256"
     rm -rf "$PH/rootfs.old"; [ -d "$PH/rootfs" ] && mv "$PH/rootfs" "$PH/rootfs.old"
     mv "$PH/rootfs.tmp" "$PH/rootfs" && rm -rf "$PH/rootfs.old"

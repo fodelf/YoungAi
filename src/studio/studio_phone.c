@@ -11,8 +11,8 @@ static int jerr(ds4_buf *out, int code, const char *msg) { ds4_buf_puts(out, "{\
 
 static void status_json(ds4_buf *out) {
     asst_phone_st st; asst_phone_status(&st);
-    ds4_buf_printf(out, "{\"supported\":%s,\"prepared\":%s,\"enabled\":%s,\"state\":\"%s\",\"running\":%s,\"adb\":%s,\"mem_mb\":%ld,\"peak_mb\":%ld,\"cap_mb\":%ld,\"mem_avail_mb\":%ld,\"uptime_s\":%ld,\"pids\":%d,\"width\":%d,\"height\":%d,\"viewers\":%d,\"err\":",
-                   st.supported ? "true" : "false", st.prepared ? "true" : "false", st.enabled ? "true" : "false", st.state, st.running ? "true" : "false", st.adb ? "true" : "false",
+    ds4_buf_printf(out, "{\"supported\":%s,\"prepared\":%s,\"enabled\":%s,\"can_enable\":%s,\"state\":\"%s\",\"running\":%s,\"adb\":%s,\"mem_mb\":%ld,\"peak_mb\":%ld,\"cap_mb\":%ld,\"mem_avail_mb\":%ld,\"uptime_s\":%ld,\"pids\":%d,\"width\":%d,\"height\":%d,\"viewers\":%d,\"err\":",
+                   st.supported ? "true" : "false", st.prepared ? "true" : "false", st.enabled ? "true" : "false", st.can_enable ? "true" : "false", st.state, st.running ? "true" : "false", st.adb ? "true" : "false",
                    st.mem_mb, st.peak_mb, st.cap_mb, st.mem_avail_mb, st.uptime_s, st.pids, st.width, st.height, st.viewers);
     ds4_json_escape(out, st.err); ds4_buf_putc(out, '}');
 }

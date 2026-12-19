@@ -13,18 +13,16 @@
 #include <time.h>
 #include <unistd.h>
 
-static char g_bin[ASST_PATH + 16], g_switch[ASST_PATH + 32];
+static char g_bin[ASST_PATH + 16], g_root[ASST_PATH], g_switch[ASST_PATH + 32];
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static char g_state[16] = "off", g_err[256];
-static bool g_busy;                    /* 起/停线程在跑 */
+static bool g_busy;                    /* 下载/准备/起/停线程在跑 */
 static asst_phone_st g_cache; static time_t g_cache_t;
 static char g_apps[4096];
 
-static void paths(void) {
-    if (g_bin[0]) return;
-    snprintf(g_bin, sizeof g_bin, "%s/ds4-phone", asst_repo);
+static const char *home_dir(void) {
     const struct passwd *pw = getpwuid(getuid());
-    snprintf(g_switch, sizeof g_switch, "%.1000s/.ds4/studio/danger", pw && pw->pw_dir ? pw->pw_dir : ".");
+    return pw && pw->pw_dir ? pw->pw_dir : ".";
 }
 
 static bool switch_on(void) {
@@ -42,24 +40,108 @@ static bool switch_write(bool on, char *err, size_t errn) {
     return true;
 }
 
-/* sudo -n <bin> <cmd>: 退出码 + 输出(最后 ~4 KB) */
+static const char *last_line(char *s) { size_t n = strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) s[--n] = 0; const char *l = strrchr(s, '\n'); return l ? l + 1 : s; }
+
 #if !defined(__APPLE__) && !defined(_WIN32)
-static int run_bin(const char *cmd, char *out, size_t n) {
-    out[0] = 0;
+static int run_argv(char *const argv[], char *out, size_t n, void (*on_chunk)(const char *)) {
+    if (out && n) out[0] = 0;
     int pfd[2]; if (pipe(pfd)) return -1;
     const pid_t pid = fork();
     if (pid < 0) { close(pfd[0]); close(pfd[1]); return -1; }
     if (pid == 0) {
         close(pfd[0]); dup2(pfd[1], 1); dup2(pfd[1], 2); close(pfd[1]);
         const int nul = open("/dev/null", 0); if (nul >= 0) { dup2(nul, 0); close(nul); }
-        execlp("sudo", "sudo", "-n", g_bin, cmd, (char *)NULL); _exit(127);
+        execvp(argv[0], argv); _exit(127);
     }
     close(pfd[1]);
-    size_t L = 0; ssize_t k; char tmp[4096];
-    while ((k = read(pfd[0], tmp, sizeof tmp)) > 0) { if (L + (size_t)k < n - 1) { memcpy(out + L, tmp, (size_t)k); L += (size_t)k; } }
-    out[L] = 0; close(pfd[0]);
+    size_t L = 0; ssize_t k; char tmp[1024];
+    while ((k = read(pfd[0], tmp, sizeof tmp - 1)) > 0) {
+        tmp[k] = 0;
+        if (on_chunk) on_chunk(tmp);
+        if (out && n && L + (size_t)k < n - 1) { memcpy(out + L, tmp, (size_t)k); L += (size_t)k; }
+    }
+    if (out && n) out[L] = 0;
+    close(pfd[0]);
     int st = 0; while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+static int run_bin_path(const char *bin, const char *cmd, char *out, size_t n) {
+    char *const argv[] = { "sudo", "-n", (char *)bin, (char *)cmd, NULL };
+    return run_argv(argv, out, n, NULL);
+}
+
+static int run_bin(const char *cmd, char *out, size_t n) { return run_bin_path(g_bin, cmd, out, n); }
+
+static bool root_is_prepared(const char *root, const char *bin) {
+    if (access(bin, X_OK) != 0) return false;
+    char rootfs[ASST_PATH + 64]; snprintf(rootfs, sizeof rootfs, "%s/gguf/phone/rootfs/system/bin/init", root);
+    if (access(rootfs, F_OK) != 0) return false;
+    char out[2048];
+    return run_bin_path(bin, "status", out, sizeof out) == 0 && out[0] == '{';
+}
+
+static void paths(void) {
+    if (g_bin[0]) return;
+    snprintf(g_switch, sizeof g_switch, "%.1000s/.ds4/studio/danger", home_dir());
+    char cands[4][ASST_PATH]; int nc = 0;
+    if (asst_repo[0]) snprintf(cands[nc++], ASST_PATH, "%s", asst_repo);
+    char exe[ASST_PATH]; const ssize_t en = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (en > 0) {
+        exe[en] = 0; char *sl = strrchr(exe, '/'); if (sl) *sl = 0;
+        if (!asst_repo[0] || strcmp(exe, asst_repo)) snprintf(cands[nc++], ASST_PATH, "%s", exe);
+    }
+    snprintf(cands[nc++], ASST_PATH, "%.1000s/ds4-main", home_dir());
+    snprintf(cands[nc++], ASST_PATH, "/opt/young");
+    char bin[ASST_PATH + 16];
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < nc; i++) {
+            snprintf(bin, sizeof bin, "%s/ds4-phone", cands[i]);
+            if (pass == 0 ? root_is_prepared(cands[i], bin) : access(bin, X_OK) == 0) {
+                snprintf(g_root, sizeof g_root, "%s", cands[i]);
+                snprintf(g_bin, sizeof g_bin, "%s", bin);
+                return;
+            }
+        }
+    }
+    snprintf(g_root, sizeof g_root, "%s", asst_repo[0] ? asst_repo : ".");
+    snprintf(g_bin, sizeof g_bin, "%s/ds4-phone", g_root);
+}
+
+static bool find_script(const char *name, char *out, size_t n) {
+    const char *dirs[4] = { g_root, asst_repo, "/opt/young", NULL };
+    char exe[ASST_PATH] = "";
+    const ssize_t en = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (en > 0) { exe[en] = 0; char *sl = strrchr(exe, '/'); if (sl) *sl = 0; dirs[3] = exe; }
+    for (int i = 0; i < 4; i++) {
+        if (!dirs[i] || !dirs[i][0]) continue;
+        snprintf(out, n, "%s/scripts/%s", dirs[i], name);
+        if (access(out, R_OK) == 0) return true;
+    }
+    return false;
+}
+
+static void pick_dl_dir(char *out, size_t n) {
+    if (access(g_root, W_OK) == 0) snprintf(out, n, "%s/gguf/phone", g_root);
+    else {
+        char base[ASST_PATH + 16]; snprintf(base, sizeof base, "%.1000s/.ds4", home_dir()); mkdir(base, 0700);
+        snprintf(out, n, "%s/phone", base);
+    }
+}
+
+static void dl_progress(const char *chunk) {
+    char buf[1024]; snprintf(buf, sizeof buf, "%s", chunk);
+    const char *line = NULL;
+    for (char *p = buf; *p; p++) if (*p == '\r' || *p == '\n') *p = '\n';
+    for (char *p = buf; *p; p++) if (*p != '\n' && (p == buf || p[-1] == '\n')) line = p;
+    if (!line || !*line) return;
+    char clean[220]; snprintf(clean, sizeof clean, "%s", line);
+    clean[strcspn(clean, "\r\n")] = 0;
+    if (!clean[0]) return;
+    pthread_mutex_lock(&g_mu);
+    snprintf(g_err, sizeof g_err, "%s", clean);
+    g_cache_t = 0;
+    pthread_mutex_unlock(&g_mu);
 }
 
 static long mem_avail_mb(void) {
@@ -69,11 +151,15 @@ static long mem_avail_mb(void) {
     fclose(f); return kb < 0 ? -1 : kb / 1024;
 }
 #else
+static void paths(void) {
+    if (g_bin[0]) return;
+    snprintf(g_root, sizeof g_root, "%s", asst_repo[0] ? asst_repo : ".");
+    snprintf(g_bin, sizeof g_bin, "%s/ds4-phone", g_root);
+    snprintf(g_switch, sizeof g_switch, "%.1000s/.ds4/studio/danger", home_dir());
+}
 static int run_bin(const char *cmd, char *out, size_t n) { (void)cmd; if (out && n) out[0] = 0; return -1; }
 static long mem_avail_mb(void) { return -1; }
 #endif
-
-static const char *last_line(char *s) { size_t n = strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) s[--n] = 0; const char *l = strrchr(s, '\n'); return l ? l + 1 : s; }
 
 /* status 探针(ds4-phone status 的 JSON → 结构体); 1 s 缓存: 页面与守门都在问, 别每次都 fork sudo */
 static void probe(asst_phone_st *st) {
@@ -83,14 +169,39 @@ static void probe(asst_phone_st *st) {
     st->mem_avail_mb = mem_avail_mb();
     st->viewers = asst_phone_video_viewers();
 #if defined(__APPLE__) || defined(_WIN32)
-    snprintf(st->err, sizeof st->err, "only on Linux hosts (the kernel needs binder)"); return;
+    snprintf(st->err, sizeof st->err, "only on Linux hosts (the kernel needs binder)");
+    if (st->enabled) snprintf(st->state, sizeof st->state, "error");
+    return;
 #endif
     st->supported = access(g_bin, X_OK) == 0;
-    if (!st->supported) { snprintf(st->err, sizeof st->err, "%s not built (make ds4-phone)", g_bin); return; }
+    st->can_enable = st->supported;
+    if (!st->supported) {
+        snprintf(st->err, sizeof st->err, "%s not built (make ds4-phone)", g_bin);
+        if (st->enabled && !g_busy) snprintf(st->state, sizeof st->state, "error");
+        return;
+    }
+    if (g_busy) {
+        char out[2048]; long v = 0;
+        if (run_bin("status", out, sizeof out) == 0 && out[0] == '{') {
+            asst_jbool(out, "running", &st->running); asst_jbool(out, "adb", &st->adb);
+            if (asst_jint(out, "pids", &v)) st->pids = (int)v;
+            asst_jint(out, "mem_mb", &st->mem_mb); asst_jint(out, "cap_mb", &st->cap_mb);
+        }
+        return;
+    }
     char out[4096]; const int rc = run_bin("status", out, sizeof out);
-    if (rc != 0 || out[0] != '{') { snprintf(st->err, sizeof st->err, "sudo -n ds4-phone status failed(%d): %.120s — run: sudo scripts/phone_prepare_linux.sh", rc, last_line(out)); return; }
-    char rootfs[ASST_PATH + 64]; snprintf(rootfs, sizeof rootfs, "%s/gguf/phone/rootfs/system/bin/init", asst_repo);
-    if (access(rootfs, F_OK)) { snprintf(st->err, sizeof st->err, "rootfs missing: scripts/phone_fetch_rootfs.sh push, then sudo scripts/phone_prepare_linux.sh"); return; }
+    char rootfs[ASST_PATH + 64]; snprintf(rootfs, sizeof rootfs, "%s/gguf/phone/rootfs/system/bin/init", g_root);
+    const bool has_rootfs = access(rootfs, F_OK) == 0;
+    if (rc != 0 || out[0] != '{') {
+        snprintf(st->err, sizeof st->err, "%s", !has_rootfs ? "cloud phone image not downloaded yet" : "sudo -n ds4-phone status failed — run: sudo scripts/phone_prepare_linux.sh");
+        if (st->enabled) snprintf(st->state, sizeof st->state, "error");
+        return;
+    }
+    if (!has_rootfs) {
+        snprintf(st->err, sizeof st->err, "cloud phone image not downloaded yet");
+        if (st->enabled) snprintf(st->state, sizeof st->state, "error");
+        return;
+    }
     st->prepared = true;
     asst_jbool(out, "running", &st->running); asst_jbool(out, "adb", &st->adb);
     long v = 0;
@@ -98,12 +209,13 @@ static void probe(asst_phone_st *st) {
     asst_jint(out, "mem_mb", &st->mem_mb); asst_jint(out, "peak_mb", &st->peak_mb); asst_jint(out, "cap_mb", &st->cap_mb); asst_jint(out, "uptime_s", &st->uptime_s);
     if (asst_jint(out, "width", &v)) st->width = (int)v;
     if (asst_jint(out, "height", &v)) st->height = (int)v;
-    if (!g_busy) {   /* 不在起/停中: 真相以盘上为准(主进程重启、手机自己崩都在这里对账) */
-        if (st->running && st->adb) snprintf(g_state, sizeof g_state, "ready");
-        else if (st->running) snprintf(g_state, sizeof g_state, "starting");
-        else if (!strcmp(g_state, "ready")) { snprintf(g_state, sizeof g_state, "error"); snprintf(g_err, sizeof g_err, "the phone stopped by itself (see gguf/phone/phone.log)"); }
-        snprintf(st->state, sizeof st->state, "%s", g_state); snprintf(st->err, sizeof st->err, "%s", g_err);
-    }
+    if (st->running && st->adb) { snprintf(g_state, sizeof g_state, "ready"); g_err[0] = 0; }
+    else if (st->running) {
+        if (st->uptime_s > 120) { snprintf(g_state, sizeof g_state, "error"); snprintf(g_err, sizeof g_err, "phone container started %ld s ago without adb (stuck); restart danger mode", st->uptime_s); }
+        else snprintf(g_state, sizeof g_state, "starting");
+    } else if (!strcmp(g_state, "ready")) { snprintf(g_state, sizeof g_state, "error"); snprintf(g_err, sizeof g_err, "the phone stopped by itself (see gguf/phone/phone.log)"); }
+    else if (st->enabled && !strcmp(g_state, "off")) { snprintf(g_state, sizeof g_state, "error"); if (!g_err[0]) snprintf(g_err, sizeof g_err, "phone is not running; toggle danger mode to start"); }
+    snprintf(st->state, sizeof st->state, "%s", g_state); snprintf(st->err, sizeof st->err, "%s", g_err);
 }
 
 void asst_phone_status(asst_phone_st *st) {
@@ -117,18 +229,6 @@ void asst_phone_status(asst_phone_st *st) {
 
 bool asst_phone_on(void) { asst_phone_st st; asst_phone_status(&st); return st.enabled && !strcmp(st.state, "ready"); }
 
-static void *start_thread(void *arg) {
-    (void)arg;
-    char out[4096]; const int rc = run_bin("start", out, sizeof out);
-    pthread_mutex_lock(&g_mu);
-    if (rc == 0) { snprintf(g_state, sizeof g_state, "ready"); g_err[0] = 0; }
-    else { snprintf(g_state, sizeof g_state, "error"); snprintf(g_err, sizeof g_err, "ds4-phone start failed(%d): %.200s", rc, last_line(out)); }
-    g_busy = false; g_cache_t = 0;
-    pthread_mutex_unlock(&g_mu);
-    if (rc == 0) asst_phone_apps_refresh();
-    return NULL;
-}
-
 static void *stop_thread(void *arg) {
     (void)arg;
     char out[4096]; run_bin("stop", out, sizeof out);
@@ -140,19 +240,90 @@ static void *stop_thread(void *arg) {
 
 static void spawn(void *(*fn)(void *)) { pthread_t th; pthread_create(&th, NULL, fn, NULL); pthread_detach(th); }
 
+static void finish_err(const char *msg) {
+    pthread_mutex_lock(&g_mu);
+    snprintf(g_state, sizeof g_state, "error"); snprintf(g_err, sizeof g_err, "%.250s", msg);
+    g_busy = false; g_cache_t = 0;
+    pthread_mutex_unlock(&g_mu);
+}
+
+static void *start_thread(void *arg) {
+    (void)arg;
+#if !defined(__APPLE__) && !defined(_WIN32)
+    char rootfs[ASST_PATH + 64]; snprintf(rootfs, sizeof rootfs, "%s/gguf/phone/rootfs/system/bin/init", g_root);
+    char dl[ASST_PATH + 64]; pick_dl_dir(dl, sizeof dl);
+    char out[4096];
+    if (access(rootfs, F_OK) != 0) {
+        char fetch[ASST_PATH + 64];
+        if (!find_script("phone_fetch_rootfs.sh", fetch, sizeof fetch)) { finish_err("scripts/phone_fetch_rootfs.sh missing"); return NULL; }
+        pthread_mutex_lock(&g_mu);
+        snprintf(g_state, sizeof g_state, "downloading");
+        snprintf(g_err, sizeof g_err, "正在下载云手机镜像 (Android 13, ~640 MB) …");
+        g_cache_t = 0;
+        pthread_mutex_unlock(&g_mu);
+        char *const fargv[] = { "bash", fetch, dl, NULL };
+        if (run_argv(fargv, out, sizeof out, dl_progress) != 0) { finish_err(last_line(out)[0] ? last_line(out) : "download cloud phone failed"); return NULL; }
+    }
+    if (!switch_on()) { pthread_mutex_lock(&g_mu); snprintf(g_state, sizeof g_state, "off"); g_err[0] = 0; g_busy = false; g_cache_t = 0; pthread_mutex_unlock(&g_mu); return NULL; }
+    if (!root_is_prepared(g_root, g_bin)) {
+        char prep[ASST_PATH + 64];
+        if (!find_script("phone_prepare_linux.sh", prep, sizeof prep)) { finish_err("scripts/phone_prepare_linux.sh missing"); return NULL; }
+        pthread_mutex_lock(&g_mu);
+        snprintf(g_state, sizeof g_state, "preparing");
+        snprintf(g_err, sizeof g_err, "正在初始化云手机环境 (需要 root 权限) …");
+        g_cache_t = 0;
+        pthread_mutex_unlock(&g_mu);
+        char *const sargv[] = { "sudo", "-n", "bash", prep, g_root, dl, NULL };
+        int prc = run_argv(sargv, out, sizeof out, dl_progress);
+        if (prc != 0 && (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY")) && access("/usr/bin/pkexec", X_OK) == 0) {
+            char *const pargv[] = { "pkexec", "bash", prep, g_root, dl, NULL };
+            prc = run_argv(pargv, out, sizeof out, dl_progress);
+        }
+        if (prc != 0 || !root_is_prepared(g_root, g_bin)) {
+            char msg[256]; snprintf(msg, sizeof msg, "镜像已就绪，请运行一次性初始化: sudo bash %.90s %.70s %.60s", prep, g_root, dl);
+            finish_err(msg); return NULL;
+        }
+    }
+    if (!switch_on()) { pthread_mutex_lock(&g_mu); snprintf(g_state, sizeof g_state, "off"); g_err[0] = 0; g_busy = false; g_cache_t = 0; pthread_mutex_unlock(&g_mu); return NULL; }
+    const long avail = mem_avail_mb();
+    if (avail >= 0 && avail - ASST_PHONE_MIN_CAP_MB < ASST_PHONE_MIN_AVAIL_MB) {
+        char msg[256]; snprintf(msg, sizeof msg, "not enough free memory: %ld MB available, need %d MB", avail, ASST_PHONE_MIN_CAP_MB + ASST_PHONE_MIN_AVAIL_MB);
+        finish_err(msg); return NULL;
+    }
+    pthread_mutex_lock(&g_mu); snprintf(g_state, sizeof g_state, "starting"); g_err[0] = 0; g_cache_t = 0; pthread_mutex_unlock(&g_mu);
+    if (run_bin("status", out, sizeof out) == 0 && out[0] == '{') {
+        bool running = false, adb = false; asst_jbool(out, "running", &running); asst_jbool(out, "adb", &adb);
+        if (running && adb) {
+            pthread_mutex_lock(&g_mu); snprintf(g_state, sizeof g_state, "ready"); g_err[0] = 0; g_busy = false; g_cache_t = 0; pthread_mutex_unlock(&g_mu);
+            asst_phone_apps_refresh(); return NULL;
+        }
+        if (running && !adb) run_bin("stop", out, sizeof out);
+    }
+    const int rc = run_bin("start", out, sizeof out);
+    if (!switch_on()) { run_bin("stop", out, sizeof out); pthread_mutex_lock(&g_mu); snprintf(g_state, sizeof g_state, "off"); g_err[0] = 0; g_busy = false; g_cache_t = 0; pthread_mutex_unlock(&g_mu); return NULL; }
+    pthread_mutex_lock(&g_mu);
+    if (rc == 0) { snprintf(g_state, sizeof g_state, "ready"); g_err[0] = 0; }
+    else { snprintf(g_state, sizeof g_state, "error"); snprintf(g_err, sizeof g_err, "ds4-phone start failed(%d): %.200s", rc, last_line(out)); }
+    g_busy = false; g_cache_t = 0;
+    pthread_mutex_unlock(&g_mu);
+    if (rc == 0) asst_phone_apps_refresh();
+#endif
+    return NULL;
+}
+
 bool asst_phone_enable(char *err, size_t errn) {
     asst_phone_st st; asst_phone_status(&st);
-    if (!st.supported || !st.prepared) { snprintf(err, errn, "%s", st.err); return false; }
+    if (!st.supported) { snprintf(err, errn, "%s", st.err); return false; }
     pthread_mutex_lock(&g_mu);
     if (g_busy) { pthread_mutex_unlock(&g_mu); snprintf(err, errn, "busy: %s", g_state); return false; }
     if (!switch_write(true, err, errn)) { pthread_mutex_unlock(&g_mu); return false; }
-    if (st.running && st.adb) { snprintf(g_state, sizeof g_state, "ready"); g_cache_t = 0; pthread_mutex_unlock(&g_mu); asst_phone_apps_refresh(); return true; }   /* 已在跑(主进程重启过): 直接接上 */
-    const long need = ASST_PHONE_MIN_CAP_MB;   /* 顶由 ds4-phone 按当时账定(封 2..6 GB); 这里只问"最小的顶 + 余量"够不够 */
-    if (st.mem_avail_mb >= 0 && st.mem_avail_mb - need < ASST_PHONE_MIN_AVAIL_MB) {
-        snprintf(g_state, sizeof g_state, "error"); snprintf(g_err, sizeof g_err, "not enough free memory: %ld MB available, need %ld MB (phone minimum cap %ld + %d headroom)", st.mem_avail_mb, need + ASST_PHONE_MIN_AVAIL_MB, need, ASST_PHONE_MIN_AVAIL_MB);
+    if (st.prepared && st.running && st.adb) { snprintf(g_state, sizeof g_state, "ready"); g_err[0] = 0; g_cache_t = 0; pthread_mutex_unlock(&g_mu); asst_phone_apps_refresh(); return true; }
+    if (st.prepared && st.mem_avail_mb >= 0 && st.mem_avail_mb - ASST_PHONE_MIN_CAP_MB < ASST_PHONE_MIN_AVAIL_MB) {
+        snprintf(g_state, sizeof g_state, "error"); snprintf(g_err, sizeof g_err, "not enough free memory: %ld MB available, need %d MB (phone minimum cap %d + %d headroom)", st.mem_avail_mb, ASST_PHONE_MIN_CAP_MB + ASST_PHONE_MIN_AVAIL_MB, ASST_PHONE_MIN_CAP_MB, ASST_PHONE_MIN_AVAIL_MB);
         snprintf(err, errn, "%s", g_err); g_cache_t = 0; pthread_mutex_unlock(&g_mu); return false;
     }
-    snprintf(g_state, sizeof g_state, "starting"); g_err[0] = 0; g_busy = true; g_cache_t = 0;
+    snprintf(g_state, sizeof g_state, "%s", st.prepared ? "starting" : "downloading");
+    g_err[0] = 0; g_busy = true; g_cache_t = 0;
     pthread_mutex_unlock(&g_mu);
     spawn(start_thread);
     return true;
@@ -160,9 +331,11 @@ bool asst_phone_enable(char *err, size_t errn) {
 
 bool asst_phone_disable(char *err, size_t errn) {
     paths();
+    asst_phone_st st; asst_phone_status(&st);
     pthread_mutex_lock(&g_mu);
     if (!switch_write(false, err, errn)) { pthread_mutex_unlock(&g_mu); return false; }
-    if (g_busy) { pthread_mutex_unlock(&g_mu); return true; }   /* 起到一半: 开关已关, 起完的下一次 status 会把它停掉(见 init 的对账) */
+    if (g_busy) { pthread_mutex_unlock(&g_mu); return true; }
+    if (!st.prepared || !st.running) { snprintf(g_state, sizeof g_state, "off"); g_err[0] = 0; g_cache_t = 0; pthread_mutex_unlock(&g_mu); return true; }
     snprintf(g_state, sizeof g_state, "stopping"); g_busy = true; g_cache_t = 0;
     pthread_mutex_unlock(&g_mu);
     spawn(stop_thread);
@@ -172,11 +345,11 @@ bool asst_phone_disable(char *err, size_t errn) {
 void asst_phone_init(void) {
     paths();
     asst_phone_st st; asst_phone_status(&st);
-    if (!st.supported || !st.prepared) return;
+    if (!st.supported) return;
     if (st.enabled) {
-        if (st.running && st.adb) { pthread_mutex_lock(&g_mu); snprintf(g_state, sizeof g_state, "ready"); g_cache_t = 0; pthread_mutex_unlock(&g_mu); asst_phone_apps_refresh(); }
+        if (st.prepared && st.running && st.adb) { pthread_mutex_lock(&g_mu); snprintf(g_state, sizeof g_state, "ready"); g_err[0] = 0; g_cache_t = 0; pthread_mutex_unlock(&g_mu); asst_phone_apps_refresh(); }
         else { char err[256]; asst_phone_enable(err, sizeof err); }
-    } else if (st.running) { pthread_mutex_lock(&g_mu); g_busy = true; pthread_mutex_unlock(&g_mu); spawn(stop_thread); }   /* 开关关着却还在跑(上次主进程被 kill -9): 收掉 */
+    } else if (st.prepared && st.running) { pthread_mutex_lock(&g_mu); g_busy = true; pthread_mutex_unlock(&g_mu); spawn(stop_thread); }
 }
 
 char *asst_phone_shell(const char *cmd, int timeout_ms, char *err, size_t errn) { return adb_shell(ASST_PHONE_IP, ASST_PHONE_PORT, cmd, timeout_ms, err, errn); }

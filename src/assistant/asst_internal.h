@@ -301,8 +301,8 @@ char *adb_shell(const char *ip, int port, const char *cmd, int timeout_ms, char 
 #define ASST_PHONE_MIN_AVAIL_MB 3072     /* 起手机前: MemAvailable − 手机最小顶 ≥ 这个数(和火狐同一条尺; = src/sandbox/phone PH_MEM_HEADROOM_MB) */
 #define ASST_PHONE_MIN_CAP_MB 2048       /* 手机的最小内存顶(= src/sandbox/phone PH_MEM_MIN_MB); 真正的顶由 ds4-phone 起时按宿主可用内存定, 状态里 cap_mb 是它 */
 typedef struct {
-    bool supported, prepared, enabled, running, adb;
-    char state[16];                      /* off | starting | ready | stopping | error */
+    bool supported, prepared, enabled, running, adb, can_enable;
+    char state[16];                      /* off | downloading | preparing | starting | ready | stopping | error */
     char err[256];
     long mem_mb, peak_mb, cap_mb, mem_avail_mb, uptime_s;
     int pids, width, height, viewers;

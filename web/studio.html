@@ -985,7 +985,7 @@
   <nav class="rail-nav">
     <a data-tab="chat"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span data-i18n="tab_chat">助理</span></a>
     <a data-tab="tasks"><svg class="i" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg><span data-i18n="tab_tasks">任务</span></a>
-    <a data-tab="phone" id="nav-phone" hidden><svg class="i" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></svg><span data-i18n="tab_phone">云手机</span></a>
+    <a data-tab="phone" id="nav-phone"><svg class="i" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></svg><span data-i18n="tab_phone">云手机</span></a>
     <a data-tab="mem"><svg class="i" viewBox="0 0 24 24"><path d="M12 4a4 4 0 0 1 4 4c0 1.5-.8 2.7-2 3.4V13h-4v-1.6A4 4 0 0 1 12 4z"/><path d="M10 17h4M10.5 20h3"/></svg><span data-i18n="tab_mem">记忆</span></a>
     <a data-tab="skills"><svg class="i" viewBox="0 0 24 24"><path d="M10 4h4v3a2 2 0 1 0 4 0h2v4h-3a2 2 0 1 0 0 4h3v5h-5v-2a2 2 0 1 0-4 0v2H6v-5H4a2 2 0 1 0 0-4h2V7h4z"/></svg><span data-i18n="tab_skills">技能</span></a>
     <a data-tab="conns"><svg class="i" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg><span data-i18n="tab_conns">连接器</span></a>
@@ -1335,7 +1335,7 @@
   <!-- ============ 更多(app 外壳底栏最后一格: 记忆/技能/活动/模型/训练/语料/记录/API/监控 + 语言/安装/退出; 列表由 renderMore 按 MORE 生成) ============ -->
   <!-- ============ 云手机(危险模式开着且手机 ready 才显示; 视频流 WebCodecs 解, 不支持就退回每秒一张截图; 脚本见 "云手机" 段) ============ -->
   <section class="view" id="v-phone">
-    <div class="empty" id="ph-empty"><h2 data-i18n="ph_off_t">云手机没开</h2><div data-i18n="ph_off"></div></div>
+    <div class="empty" id="ph-empty"><h2 id="ph-empty-t" data-i18n="ph_off_t">云手机没开</h2><div id="ph-empty-sub" data-i18n="ph_off"></div><div class="serr" id="ph-empty-err"></div><div class="srow" id="ph-empty-btns" style="margin-top:14px;justify-content:center;gap:10px"></div></div>
     <div class="phwrap" id="ph-body" style="display:none">
       <div class="phscreen" id="ph-screen"><canvas id="ph-canvas" width="720" height="1280"></canvas><img id="ph-img" alt="" hidden><button id="ph-exit" title="exit">✕</button></div>
       <div class="phside">
@@ -1729,8 +1729,8 @@ const I18N = {
     set_amap: "地图(高德 Web 服务 Key)", set_amap_sub: "助理回答\"附近有什么\"用的。到 lbs.amap.com 注册, 建一个\"Web 服务\"类型的 Key 填进来; 只存在本机助理目录(0600), 发请求时由程序填进去, 模型看不到它。不填也能把坐标翻成\"××区××路附近\", 但列不出附近的店。",
     tab_phone: "云手机", hint_phone: "模型在这部虚拟安卓手机上干活, 你看到的是实况; 你自己也能点、滑、打字、装 app",
     set_danger: "危险模式(云手机)", set_danger_sub: "打开后起一部虚拟安卓手机(Android 13, 没有 SIM、没有账号、没有应用商店), 模型可以自主在上面点击、滑动、输入、安装和打开 app, 没有人逐步确认。你在手机里登录的账号、装的 app 它都能用 —— 可能发消息、下单、付款、删东西, 后果由打开开关的人承担。只在 Linux 主机上有。",
-    ph_confirm: "确定打开危险模式? 模型将自主操作一部虚拟手机, 可能发消息、下单、付款。", ph_on: "打开", ph_st_off: "已关", ph_st_starting: "启动中…", ph_st_ready: "运行中", ph_st_stopping: "停止中…", ph_st_error: "出错",
-    ph_mem: "内存 {0} / {1} MB", ph_off_t: "云手机没开", ph_off: "在设置里打开危险模式, 手机起来后这里就是它的屏幕", ph_type: "输入", ph_install: "安装 APK", ph_installing: "安装中…", ph_installed: "已装: {0}",
+    ph_confirm: "确定打开危险模式? 系统将自动下载(如尚未准备)并启动一部虚拟手机, 模型将自主在上面操作, 可能发消息、下单、付款。", ph_on: "打开", ph_st_off: "已关", ph_st_downloading: "下载镜像中…", ph_st_preparing: "初始化中…", ph_st_starting: "启动中…", ph_st_ready: "运行中", ph_st_stopping: "停止中…", ph_st_error: "出错",
+    ph_mem: "内存 {0} / {1} MB", ph_off_t: "云手机没开", ph_off: "打开危险模式后将自动下载并启动虚拟安卓手机(Android 13, 约 640 MB)", ph_dl_t: "正在下载云手机镜像…", ph_prep_t: "正在准备云手机环境…", ph_start_t: "云手机启动中…", ph_err_t: "云手机未就绪", ph_btn_enable: "打开危险模式并下载云手机", ph_btn_retry: "重试下载 / 启动", ph_btn_disable: "关闭危险模式", ph_type: "输入", ph_install: "安装 APK", ph_installing: "安装中…", ph_installed: "已装: {0}",
     ph_info: "内存 {0}/{1} MB · {2} 人在看", ph_novideo: "这个浏览器不支持视频流(WebCodecs), 退回每秒一张截图", ph_apps: "打开 app:", phone_busy: "手机忙, 稍后再试", ph_secure: "这个页面禁止截屏(登录/支付类页面), 系统不给画面; 控件和点击照常",
     set_amap_key: "Key", set_amap_del: "删除", set_amap_on: "已保存: 附近搜索与门牌级地址反查已开", set_amap_off: "没有 Key: 地址反查走高德网页版接口(免 Key, 到路名), 附近店铺搜索要 Key", set_amap_nobrowser: "这台机器没有火狐(请求经火狐走 https): 地址反查与附近搜索都用不了",
     set_cert_ok: "证书已装上", set_cert_info: "{0} · {1} 到期 · {2} 张证书链", set_cert_files: "来自压缩包里的 {0} 与 {1}", set_cert_expired: "已过期",
@@ -1947,8 +1947,8 @@ const I18N = {
     set_amap: "Maps (Amap web-service key)", set_amap_sub: "Used for \"what's nearby\". Register at lbs.amap.com, create a \"Web Service\" key and paste it here; it is stored only in the assistant folder on this machine (0600), inserted by the program at request time, never shown to the model. Without it coordinates still become \"district, street\", but nearby places cannot be listed.",
     tab_phone: "Phone", hint_phone: "The model works on this virtual Android phone; what you see is live. You can tap, swipe, type and install apps yourself too",
     set_danger: "Danger mode (virtual phone)", set_danger_sub: "Starts a virtual Android phone (Android 13, no SIM, no accounts, no app store). The model can tap, swipe, type, install and open apps on it on its own, with nobody confirming each step. Any account you sign into and any app you install there, it can use: it may send messages, place orders, pay or delete things. Whoever turns this on bears the consequences. Linux hosts only.",
-    ph_confirm: "Turn on danger mode? The model will operate a virtual phone on its own and may send messages, order or pay.", ph_on: "Turn on", ph_st_off: "off", ph_st_starting: "starting…", ph_st_ready: "running", ph_st_stopping: "stopping…", ph_st_error: "error",
-    ph_mem: "memory {0} / {1} MB", ph_off_t: "The phone is off", ph_off: "Turn on danger mode in Settings; once the phone is up, its screen shows here", ph_type: "Type", ph_install: "Install APK", ph_installing: "Installing…", ph_installed: "Installed: {0}",
+    ph_confirm: "Turn on danger mode? It will download (if needed) and start a virtual phone that the model can operate on its own and may send messages, order or pay.", ph_on: "Turn on", ph_st_off: "off", ph_st_downloading: "downloading…", ph_st_preparing: "preparing…", ph_st_starting: "starting…", ph_st_ready: "running", ph_st_stopping: "stopping…", ph_st_error: "error",
+    ph_mem: "memory {0} / {1} MB", ph_off_t: "The phone is off", ph_off: "Turn on danger mode to automatically download and start a virtual Android 13 phone (~640 MB)", ph_dl_t: "Downloading virtual phone…", ph_prep_t: "Preparing virtual phone…", ph_start_t: "Starting virtual phone…", ph_err_t: "Virtual phone not ready", ph_btn_enable: "Enable Danger Mode & Download", ph_btn_retry: "Retry", ph_btn_disable: "Turn Off", ph_type: "Type", ph_install: "Install APK", ph_installing: "Installing…", ph_installed: "Installed: {0}",
     ph_info: "memory {0}/{1} MB · {2} watching", ph_novideo: "This browser has no WebCodecs; falling back to one screenshot per second", ph_apps: "Open app:", phone_busy: "The phone is busy, try again", ph_secure: "This screen forbids capture (login/payment pages); no picture, but elements and taps still work",
     set_amap_key: "Key", set_amap_del: "Delete", set_amap_on: "Saved: nearby search and street-number address lookup are on", set_amap_off: "No key: address lookup uses Amap's web endpoint (free, to street level); nearby place search needs a key", set_amap_nobrowser: "No Firefox on this machine (requests go through it for https): neither address lookup nor nearby search works",
     set_cert_ok: "Certificate installed", set_cert_info: "{0} · expires {1} · chain of {2}", set_cert_files: "from {0} and {1} in the zip", set_cert_expired: "expired",
@@ -5232,22 +5232,60 @@ async function phFetch(op, body, raw) {
   try { const r = await fetch("/api/phone/" + op, opt); if (op === "screen") return r.ok ? r : { error: "HTTP " + r.status }; const j = await r.json().catch(() => ({ error: "HTTP " + r.status })); if (!r.ok && !j.error) j.error = "HTTP " + r.status; return j; }
   catch (e) { return { error: e.message }; }
 }
+function phBusyState(s) { return s === "downloading" || s === "preparing" || s === "starting" || s === "stopping"; }
+function phEffState() {
+  if (!ph) return "off";
+  if (!ph.enabled) return ph.state === "stopping" ? "stopping" : "off";
+  return ph.state === "off" ? "error" : (ph.state || "error");
+}
+async function phSetEnabled(on, skipAsk) {
+  if (on && !skipAsk && !(await ask(t("ph_confirm"), true, t("ph_on")))) return false;
+  const j = await phFetch(on ? "enable" : "disable", {});
+  if (j.error) { $("danger-err").textContent = j.error; renderPhone(); return false; }
+  ph = j; renderPhone();
+  if (phBusyState(phEffState())) setTimeout(loadPhone, 1000);
+  return true;
+}
 function renderPhone() {
   const ready = phReady();
-  $("nav-phone").hidden = $("tab-phone").hidden = !ready;
-  const sw = $("set-danger"); sw.disabled = !ph || !ph.supported || ph.state === "starting" || ph.state === "stopping";
+  const showNav = !ph || ph.supported || ph.can_enable || ph.enabled;
+  $("nav-phone").hidden = $("tab-phone").hidden = !showNav;
+  const s = phEffState();
+  const busy = phBusyState(s);
+  const canToggle = !!(ph && (ph.enabled || ph.can_enable || ph.supported || ph.prepared));
+  const sw = $("set-danger"); sw.disabled = !ph || busy || !canToggle;
   if (document.activeElement !== sw) sw.checked = !!(ph && ph.enabled);
   const st = $("danger-st"); st.replaceChildren();
   if (ph) {
-    const s = ph.enabled ? ph.state : "off";
-    st.appendChild(node("span", "dot " + { off: "", starting: "switching", stopping: "switching", ready: "serving", error: "error" }[s]));
-    st.appendChild(node("span", null, t("ph_st_" + s)));
+    st.appendChild(node("span", "dot " + ({ off: "", downloading: "switching", preparing: "switching", starting: "switching", stopping: "switching", ready: "serving", error: "error" }[s] || "error")));
+    st.appendChild(node("span", null, t("ph_st_" + s) || s));
     if (ready) st.appendChild(node("span", "muted", t("ph_mem", ph.mem_mb, ph.cap_mb)));
-    $("danger-err").textContent = ph.err && (!ph.supported || !ph.prepared || ph.state === "error") ? ph.err : "";
+    $("danger-err").textContent = ph.err && (!ph.supported || !ph.prepared || s === "downloading" || s === "preparing" || s === "error") ? ph.err : "";
   }
   $("ph-empty").style.display = ready ? "none" : ""; $("ph-body").style.display = ready ? "" : "none";
+  if (!ready) {
+    const et = $("ph-empty-t"), es = $("ph-empty-sub"), ee = $("ph-empty-err"), eb = $("ph-empty-btns");
+    eb.replaceChildren(); ee.textContent = "";
+    if (!ph) { et.textContent = t("ph_off_t"); es.textContent = t("ph_off"); }
+    else if (s === "downloading") { et.textContent = t("ph_dl_t"); es.textContent = ph.err || t("ph_off"); }
+    else if (s === "preparing") { et.textContent = t("ph_prep_t"); es.textContent = ph.err || ""; }
+    else if (s === "starting") { et.textContent = t("ph_start_t"); es.textContent = ph.err || ""; }
+    else if (ph.enabled || s === "error") {
+      et.textContent = t("ph_err_t"); es.textContent = ""; ee.textContent = ph.err || "";
+      if (canToggle && !busy) {
+        const b1 = node("button", "primary", t("ph_btn_retry")); b1.onclick = () => phSetEnabled(true, true); eb.appendChild(b1);
+        const b2 = node("button", null, t("ph_btn_disable")); b2.onclick = () => phSetEnabled(false, true); eb.appendChild(b2);
+      }
+    } else {
+      et.textContent = t("ph_off_t"); es.textContent = t("ph_off");
+      if (ph.supported || ph.can_enable) {
+        const b1 = node("button", "primary", t("ph_btn_enable")); b1.onclick = () => phSetEnabled(true, false); eb.appendChild(b1);
+      } else if (ph.err) ee.textContent = ph.err;
+    }
+  }
   if (ready) { $("ph-info").textContent = t("ph_info", ph.mem_mb, ph.cap_mb, ph.viewers); if (phOn) phLayout(); }
 }
+let phFastT = null;
 async function loadPhone() {
   const j = await phFetch("status");
   if (!j.error) ph = j; else if (!ph) ph = { supported: false, err: j.error };
@@ -5255,6 +5293,8 @@ async function loadPhone() {
   if (phOn && phReady() && !phAbort && !phPollT) phStart();
   if (phOn && !phReady()) phStop();
   if (phOn && phReady() && !phApps) loadPhoneApps();
+  clearTimeout(phFastT);
+  if (ph && (phOn || phBusyState(phEffState()))) phFastT = setTimeout(loadPhone, 1500);
 }
 /* 盒子尺寸: 全屏 = 按屏幕高; 手机壳 = 按容器宽; 桌面 = 不超过容器宽、也不超过窗口高减去顶栏和边距, 取小的那个; 高 = 宽 × 16/9 */
 function phLayout() {
@@ -5275,10 +5315,7 @@ document.addEventListener("fullscreenchange", () => { if (phOn) phLayout(); });
 function phView(on) { phOn = on; if (on) { phLayout(); loadPhone(); if (phReady()) { phStart(); loadPhoneApps(); } } else { phStop(); delete document.documentElement.dataset.immersive; } }
 $("set-danger").onchange = async e => {
   const on = e.target.checked; e.target.disabled = true;
-  if (on && !(await ask(t("ph_confirm"), true, t("ph_on")))) { e.target.checked = false; e.target.disabled = false; return; }
-  const j = await phFetch(on ? "enable" : "disable", {});
-  if (j.error) { $("danger-err").textContent = j.error; e.target.checked = !on; } else ph = j;
-  renderPhone();
+  if (!(await phSetEnabled(on, false))) { e.target.checked = !on; renderPhone(); }
 };
 /* ---- 视频流: fetch 读流 → 切 NAL → VideoDecoder; SPS/PPS 记着, 关键帧前面带上 ---- */
 function nalStarts(b) { const s = []; for (let i = 0; i + 3 < b.length; i++) if (!b[i] && !b[i + 1] && (b[i + 2] === 1 || (!b[i + 2] && b[i + 3] === 1))) { s.push(i); i += b[i + 2] === 1 ? 2 : 3; } return s; }

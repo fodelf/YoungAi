@@ -496,7 +496,7 @@ bool ds4_os_prepare_runtime_root(const char *app_root, const char *data_dir,
         return false;
     }
     static const char *const top_items[] = {
-        "web", "skills", "metal", "ds4-server", "ds4", "ds4-seg", "LICENSE", "LICENSE-DeepSeek"
+        "web", "skills", "metal", "scripts", "ds4-server", "ds4", "ds4-seg", "ds4-phone", "LICENSE", "LICENSE-DeepSeek"
     };
     for (size_t i = 0; i < sizeof top_items / sizeof top_items[0]; i++) {
         char s[DS4_CLIENT_PATH + 32], d[DS4_CLIENT_PATH + 32];

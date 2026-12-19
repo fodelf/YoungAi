@@ -136,6 +136,16 @@ int asst_test_phone(void) {
     int n = 0; for (const char *p = tools; (p = strstr(p, "\"phone_")); p++) n++;
     CHECK(on ? n == 6 : n == 0, on ? "six phone tools in use_tool when the phone is ready" : "no phone tools when danger mode is off");
     { char *po = asst_tool_load(&c, "phone_open"); CHECK(on ? (po && strstr(po, "\"name\":\"phone_open\"") != NULL) : (po && !strncmp(po, "error:", 6)), "phone_open load matches danger mode"); free(po); }
+    /* ⑤ status 字段一致: 没 prepared 时绝不能算 on; 状态串是已知集合; 开着且没 ready 时 state 不能报 off */
+    {
+        asst_phone_st ps; asst_phone_status(&ps);
+        const bool known = !strcmp(ps.state, "off") || !strcmp(ps.state, "downloading") || !strcmp(ps.state, "preparing")
+            || !strcmp(ps.state, "starting") || !strcmp(ps.state, "ready") || !strcmp(ps.state, "stopping") || !strcmp(ps.state, "error");
+        CHECK(known, "phone status reports a valid lifecycle state");
+        CHECK(!ps.enabled || strcmp(ps.state, "off") != 0, "when danger switch is enabled, state never contradicts with 'off'");
+        if (!ps.prepared) CHECK(!on, "unprepared phone is never considered active");
+        CHECK(!ps.prepared || ps.supported, "prepared phone implies supported binary");
+    }
     printf("  (phone %s on this machine)\n", on ? "ready" : "off");
     free(tools);
     printf("phone: %d passed, %d failed\n", pass, fail);
