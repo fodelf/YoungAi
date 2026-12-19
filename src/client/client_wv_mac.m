@@ -10,11 +10,13 @@
 #import <string.h>
 
 @class DS4MacDelegate;
+@class DS4ScriptProxy;
 
 struct ds4_wv {
     NSWindow *window;
     WKWebView *webView;
     DS4MacDelegate *delegate;
+    DS4ScriptProxy *scriptProxy;
     NSMutableArray<NSWindow *> *popups;
     dispatch_source_t sigInt;
     dispatch_source_t sigTerm;
@@ -159,6 +161,7 @@ static bool confirm_close_if_needed(struct ds4_wv *w) {
                            NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
         NSWindow *pwin = [[NSWindow alloc] initWithContentRect:rect styleMask:style
                                                        backing:NSBackingStoreBuffered defer:NO];
+        pwin.releasedWhenClosed = NO;
         pwin.backgroundColor = [NSColor whiteColor];
         pwin.title = @"YoungAi";
         [pwin center];
@@ -373,6 +376,7 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
             @catch (NSException *ex) { (void)ex; }
         }
         DS4ScriptProxy *proxy = [DS4ScriptProxy new]; proxy.wv = w;
+        w->scriptProxy = proxy;
         [wcfg.userContentController addScriptMessageHandler:proxy name:@"ds4Client"];
 
         NSRect vf = [NSScreen mainScreen] ? [NSScreen mainScreen].visibleFrame : NSZeroRect;
@@ -385,6 +389,7 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
                            NSWindowStyleMaskFullSizeContentView;
         NSWindow *win = [[NSWindow alloc] initWithContentRect:rect styleMask:style
                                                       backing:NSBackingStoreBuffered defer:NO];
+        win.releasedWhenClosed = NO;
         win.backgroundColor = [NSColor whiteColor];
         win.titlebarAppearsTransparent = YES;
         win.titleVisibility = NSWindowTitleHidden;
@@ -413,14 +418,20 @@ void ds4_wv_destroy(ds4_wv *w) {
     @autoreleasepool {
         if (w->sigInt) { dispatch_source_cancel(w->sigInt); w->sigInt = nil; }
         if (w->sigTerm) { dispatch_source_cancel(w->sigTerm); w->sigTerm = nil; }
+        if (w->scriptProxy) { w->scriptProxy.wv = NULL; }
+        if (w->delegate) {
+            w->delegate.wv = NULL;
+            for (DS4PopupDelegate *pd in w->delegate.popupDelegates) pd.wv = NULL;
+            if ([NSApp delegate] == w->delegate) [NSApp setDelegate:nil];
+        }
         if (w->webView) {
             [w->webView.configuration.userContentController removeScriptMessageHandlerForName:@"ds4Client"];
             w->webView.UIDelegate = nil; w->webView.navigationDelegate = nil;
         }
         for (NSWindow *pw in w->popups) { pw.delegate = nil; [pw close]; }
         [w->popups removeAllObjects];
-        if (w->window) { w->window.delegate = nil; [w->window close]; }
-        w->webView = nil; w->window = nil; w->delegate = nil;
+        if (w->window) { w->window.delegate = nil; [w->window close]; w->window.contentView = nil; }
+        w->scriptProxy = nil; w->popups = nil; w->webView = nil; w->window = nil; w->delegate = nil;
         free(w);
     }
 }
