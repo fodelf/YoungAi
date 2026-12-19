@@ -36,7 +36,7 @@ jobs:
           export LD_LIBRARY_PATH="$CUDA_HOME/lib64:${LD_LIBRARY_PATH:-}"
 
           mkdir -p dist
-          make -j"$(nproc)" ds4-train young ds4_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-march=x86-64"
+          make -j"$(nproc)" ds4-train young ds4-phone ds4_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-march=x86-64"
           ./ds4_client_test
 
           make -j"$(nproc)" ds4 ds4-server ds4-seg \

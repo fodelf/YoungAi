@@ -240,12 +240,14 @@ static void *stop_thread(void *arg) {
 
 static void spawn(void *(*fn)(void *)) { pthread_t th; pthread_create(&th, NULL, fn, NULL); pthread_detach(th); }
 
+#if !defined(__APPLE__) && !defined(_WIN32)
 static void finish_err(const char *msg) {
     pthread_mutex_lock(&g_mu);
     snprintf(g_state, sizeof g_state, "error"); snprintf(g_err, sizeof g_err, "%.250s", msg);
     g_busy = false; g_cache_t = 0;
     pthread_mutex_unlock(&g_mu);
 }
+#endif
 
 static void *start_thread(void *arg) {
     (void)arg;

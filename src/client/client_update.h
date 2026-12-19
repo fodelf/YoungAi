@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 #ifndef DS4_CLIENT_VERSION
-#define DS4_CLIENT_VERSION "v0.6.0-dev"
+#define DS4_CLIENT_VERSION "v0.6.1-dev"
 #endif
 
 #ifndef DS4_UPDATE_DEFAULT_REPO
