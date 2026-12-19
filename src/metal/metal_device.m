@@ -10,17 +10,17 @@ void ds4_gpu_close_batch_encoder(void) {
 int ds4_gpu_wait_command_buffer(id<MTLCommandBuffer> cb, const char *label) {
     [cb waitUntilCompleted];
     if (cb.status == MTLCommandBufferStatusError) {
-        fprintf(stderr, "ds4: Metal %s failed: %s\n",
-                label, [[cb.error localizedDescription] UTF8String]);
+        const char *desc = cb.error ? [[cb.error localizedDescription] UTF8String] : "unknown error";
+        const double alloc_gib = (double)[g_device currentAllocatedSize] / (1024.0 * 1024.0 * 1024.0);
+        const double max_gib = (double)[g_device recommendedMaxWorkingSetSize] / (1024.0 * 1024.0 * 1024.0);
+        fprintf(stderr, "ds4: Metal %s failed: %s\n", label, desc);
         /* [diag] at the moment of failure, is the GPU working set over the
          * device ceiling? currentAllocated > recommendedMax => wired-set OOM. */
         fprintf(stderr,
                 "ds4: [diag] CB '%s' failure: device currentAllocated %.2f GiB, "
                 "recommendedMax %.2f GiB, residency wired %llu views\n",
-                label,
-                (double)[g_device currentAllocatedSize] / (1024.0 * 1024.0 * 1024.0),
-                (double)[g_device recommendedMaxWorkingSetSize] / (1024.0 * 1024.0 * 1024.0),
-                (unsigned long long)g_model_residency_count);
+                label, alloc_gib, max_gib, (unsigned long long)g_model_residency_count);
+        ds4_v41_set_error("Metal %s failed: %s (GPU %.2f/%.2f GiB)", label ? label : "command", desc, alloc_gib, max_gib);
         return 0;
     }
     return 1;

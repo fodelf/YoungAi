@@ -52,6 +52,13 @@ int ds4_gpu_init(void) {
             macros[@"DS4_METAL_HAS_TENSOR"] = @"1";
             fprintf(stderr, "ds4: Metal 4 tensor API enabled for Tensor kernels\n");
         }
+        g_metal_has_bfloat_mm = 0;
+        if (@available(macOS 14.0, *)) {
+            if ([g_device supportsFamily:MTLGPUFamilyApple9]) {
+                g_metal_has_bfloat_mm = 1;
+                macros[@"DS4_METAL_HAS_BFLOAT_MM"] = @"1";
+            }
+        }
 
         /* 常开数值口径(改动=跨 43 层静默漂移, 全部判决读数被污染):
          * HC sigmoid 走 0.5*tanh(z/2)+0.5, RMSNorm 走 1.0f/sqrt() 而非硬件

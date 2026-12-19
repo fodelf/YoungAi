@@ -165,7 +165,11 @@ bool v41_state_alloc(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_t log
         }
     }
     if (ok && !v41_state_plugins(st)) ok = false;
-    if (!ok) { fprintf(stderr, "ds4: V4.1 状态缓冲分配失败(cap=%u ctx=%u)\n", cap, ctx); v41_state_free(st); }
+    if (!ok) {
+        fprintf(stderr, "ds4: V4.1 状态缓冲分配失败(cap=%u ctx=%u)\n", cap, ctx);
+        ds4_v41_set_error("V4.1 state alloc failed (cap=%u ctx=%u)", cap, ctx);
+        v41_state_free(st);
+    }
     return ok;
 }
 

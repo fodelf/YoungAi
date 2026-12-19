@@ -65,6 +65,7 @@ bool qwen4_mtp_alloc(ds4_v41_state *st, int dev_sample) {
 
     if (!ok) {
         fprintf(stderr, "ds4: Qwen4 MTP alloc failed\n");
+        ds4_v41_set_error("Qwen4 MTP alloc failed");
         qwen4_mtp_free(st);
         return false;
     }

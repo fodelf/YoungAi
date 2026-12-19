@@ -368,6 +368,7 @@ static const char *v41_finish(v41_gen *g) {
 
 bool v41_gen_begin(server *s, job *j, v41_gen *g) {
     memset(g, 0, sizeof *g);
+    ds4_v41_error_clear();
     g->s = s; g->j = j;
     g->finish = "length";
     g->eos = ds4_token_eos(s->engine);
@@ -421,21 +422,27 @@ bool v41_gen_begin(server *s, job *j, v41_gen *g) {
         .force_fn = v41_think_loop_force, .force_ud = g,
     };
     const ds4_decode_sampling *sp = &g->sp;
+    const char *mtag = ds4_engine_v41_model_tag(s->engine);
     if (sp->temperature > 0.f || sp->dry_multiplier > 0.f || sp->freq_penalty != 0.f || sp->presence_penalty != 0.f)
-        server_log(DS4_LOG_GENERATION, "ds4-server: %s ctx=%s V4.1 解码采样 temp=%.2f top_p=%.2f min_p=%.2f top_k=%d seed=%llu dry=%.2f/%.2f/%d freq=%.2f presence=%.2f",
-                   v41_kind(g), g->ctx_span, (double)sp->temperature, (double)sp->top_p, (double)sp->min_p, sp->top_k, (unsigned long long)sp->seed,
+        server_log(DS4_LOG_GENERATION, "ds4-server: %s ctx=%s %s 解码采样 temp=%.2f top_p=%.2f min_p=%.2f top_k=%d seed=%llu dry=%.2f/%.2f/%d freq=%.2f presence=%.2f",
+                   v41_kind(g), g->ctx_span, mtag, (double)sp->temperature, (double)sp->top_p, (double)sp->min_p, sp->top_k, (unsigned long long)sp->seed,
                    (double)sp->dry_multiplier, (double)sp->dry_base, sp->dry_allowed_length, (double)sp->freq_penalty, (double)sp->presence_penalty);
     return true;
 }
 
 void v41_gen_end(v41_gen *g, int rc) {
     server *s = g->s; job *j = g->j;
+    const char *mtag = ds4_engine_v41_model_tag(s->engine);
+    const char *detail = ds4_engine_v41_last_error();
     if (rc != 0 && !g->started) {   /* 预填没走完 */
         if (g->client_gone) {   /* 我们自己叫停的, 不是故障: 对端已经没了, 连错误响应都不用写 */
             trace_event(s, g->trace_id, "prefill aborted: client disconnected");
         } else {
-            trace_event(s, g->trace_id, "prefill failed: V4.1 forward failed");
-            send_prefill_failure_response(s, j, &g->progress, g->ctx_span, g->req_flags, "V4.1 prefill failed");
+            char msg[384];
+            if (detail && detail[0]) snprintf(msg, sizeof(msg), "%s prefill failed: %s", mtag, detail);
+            else snprintf(msg, sizeof(msg), "%s prefill failed", mtag);
+            trace_event(s, g->trace_id, "prefill failed: %s", msg);
+            send_prefill_failure_response(s, j, &g->progress, g->ctx_span, g->req_flags, msg);
         }
         mon_end(s, j->mon, g->client_gone ? "disconnect" : "error", 0, -1, -1);
         free(g->ids); ds4_buf_free(&g->text);
@@ -445,7 +452,11 @@ void v41_gen_end(v41_gen *g, int rc) {
         v41_prefill_done(g);
         if (!v41_stream_begin(g)) { mon_end(s, j->mon, "disconnect", 0, -1, -1); free(g->ids); ds4_buf_free(&g->text); return; }
     }
-    if (rc != 0 && strcmp(g->finish, "error") != 0) { g->finish = "error"; snprintf(g->err, sizeof(g->err), "V4.1 decode failed"); }
+    if (rc != 0 && strcmp(g->finish, "error") != 0) {
+        g->finish = "error";
+        if (detail && detail[0]) snprintf(g->err, sizeof(g->err), "%s decode failed: %s", mtag, detail);
+        else snprintf(g->err, sizeof(g->err), "%s decode failed", mtag);
+    }
     const char *final_finish = v41_finish(g);
     /* 监控: 客户端挂断单独算一类(Strata 的 disconnect), 别混进 error; 草稿两项只在真投机过时报 */
     mon_end(s, j->mon, g->client_gone ? "disconnect" : final_finish, g->completion,
@@ -466,8 +477,8 @@ void generate_job_v41(server *s, job *j) {
     v41_live_splice(s, j);   /* 提示以上一条生成的文本开头 ⇒ 沿用上一条的 id, 引擎的解码结束检查点才接得上 */
     if (!v41_gen_begin(s, j, &g)) return;
     ds4_engine_set_decode_sampling(&g.sp);   /* 单 worker ⇒ 全局设置面按请求覆写即可 */
-    server_log(DS4_LOG_PREFILL, "ds4-server: %s ctx=%s%s%s prompt start (V4.1 整段预填, decode_max=%d)",
-               v41_kind(&g), g.ctx_span, g.req_flags[0] ? " " : "", g.req_flags, g.max_tokens);
+    server_log(DS4_LOG_PREFILL, "ds4-server: %s ctx=%s%s%s prompt start (%s 整段预填, decode_max=%d)",
+               v41_kind(&g), g.ctx_span, g.req_flags[0] ? " " : "", g.req_flags, ds4_engine_v41_model_tag(s->engine), g.max_tokens);
     ds4_engine_v41_set_progress(v41_progress_cb, &g);
     mon_prefill(s, j->mon, g.prompt_tokens, 0, g.max_tokens);   /* 监控: 排队结束, 开始读提示 */
     const int rc = ds4_engine_v41_generate_argmax(s->engine, j->req.prompt.v, j->req.prompt.len, j->req.images, g.max_tokens, v41_emit, &g);

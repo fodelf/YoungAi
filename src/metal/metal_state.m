@@ -298,6 +298,10 @@ uint64_t g_model_wrap_max_bytes;
 
 uint64_t g_model_residency_count;
 
+uint64_t g_model_residency_bytes;
+
+int g_metal_has_bfloat_mm;
+
 int g_metal4_runtime_available;
 
 int g_metal4_family_supported;

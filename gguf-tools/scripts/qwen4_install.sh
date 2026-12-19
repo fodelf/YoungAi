@@ -439,9 +439,16 @@ def fetch_one(item):
                         break
                     fp.write(buf)
             got = os.path.getsize(tmp)
+            if sz > 0 and got != sz:
+                raise IOError(f"short read for {p}: {got} != {sz}")
             os.replace(tmp, out)
             return sz if sz > 0 else got
         except Exception:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
             if attempt == 3:
                 raise
 
@@ -466,7 +473,7 @@ ms_download_small_files() {
     local dest="$1" plat="$2" pypid=""
     trap '[ -n "$pypid" ] && kill "$pypid" 2>/dev/null || true; exit 143' INT TERM
     python3 - "$MS_REPO" "$REPO" "$dest" "$plat" "$GGUF" "$PLE" "$VIS" "$CAL_DIR" <<'PY' &
-import concurrent.futures, json, os, sys, urllib.parse, urllib.request
+import concurrent.futures, json, os, shutil, sys, urllib.parse, urllib.request
 
 class Redirect308(urllib.request.HTTPRedirectHandler):
     def http_error_308(self, req, fp, code, msg, headers):
@@ -521,9 +528,16 @@ def fetch_one(item):
                         break
                     fp.write(buf)
             got = os.path.getsize(tmp)
+            if sz > 0 and got != sz:
+                raise IOError(f"short read for {p}: {got} != {sz}")
             os.replace(tmp, out)
             return sz if sz > 0 else got
         except Exception:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
             if attempt == 3:
                 raise
 
@@ -540,31 +554,50 @@ else:
             if done == 1 or done % 5 == 0 or done == total:
                 print(f"[youngai] synced support files: {done}/{total} ({done_bytes/1e6:.1f} MB)", flush=True)
 
-# Best-effort fetch of optional posttrain-cal overlay from hf-mirror if absent on ModelScope
+# Best-effort atomic fetch of optional posttrain-cal overlay from hf-mirror if absent on ModelScope
 cal_path = os.path.join(dest, cal_dir)
 if cal_dir and not os.path.isfile(os.path.join(cal_path, "base.fnv")):
+    cal_stage = cal_path + ".staging"
     try:
+        shutil.rmtree(cal_stage, ignore_errors=True)
         tree_url = f"https://hf-mirror.com/api/models/{hf_repo}/tree/main/{cal_dir}"
         with opener.open(urllib.request.Request(tree_url, headers={"User-Agent": "youngai/1.0"}), timeout=5) as r:
             entries = json.load(r)
-        for e in entries:
-            if e.get("type") != "file":
-                continue
+        cal_files = [e for e in entries if e.get("type") == "file" and e.get("path", "").startswith(cal_dir + "/")]
+        # Fetch weight files first, base.fnv last, all into a staging dir; commit atomically only if every file succeeds.
+        cal_files.sort(key=lambda e: (1 if os.path.basename(e.get("path", "")) == "base.fnv" else 0, e.get("path", "")))
+        got_base = False
+        got_weights = 0
+        for e in cal_files:
             ep = e.get("path", "")
             esz = int(e.get("size", 0) or 0)
-            if not ep:
+            rel = ep[len(cal_dir) + 1:]
+            if not rel:
                 continue
-            eout = os.path.join(dest, ep)
-            if os.path.isfile(eout) and esz > 0 and os.path.getsize(eout) == esz:
-                continue
+            eout = os.path.join(cal_stage, rel)
             os.makedirs(os.path.dirname(eout), exist_ok=True)
             eu = f"https://hf-mirror.com/{hf_repo}/resolve/main/{urllib.parse.quote(ep, safe='/')}"
-            etmp = eout + ".tmp"
-            with opener.open(urllib.request.Request(eu, headers={"User-Agent": "youngai/1.0"}), timeout=15) as resp, open(etmp, "wb") as fp:
-                fp.write(resp.read())
-            os.replace(etmp, eout)
+            with opener.open(urllib.request.Request(eu, headers={"User-Agent": "youngai/1.0"}), timeout=20) as resp, open(eout, "wb") as fp:
+                while True:
+                    buf = resp.read(262144)
+                    if not buf:
+                        break
+                    fp.write(buf)
+            got = os.path.getsize(eout)
+            if esz > 0 and got != esz:
+                raise IOError(f"short read for {ep}: {got} != {esz}")
+            if rel == "base.fnv":
+                got_base = True
+            elif rel.endswith(".bin"):
+                got_weights += 1
+        if got_base and got_weights > 0:
+            if os.path.isdir(cal_path):
+                shutil.rmtree(cal_path, ignore_errors=True)
+            os.replace(cal_stage, cal_path)
+        else:
+            shutil.rmtree(cal_stage, ignore_errors=True)
     except Exception:
-        pass
+        shutil.rmtree(cal_stage, ignore_errors=True)
 PY
     pypid=$!
     wait "$pypid"

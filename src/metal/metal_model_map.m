@@ -421,12 +421,14 @@ id<MTLBuffer> ds4_gpu_wrap_model_range(
                 if (@available(macOS 15.0, *)) {
                     const uint64_t ws = ds4_gpu_recommended_max_working_set_bytes();
                     const uint64_t cur = ds4_gpu_current_allocated_bytes();
-                    if (!ws || cur <= ws) {
+                    const uint64_t res_cap = (ws * 75u) / 100u;
+                    if (!ws || (g_model_residency_bytes + added <= res_cap && cur <= (ws * 90u) / 100u)) {
                         static int attached = 0;
                         for (uint32_t i = before; i < g_model_view_count; i++) {
                             [g_model_residency_set addAllocation:g_model_views[i].buffer];
                             g_model_views[i].resident_hint = true;
                             g_model_residency_count++;
+                            g_model_residency_bytes += g_model_views[i].bytes;
                         }
                         [g_model_residency_set commit];
                         [g_model_residency_set requestResidency];
@@ -435,8 +437,8 @@ id<MTLBuffer> ds4_gpu_wrap_model_range(
                         static int cap_logged = 0;
                         if (!cap_logged) {
                             cap_logged = 1;
-                            fprintf(stderr, "ds4: Metal lazy residency cap reached (%.2f / %.2f GiB), remaining views on demand\n",
-                                    ds4_gpu_gib(cur), ds4_gpu_gib(ws));
+                            fprintf(stderr, "ds4: Metal lazy residency cap reached (wired %.2f/%.2f GiB, alloc %.2f/%.2f GiB), remaining views on demand\n",
+                                    ds4_gpu_gib(g_model_residency_bytes), ds4_gpu_gib(res_cap), ds4_gpu_gib(cur), ds4_gpu_gib(ws));
                         }
                     }
                 }

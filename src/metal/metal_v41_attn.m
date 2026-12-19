@@ -122,5 +122,5 @@ int ds4_gpu_v41_sample_tensor(ds4_gpu_tensor *out, const ds4_gpu_tensor *logits,
     a.seed = sp->seed; a.V = n_vocab; a.row0 = row0; a.n_rows = n_rows; a.top_k = sp->top_k > 0 ? (uint32_t)sp->top_k : 0u; a.stream = sp->stream;
     a.has_q = qlogits ? 1u : 0u; a.inv_T = 1.0f / sp->temperature; a.min_p = sp->min_p > 0.0f ? sp->min_p : 0.0f; a.top_p = top_p;
     v41_bind b[] = { V41_A(a), V41_T(out), V41_T(logits), V41_T(qlogits), V41_T(pos), V41_T(tok) };
-    return v41_launch("kernel_v41_sample", b, 6, MTLSizeMake(n_rows, 1, 1), MTLSizeMake(1024, 1, 1));
+    return v41_launch("kernel_v41_sample", b, 6, MTLSizeMake(n_rows, 1, 1), MTLSizeMake(256, 1, 1));
 }

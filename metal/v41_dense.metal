@@ -338,14 +338,14 @@ kernel void kernel_v41_expand_hc(constant v41_n_args &a [[buffer(0)]], device fl
     const float v = x[(ulong)n * n_embd + d];
     for (uint c = 0; c < n_hc; c++) hc[((ulong)n * n_hc + c) * n_embd + d] = v;
 }
-// argmax(同值取小下标), 一 threadgroup 1024 线程一行
+// argmax(同值取小下标), 一 threadgroup 256 线程一行(兼容所有 Apple Silicon / Intel / AMD GPU)
 kernel void kernel_v41_argmax(device int *idx [[buffer(0)]], device const float *row [[buffer(1)]], constant uint &n [[buffer(2)]],
                               uint tid [[thread_index_in_threadgroup]]) {
-    threadgroup float sf[1024]; threadgroup int si[1024];
+    threadgroup float sf[256]; threadgroup int si[256];
     float best = -INFINITY; int bi = 0;
-    for (uint i = tid; i < n; i += 1024u) { const float v = row[i]; if (v > best) { best = v; bi = (int)i; } }
+    for (uint i = tid; i < n; i += 256u) { const float v = row[i]; if (v > best) { best = v; bi = (int)i; } }
     float ov; int oi;
-    v41_tg_argmax(best, bi, sf, si, tid, 1024u, ov, oi);
+    v41_tg_argmax(best, bi, sf, si, tid, 256u, ov, oi);
     if (tid == 0u) idx[0] = oi;
 }
 // 出口头列平方和 Σ_v W[v][d]² → out[d](fp4x32 / q4_K 同一入口): 一 threadgroup 一列, 256 线程沿 v 跨步

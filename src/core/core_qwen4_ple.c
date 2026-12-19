@@ -110,6 +110,7 @@ bool qwen4_ple_open(ds4_engine *e, ds4_v41_state *st) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         fprintf(stderr, "ds4: cannot open Qwen4 PLE table %s\n", path);
+        ds4_v41_set_error("cannot open Qwen4 PLE table (%s)", path);
         return false;
     }
     ds4_engram4_hdr hdr;
@@ -120,11 +121,20 @@ bool qwen4_ple_open(ds4_engine *e, ds4_v41_state *st) {
         (hdr.version == DS4_ENGRAM4_VER_IQ4NL_128 && (hdr.head_dim % 128u) != 0u) ||
         fstat(fd, &fsb) != 0) {
         fprintf(stderr, "ds4: invalid Qwen4 DSE4v2/v3 PLE header in %s\n", path);
+        ds4_v41_set_error("invalid Qwen4 PLE header (%s)", path);
         close(fd);
         return false;
     }
     const uint32_t rb = ds4_engram4_row_bytes_ver(hd, hdr.version);
     const size_t need = sizeof(hdr) + (size_t)hdr.n_rows * rb;
+    if ((uint64_t)fsb.st_size < (uint64_t)need) {
+        fprintf(stderr, "ds4: truncated Qwen4 PLE table %s (%.2f / %.2f GiB)\n",
+                path, (double)fsb.st_size / 1073741824.0, (double)need / 1073741824.0);
+        ds4_v41_set_error("truncated Qwen4 PLE table (%.2f/%.2f GiB)",
+                          (double)fsb.st_size / 1073741824.0, (double)need / 1073741824.0);
+        close(fd);
+        return false;
+    }
     const ds4_tier_plan *tp = ds4_tier_active_plan();
     bool allow_mmap = false;
     if (tp) {

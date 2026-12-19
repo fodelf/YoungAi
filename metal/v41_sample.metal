@@ -1,11 +1,11 @@
 // v41_sample.metal — 设备采样核(Metal, 2026-10-08), 对应 cuda_v41_sample.inc.cu: 温度 / top-k / top-p / min-p 全在 GPU 上做,
-// 一 threadgroup 一行(1024 线程), 每行 4 个 int32 落设备槽, 投机的拒绝采样同一发出。Gumbel-max + (seed, 位置, 词, 盐) 哈希的均匀数,
+// 一 threadgroup 一行(256 线程, 兼容 M1/M2 低寄存器上限设备), 每行 4 个 int32 落设备槽, 投机的拒绝采样同一发出。Gumbel-max + (seed, 位置, 词, 盐) 哈希的均匀数,
 // 不依赖线程编排 ⇒ 同 seed 同输入必同结果。
 // 与 CUDA 的两处差别(都写明): ① top_p 的定点质量用 u64 累加, Metal threadgroup 没有 64 位原子 ⇒ 拆成 lo/hi 两个 32 位原子带进位;
 // ② 定点权重 CUDA 用 double 算 e·2^40, Metal 没有 double ⇒ 整数部分 2^16 档 + 小数 2^24 档拼成 u64(门槛相同量级, 只在并列边界可能差一位)。
 // 必须排在 v41_common.metal 之后。
 
-#define V41_SAMPLE_THREADS 1024u
+#define V41_SAMPLE_THREADS 256u
 #define V41_SAMPLE_BINS 256u
 
 inline ulong v41_mix64(ulong x) {

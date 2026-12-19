@@ -21,7 +21,7 @@ int ds4_gpu_v41_scale_round_tensor(ds4_gpu_tensor *x, uint64_t n, float s) {
 int ds4_gpu_v41_argmax_tensor(ds4_gpu_tensor *idx, const ds4_gpu_tensor *logits, uint32_t row, uint32_t n_vocab) {
     if (!idx || !logits || ds4_gpu_tensor_bytes(idx) < 4 || ds4_gpu_tensor_bytes(logits) < ((uint64_t)row + 1) * n_vocab * 4) return 0;
     v41_bind bd[] = { V41_T(idx), V41_TO(logits, (uint64_t)row * n_vocab * 4), V41_A(n_vocab) };
-    return v41_launch("kernel_v41_argmax", bd, 3, MTLSizeMake(1, 1, 1), MTLSizeMake(1024, 1, 1));
+    return v41_launch("kernel_v41_argmax", bd, 3, MTLSizeMake(1, 1, 1), MTLSizeMake(256, 1, 1));
 }
 int ds4_gpu_v41_engram_rows_tensor(ds4_gpu_tensor *out, const ds4_gpu_tensor *raw, uint32_t n_rows, uint32_t head_dim) {
     if (!out || !raw || (head_dim % 32u)) return 0;

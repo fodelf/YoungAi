@@ -113,10 +113,12 @@ static int v41_wgemm_half(const v41_wgemm_args *a, const void *model_map, uint64
     }
     const int k4 = (lda % 4u) == 0u && (x_gstride % 4u) == 0u;
     if (wtype == V41_WT_Q4K && (K % 256u) == 0u && k4) return v41_launch("kernel_v41_wgemm_q4k_mm", bm, 4, grid_mm, tg_mm);
-    if (wtype == V41_WT_FP8BLK && (K % 32u) == 0u && k4) {   /* 缩放后值在 half 里精确才用 half 权重瓦片, 否则 bf16 瓦片 */
+    if (wtype == V41_WT_FP8BLK && (K % 32u) == 0u && k4) {   /* 缩放后值在 half 里精确才用 half 权重瓦片, 否则仅 Apple9+/macOS 14+ 用 bf16 瓦片 */
         const uint64_t sbc = (K + 31u) / 32u, sbr = (N + 31u) / 32u;
         const int half_ok = v41_fp8_half_safe((const uint8_t *)model_map + off + wg * n_groups, (uint64_t)n_groups * sbr * sbc);
-        return v41_launch(half_ok ? "kernel_v41_wgemm_w8_mm" : "kernel_v41_wgemm_w8_mmbf", bm, 4, grid_mm, tg_mm);
+        if (half_ok) return v41_launch("kernel_v41_wgemm_w8_mm", bm, 4, grid_mm, tg_mm);
+        if (g_metal_has_bfloat_mm) return v41_launch("kernel_v41_wgemm_w8_mmbf", bm, 4, grid_mm, tg_mm);
+        return -1;
     }
     if (is_bf && N > 64u && (K % 32u) == 0u && k4 && (inner % 2u) == 0u) return v41_launch("kernel_v41_wgemm_bf16_mm", bm, 4, grid_mm, tg_mm);
     /* 窄输出(N ≤ 64)f32/bf16: 原瓦片核 64×64 网格只开几十个 threadgroup */

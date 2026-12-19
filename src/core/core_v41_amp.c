@@ -289,6 +289,7 @@ static bool v41_pt_base_ok(const char *pt_dir, const char *amp_dir) {
         fprintf(stderr, "ds4: ★后训练件 %s 是解在另一个反修态上的(指纹 %016llx/%u 层, 现挂 %016llx/%u 层)★\n"
                         "     ② 换版后 ③ 必须重解 —— 停车, 不出假读数\n",
                 pt_dir, want, want_n, (unsigned long long)have, have_n);
+        ds4_v41_set_error("sidecar base.fnv mismatch (%s)", pt_dir);
         return false;
     }
     fprintf(stderr, "ds4: [后训练] 底座指纹核对通过(%016llx, %u 层)\n", (unsigned long long)have, have_n);
@@ -307,7 +308,9 @@ static int amp_read_layer(const char *dir, uint32_t il, float **A, float **B, fl
     if (!f) return 0;
     int32_t hd[3];
     if (fread(hd, 4, 3, f) != 3 || hd[0] != (int32_t)DS4_N_EMBD || hd[1] <= 0 || hd[1] > 8192) {
-        fprintf(stderr, "ds4: 放大器 %s 头不对(D %d K %d)\n", p, hd[0], hd[1]); fclose(f); return -1;
+        fprintf(stderr, "ds4: 放大器 %s 头不对(D %d K %d)\n", p, hd[0], hd[1]);
+        ds4_v41_set_error("corrupt sidecar %s", p);
+        fclose(f); return -1;
     }
     const uint32_t D = (uint32_t)hd[0], K = (uint32_t)hd[1];
     const int32_t ty = hd[2];

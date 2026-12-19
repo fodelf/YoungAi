@@ -33,6 +33,7 @@ void ds4_gpu_model_residency_clear(void) {
     }
 #endif
     g_model_residency_count = 0;
+    g_model_residency_bytes = 0;
 }
 
 static int ds4_gpu_model_residency_request_views(void) {
@@ -73,6 +74,7 @@ static int ds4_gpu_model_residency_request_views(void) {
         [g_model_residency_set commit];
         [g_model_residency_set requestResidency];
         g_model_residency_count = resident_views;
+        g_model_residency_bytes = resident_bytes;
         /* [diag] surface the actual wired working set vs the GPU ceiling. This
          * fires once per model map (base slice, then again after MTP appends its
          * views), so the second line shows the cumulative base+MTP residency. */

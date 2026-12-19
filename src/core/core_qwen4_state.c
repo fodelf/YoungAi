@@ -137,6 +137,7 @@ bool qwen4_state_alloc_kv(ds4_v41_state *st, uint32_t cap, uint32_t ctx, uint32_
     if (ok && !v41_state_plugins(st)) ok = false;
     if (!ok) {
         fprintf(stderr, "ds4: Qwen4 state alloc failed (cap=%u ctx=%u)\n", cap, ctx);
+        ds4_v41_set_error("Qwen4 state alloc failed (cap=%u ctx=%u)", cap, ctx);
         qwen4_state_free(st);
     }
     return ok;
@@ -202,6 +203,7 @@ bool qwen4_kv_ensure(ds4_v41_state *st, uint32_t need_pos) {
             !q4_grow_tensor(&q->qsa_vc[il], kv_copy, kv_new) ||
             !q4_grow_tensor(&q->qsa_ikc[il], ik_copy, ik_new)) {
             fprintf(stderr, "ds4: Qwen4 KV grow failed (kv_cap %u -> %u)\n", q->kv_cap, new_cap);
+            ds4_v41_set_error("Qwen4 KV grow failed (%u -> %u)", q->kv_cap, new_cap);
             return false;
         }
     }

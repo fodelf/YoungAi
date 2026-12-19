@@ -280,6 +280,7 @@ uint32_t qwen4_clamp_chunk_for_mem(const ds4_model *m, uint32_t ck, uint32_t ctx
     const uint32_t dyn = bpt ? (uint32_t)(target / bpt) : ck;
     uint32_t p2 = 64u;
     while (p2 * 2u <= dyn && p2 * 2u <= ck) p2 <<= 1;
+    if (p2 > 512u) p2 = 512u;
     return p2 < ck ? p2 : ck;
 #else
     (void)m; (void)ctx;

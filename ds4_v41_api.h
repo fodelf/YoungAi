@@ -13,6 +13,10 @@ extern "C" {
 typedef int (*ds4_v41_emit_fn)(int token, void *ud);   /* 返回非 0 = 停止生成 */
 
 int ds4_engine_is_v41(ds4_engine *e);
+const char *ds4_engine_v41_model_tag(ds4_engine *e);   /* "Qwen4" 或 "V4.1", 用于报错/日志口径 */
+const char *ds4_engine_v41_last_error(void);           /* 本趟 V4.1/Qwen4 前向或采样的具体失败原因(无 = "") */
+void ds4_v41_error_clear(void);
+void ds4_v41_set_error(const char *fmt, ...);
 void ds4_engine_v41_set_prof(int on);   /* --v41-prof: 每次前向打逐层毫秒(每层同步一次, 只在查速度时开) */
 void ds4_engine_v41_set_decoder_full(int on);   /* --decoder-full: 关 CED, 提示每块跑满全部层(精确路) */
 void ds4_engine_v41_set_chunk(int n);           /* --v41-chunk: 预填分块大小(0 = 默认) */

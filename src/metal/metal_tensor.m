@@ -10,6 +10,10 @@ ds4_gpu_tensor *ds4_gpu_tensor_alloc(uint64_t bytes) {
         tensor.buffer = [g_device newBufferWithLength:(NSUInteger)bytes
                                               options:MTLResourceStorageModeShared];
         if (!tensor.buffer) {
+            ds4_v41_set_error("Metal tensor alloc failed (%.1f MB, GPU %.2f/%.2f GiB)",
+                              (double)bytes / 1048576.0,
+                              (double)[g_device currentAllocatedSize] / 1073741824.0,
+                              (double)[g_device recommendedMaxWorkingSetSize] / 1073741824.0);
             return NULL;
         }
         tensor.offset = 0;

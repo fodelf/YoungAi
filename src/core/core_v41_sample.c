@@ -12,6 +12,38 @@
  * 出错会怎样: want 拼错(接受位填了残差或反之)⇒ 投机与纯解码分布分叉, 采样下看不出逐字节, 门在 tests/cuda_sample_selftest.c
  * (核的边缘分布 = 目标分布)与 d1 的 dflt 模式(贪心路逐字节)。 */
 #include "core_internal.h"
+#include <stdarg.h>
+
+static pthread_mutex_t g_v41_err_mu = PTHREAD_MUTEX_INITIALIZER;
+static char g_v41_err_buf[512];
+
+void ds4_v41_error_clear(void) {
+    pthread_mutex_lock(&g_v41_err_mu);
+    g_v41_err_buf[0] = '\0';
+    pthread_mutex_unlock(&g_v41_err_mu);
+}
+
+void ds4_v41_set_error(const char *fmt, ...) {
+    if (!fmt || !fmt[0]) return;
+    pthread_mutex_lock(&g_v41_err_mu);
+    if (!g_v41_err_buf[0]) {
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(g_v41_err_buf, sizeof(g_v41_err_buf), fmt, ap);
+        va_end(ap);
+    }
+    pthread_mutex_unlock(&g_v41_err_mu);
+}
+
+const char *ds4_engine_v41_last_error(void) {
+    return g_v41_err_buf;
+}
+
+const char *ds4_engine_v41_model_tag(ds4_engine *e) {
+    (void)e;
+    return (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) ? "Qwen4" : "V4.1";
+}
+
 #ifndef DS4_NO_GPU
 
 /* ★工具语法位取 argmax★(2026-10-11, 与上游 antirez/ds4 22ca6ab 同一条规则): 采样请求里 DSML 标签/参数头/JSON 标点这些协议字节取贪心,
@@ -55,7 +87,7 @@ bool v41_device_next(ds4_v41_state *st, ds4_gpu_tensor *am, uint32_t row0, uint3
  * 只比 token 太粗: 检查点漏存一组压缩 KV 只让 logit 动一点, argmax 翻不动(10-11 变异实测: 漏恢复余行, 200 个 token 照样全对)。
  * 请求带 frequency_penalty 1e-30 就走这条路: 从 ~10 的 logit 里减 1e-30 在 fp32 下是空操作, logits 逐位不变, 只是顺带关了投机。 */
 static double g_lsum[DS4_V41_LOGIT_LOG]; static int g_lsum_n;
-void v41_logit_log_reset(void) { g_lsum_n = 0; }
+void v41_logit_log_reset(void) { g_lsum_n = 0; ds4_v41_error_clear(); }
 int ds4_engine_v41_logit_sums(const double **out) { *out = g_lsum; return g_lsum_n; }
 
 bool v41_next_token(ds4_v41_state *st, ds4_gpu_tensor *am, uint32_t row, float *rowbuf, uint64_t *rng, v41_hist *h, int32_t *out) {

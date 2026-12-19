@@ -281,7 +281,8 @@ kernel void kernel_v41_wgemm_w8_mm(constant v41_wgemm_args &a [[buffer(0)]], dev
         *D = a.round_out ? v41_bf16r(v) : v;
     }
 }
-// bfloat 版: E4M3×2^s 与 bf16 格点激活在 bfloat 里都精确, 不受 half 范围限制
+// bfloat 版: E4M3×2^s 与 bf16 格点激活在 bfloat 里都精确, 不受 half 范围限制(仅 MSL 3.1+ & Apple9/M3+ 支持 simdgroup_bfloat8x8)
+#ifdef DS4_METAL_HAS_BFLOAT_MM
 kernel void kernel_v41_wgemm_w8_mmbf(constant v41_wgemm_args &a [[buffer(0)]], device const uchar *w [[buffer(1)]], device const float *xin [[buffer(2)]],
                                    device float *out [[buffer(3)]],
                                    uint3 tgpig [[threadgroup_position_in_grid]], ushort tiitg [[thread_index_in_threadgroup]],
@@ -351,3 +352,4 @@ kernel void kernel_v41_wgemm_w8_mmbf(constant v41_wgemm_args &a [[buffer(0)]], d
         *D = a.round_out ? v41_bf16r(v) : v;
     }
 }
+#endif
