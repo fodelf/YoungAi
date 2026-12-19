@@ -37,6 +37,10 @@ RequestExecutionLevel user
 !insertmacro MUI_LANGUAGE "English"
 
 Section "YoungAi" SecMain
+  nsExec::ExecToLog 'taskkill /F /IM young.exe /T'
+  nsExec::ExecToLog 'taskkill /F /IM ds4-train.exe /T'
+  nsExec::ExecToLog 'taskkill /F /IM ds4-server.exe /T'
+  Sleep 500
   SetOutPath "$INSTDIR"
   File "..\..\young.exe"
   File "..\..\ds4-train.exe"
@@ -81,6 +85,10 @@ Section "YoungAi" SecMain
 SectionEnd
 
 Section "Uninstall"
+  nsExec::ExecToLog 'taskkill /F /IM young.exe /T'
+  nsExec::ExecToLog 'taskkill /F /IM ds4-train.exe /T'
+  nsExec::ExecToLog 'taskkill /F /IM ds4-server.exe /T'
+  Sleep 500
   Delete "$DESKTOP\YoungAi.lnk"
   Delete "$SMPROGRAMS\YoungAi\YoungAi.lnk"
   Delete "$SMPROGRAMS\YoungAi\卸载 YoungAi.lnk"

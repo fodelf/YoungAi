@@ -48,6 +48,8 @@ typedef struct {
     char url[256];
     char origin[256];
     char log_path[DS4_CLIENT_PATH];
+    char app_root[DS4_CLIENT_PATH];
+    char run_root[DS4_CLIENT_PATH];
 #ifdef _WIN32
     void *proc;
     void *job;
@@ -79,6 +81,7 @@ bool ds4_client_load_remote_url(const char *data_dir, char *out, size_t n);
 bool ds4_client_save_remote_url(const char *data_dir, const char *url);
 bool ds4_os_prepare_runtime_root(const char *app_root, const char *data_dir,
                                  char *out, size_t n, char *err, size_t en);
+void ds4_runtime_stop_model_server(const char *app_root, const char *run_root);
 ds4_probe_res ds4_client_probe_studio(int port, int timeout_ms);
 bool ds4_client_probe_model_server(int port, int timeout_ms);
 bool ds4_client_backend_downloading(int port, int timeout_ms);

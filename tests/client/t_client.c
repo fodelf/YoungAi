@@ -485,6 +485,23 @@ static void test_remote_url_and_ro_runtime(void) {
     snprintf(chk, sizeof chk, "%s/ds4-server", rt);
     CHECK(access(chk, X_OK) == 0, "runtime/ds4-server symlinks cleanly");
 
+    /* Simulate stale copied regular file + real metal directory left by an old build. */
+    char app_metal[320]; snprintf(app_metal, sizeof app_metal, "%s/metal", app);
+    chmod(app, 0700); mkdir(app_metal, 0700); chmod(app, 0500);
+    unlink(chk);
+    f = fopen(chk, "wb"); if (f) { fputs("#!/bin/sh\nexit 99\n", f); fclose(f); chmod(chk, 0755); }
+    char rt_metal[340]; snprintf(rt_metal, sizeof rt_metal, "%s/metal", rt);
+    mkdir(rt_metal, 0700);
+    char stale_sh[380]; snprintf(stale_sh, sizeof stale_sh, "%s/old.metal", rt_metal);
+    f = fopen(stale_sh, "wb"); if (f) { fputs("// old", f); fclose(f); }
+    CHECK(ds4_os_prepare_runtime_root(app, data, rt, sizeof rt, err, sizeof err),
+          "prepare_runtime_root refreshes stale real files/dirs");
+    struct stat lst;
+    CHECK(lstat(chk, &lst) == 0 && S_ISLNK(lst.st_mode), "stale real ds4-server replaced with symlink");
+    CHECK(lstat(rt_metal, &lst) == 0 && S_ISLNK(lst.st_mode), "stale real metal dir replaced with symlink");
+    snprintf(chk, sizeof chk, "%s/.engine_ver", rt);
+    CHECK(access(chk, R_OK) == 0, "runtime/.engine_ver stamp written");
+
     chmod(app, 0700);
     char rm_cmd[320]; snprintf(rm_cmd, sizeof rm_cmd, "rm -rf %s", tmp);
     (void)system(rm_cmd);

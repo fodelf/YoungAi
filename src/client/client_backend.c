@@ -308,6 +308,8 @@ bool ds4_backend_ensure(ds4_backend *b, const ds4_client_opts *o, const char *da
     if (!ds4_os_prepare_runtime_root(root, data_dir, run_root, sizeof run_root, err, err_len)) {
         return false;
     }
+    snprintf(b->app_root, sizeof b->app_root, "%s", root);
+    snprintf(b->run_root, sizeof b->run_root, "%s", run_root);
     char step_msg[128];
     snprintf(step_msg, sizeof step_msg, "正在启动本地工作台 (127.0.0.1:%d)…", target_port);
     if (on_step) on_step(step_msg, ud);
