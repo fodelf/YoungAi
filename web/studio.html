@@ -1616,7 +1616,7 @@ const I18N = {
     m_sub_qwen4: "轻量高速多模态模型 · 支持图片与深度思考",
     m_k_disk: "模型体积", m_k_gpu: "独立显卡", m_k_uma: "统一内存推荐", m_k_entry: "入门配置",
     m_k_mac: "Apple Silicon Mac", m_k_gpu_q4: "独立显卡", m_k_ram_boost: "充裕内存加速",
-    m_ds4_v1: "约 226 GB", m_ds4_s1: "含多级记忆与增强插件 · 建议 SSD", m_local_shards: "当前复用本地原始分片 · 实占 {0}",
+    m_ds4_v1: "约 226 GB", m_ds4_s1: "含多级记忆与增强插件 · 建议 SSD",
     m_ds4_v2: "RTX 5090 / A100", m_ds4_s2: "24–80 GB 显存 + 64 GB 内存 + NVMe SSD",
     m_ds4_v3: "128 GB", m_ds4_s3: "DGX Spark / Mac · 整模型常驻最快",
     m_ds4_v4: "16–24 GB 显存", m_ds4_s4: "RTX 4090 / L4 / T4 + 系统内存 + 固态硬盘",
@@ -1834,7 +1834,7 @@ const I18N = {
     m_sub_qwen4: "Fast compact multimodal model · Vision & thinking",
     m_k_disk: "Model Size", m_k_gpu: "Discrete GPU", m_k_uma: "Unified Memory", m_k_entry: "Entry Setup",
     m_k_mac: "Apple Silicon Mac", m_k_gpu_q4: "Discrete GPU", m_k_ram_boost: "High-RAM Boost",
-    m_ds4_v1: "~226 GB", m_ds4_s1: "Incl. memory & overlays · SSD recommended", m_local_shards: "Reusing local raw shards · {0} on disk",
+    m_ds4_v1: "~226 GB", m_ds4_s1: "Incl. memory & overlays · SSD recommended",
     m_ds4_v2: "RTX 5090 / A100", m_ds4_s2: "24–80 GB VRAM + 64 GB RAM + NVMe SSD",
     m_ds4_v3: "128 GB", m_ds4_s3: "DGX Spark / Mac · Full resident, fastest",
     m_ds4_v4: "16–24 GB VRAM", m_ds4_s4: "RTX 4090 / L4 / T4 + system RAM + SSD",
@@ -4749,14 +4749,12 @@ function renderModels() {
     card.appendChild(head);
 
     if (spec.metrics && spec.metrics.length) {
-      const realSize = lm ? Math.max(tot, lm.bytes) : 0;
       const grid = node("div", "hm-metrics");
       spec.metrics.forEach(m => {
         const it = node("div", "hm-m");
         it.appendChild(node("div", "mk", t(m.k)));
         it.appendChild(node("div", "mv", t(m.v)));
-        const subTxt = (m.size && realSize > spec.defaultBytes + 20e9) ? t("m_local_shards", GB(realSize)) : t(m.s);
-        it.appendChild(node("div", "ms", subTxt));
+        it.appendChild(node("div", "ms", t(m.s)));
         grid.appendChild(it);
       });
       card.appendChild(grid);
