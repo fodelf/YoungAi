@@ -396,8 +396,9 @@ static void test_qwen4_unified_16g_64g_8g(void) {
     spec.dense_bytes = GiB(1.98);
     spec.mtp_bytes = GiB(0.28);
     spec.mtp_mode = 1;
-    spec.kv_scratch_bytes = GiB(0.50);
+    spec.kv_scratch_bytes = GiB(0.95);
     spec.engram_bytes = GiB(9.835);
+    spec.layer_prefix_bytes = MiB(2);
     uint64_t off = spec.dense_bytes + spec.mtp_bytes;
     for (uint32_t l = 0; l < 40u; l++) {
         spec.layer_bytes[l] = GiB(0.2256);
@@ -409,8 +410,24 @@ static void test_qwen4_unified_16g_64g_8g(void) {
                        .bw_vram_gbps = 120.0, .bw_pcie_gbps = 120.0, .bw_ssd_gbps = 4.0 };
     ds4_tier_plan p;
 
+    /* 16 GB M1 Pro (recommendedMax = 10.67 GiB): 11.29 + 0.95 > 10.00 ⇒ 自动进 Strata 分层 + 关 MTP */
+    hw.vram_total = GiB(10.67); hw.vram_free = GiB(10.67);
+    hw.ram_total = GiB(16.0);   hw.ram_avail = GiB(12.8);
+    TEST_ASSERT(ds4_tier_plan_solve(&hw, &cfg, &spec, &p));
+    TEST_ASSERT(p.unified_full == 0 && p.use_virtual_arena == 1 && p.mtp_active == 0 && p.engram_in_ram == 0);
+    TEST_ASSERT(p.total_hot_slots >= 4500u && p.total_hot_slots < p.total_experts);
+    TEST_ASSERT(p.vram_dense_bytes + p.vram_arena_bytes + spec.kv_scratch_bytes <= hw.vram_total);
+
+    /* 16 GB M4 (recommendedMax = 11.84 GiB): 11.29 + 0.95 > 11.10 ⇒ 自动进 Strata 分层 + 关 MTP */
     hw.vram_total = GiB(11.84); hw.vram_free = GiB(11.84);
     hw.ram_total = GiB(16.0);   hw.ram_avail = GiB(12.8);
+    TEST_ASSERT(ds4_tier_plan_solve(&hw, &cfg, &spec, &p));
+    TEST_ASSERT(p.unified_full == 0 && p.use_virtual_arena == 1 && p.mtp_active == 0 && p.engram_in_ram == 0);
+    TEST_ASSERT(p.total_hot_slots >= 5500u);
+
+    /* 24 GB Mac (recommendedMax = 16.0 GiB): 整模型 + KV 轻松装进工作集 ⇒ UNIFIED-FULL + MTP ON */
+    hw.vram_total = GiB(16.0);  hw.vram_free = GiB(16.0);
+    hw.ram_total = GiB(24.0);   hw.ram_avail = GiB(19.2);
     TEST_ASSERT(ds4_tier_plan_solve(&hw, &cfg, &spec, &p));
     TEST_ASSERT(p.unified_full == 1 && p.mtp_active == 1 && p.engram_in_ram == 0);
 
@@ -422,7 +439,8 @@ static void test_qwen4_unified_16g_64g_8g(void) {
     hw.vram_total = GiB(5.33); hw.vram_free = GiB(5.33);
     hw.ram_total = GiB(8.0);   hw.ram_avail = GiB(6.4);
     TEST_ASSERT(ds4_tier_plan_solve(&hw, &cfg, &spec, &p));
-    TEST_ASSERT(p.unified_full == 0 && p.engram_in_ram == 0);
+    TEST_ASSERT(p.unified_full == 0 && p.use_virtual_arena == 1 && p.mtp_active == 0 && p.engram_in_ram == 0);
+    TEST_ASSERT(p.total_hot_slots >= 1000u);
 
     ds4_tier_hw l4 = { .unified_memory = 0, .vram_total = GiB(22.5), .vram_free = GiB(22.0),
                        .ram_total = GiB(53.0), .ram_avail = GiB(49.5), .disk_free = GiB(230.0),

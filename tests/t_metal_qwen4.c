@@ -331,27 +331,35 @@ static void test_q4_vq4(void) {
         TEST_ASSERT(test_v41_map());
         float gov[VQ4_NE * VQ4_D]; for (uint32_t i = 0; i < VQ4_NE * VQ4_D; i++) gov[i] = 1.0f + 0.25f * test_v41_randf();
         TEST_ASSERT(ds4_gpu_v41_set_gr_override(0u, gov, VQ4_NE, VQ4_D) != 0);
-        for (int ci = 0; ci < 3; ci++) {
-            const uint32_t n = ntoks[ci], K = 2u, np = n * K;
-            float *x = malloc(n * VQ4_D * 4u), *rw = malloc(np * 4u), *ref = malloc(n * VQ4_D * 4u), *got = malloc(n * VQ4_D * 4u);
-            int32_t *sel = malloc(np * 4u);
-            test_v41_fill_bf16(x, n * VQ4_D, 1.f);
-            for (uint32_t i = 0; i < np; i++) { sel[i] = (int32_t)((i * 3u + 1u) % (VQ4_NE + 1u)) - 1; rw[i] = 0.25f + 0.15f * (float)(i % 4u); }
-            ds4_gpu_tensor *tx = test_v41_tensor(x, n * VQ4_D * 4u), *tsel = test_v41_tensor(sel, np * 4u);
-            ds4_gpu_tensor *trw = test_v41_tensor(rw, np * 4u), *to = test_v41_tensor(NULL, n * VQ4_D * 4u);
-            vq4_ref(&f, x, sel, rw, gov, n, K, ref);
-            const int max_hp = (n > DS4_V41_GEMV_MAX_TOK) ? 2 : 1;
-            for (int hp = 0; hp < max_hp; hp++) {
-                ds4_gpu_v41_set_half_prefill(hp);
-                TEST_ASSERT(ds4_gpu_qwen4_routed_moe_vq4_tensor(to, test_v41_model_map(), test_v41_model_size(),
-                            f.off, f.bytes, VQ4_D, VQ4_D, VQ4_D, tsel, trw, VQ4_NE, K, tx, 0u, n) != 0);
-                TEST_ASSERT(test_v41_read(to, got, n * VQ4_D * 4u));
-                char nm[64]; snprintf(nm, sizeof nm, "vq4 %ubit+gr n=%u hp=%d", bits[bi], n, hp);
-                test_v41_cmp(nm, got, ref, n * VQ4_D, hp ? 1.5e-2f : 5e-3f, 1e-3f);
+        for (int tm = 0; tm < 2; tm++) {
+            if (tm == 1) {
+                const uint8_t lt[1] = { 2u }; const uint64_t bo[1] = { f.off }, bb[1] = { f.bytes };
+                TEST_ASSERT(ds4_gpu_tier_init(test_v41_model_map(), test_v41_model_size(), 1u, VQ4_NE, 1u, 0u, 2u, f.bytes / VQ4_NE + 1024u, 0, lt, bo, bb) != 0 && ds4_gpu_tier_active() == 1);
             }
-            ds4_gpu_v41_set_half_prefill(0);
-            ds4_gpu_tensor_free(tx); ds4_gpu_tensor_free(tsel); ds4_gpu_tensor_free(trw); ds4_gpu_tensor_free(to);
-            free(x); free(rw); free(ref); free(got); free(sel);
+            for (int ci = 0; ci < 3; ci++) {
+                const uint32_t n = ntoks[ci], K = 2u, np = n * K;
+                float *x = malloc(n * VQ4_D * 4u), *rw = malloc(np * 4u), *ref = malloc(n * VQ4_D * 4u), *got = malloc(n * VQ4_D * 4u);
+                int32_t *sel = malloc(np * 4u);
+                test_v41_fill_bf16(x, n * VQ4_D, 1.f);
+                for (uint32_t i = 0; i < np; i++) { sel[i] = (int32_t)((i * 3u + 1u) % (VQ4_NE + 1u)) - 1; rw[i] = 0.25f + 0.15f * (float)(i % 4u); }
+                ds4_gpu_tensor *tx = test_v41_tensor(x, n * VQ4_D * 4u), *tsel = test_v41_tensor(sel, np * 4u), *trw = test_v41_tensor(rw, np * 4u), *to = test_v41_tensor(NULL, n * VQ4_D * 4u);
+                vq4_ref(&f, x, sel, rw, gov, n, K, ref);
+                for (int hp = 0; hp < (n > DS4_V41_GEMV_MAX_TOK ? 2 : 1); hp++) {
+                    ds4_gpu_v41_set_half_prefill(hp);
+                    TEST_ASSERT(ds4_gpu_qwen4_routed_moe_vq4_tensor(to, test_v41_model_map(), test_v41_model_size(), f.off, f.bytes, VQ4_D, VQ4_D, VQ4_D, tsel, trw, VQ4_NE, K, tx, 0u, n) != 0);
+                    TEST_ASSERT(test_v41_read(to, got, n * VQ4_D * 4u));
+                    char nm[64]; snprintf(nm, sizeof nm, "vq4 %ubit%s n=%u hp=%d", bits[bi], tm ? "+tier" : "+gr", n, hp);
+                    test_v41_cmp(nm, got, ref, n * VQ4_D, hp ? 1.5e-2f : 5e-3f, 1e-3f);
+                }
+                ds4_gpu_v41_set_half_prefill(0);
+                ds4_gpu_tensor_free(tx); ds4_gpu_tensor_free(tsel); ds4_gpu_tensor_free(trw); ds4_gpu_tensor_free(to);
+                free(x); free(rw); free(ref); free(got); free(sel);
+            }
+            if (tm == 1) {
+                uint64_t vh = 0, rh = 0, sh = 0; ds4_gpu_tier_stats(&vh, &rh, &sh);
+                const uint8_t lt0[1] = { 0u }; const uint64_t z[1] = { 0u };
+                TEST_ASSERT(vh > 0 && sh > 0 && ds4_gpu_tier_init(test_v41_model_map(), test_v41_model_size(), 1u, VQ4_NE, 0u, 0u, 1u, 1024u, 0, lt0, z, z) != 0 && ds4_gpu_tier_active() == 0);
+            }
         }
         TEST_ASSERT(ds4_gpu_v41_set_gr_override(0u, NULL, 0u, 0u) != 0);
         for (uint32_t e = 0; e < VQ4_NE; e++) for (uint32_t w = 0; w < 3u; w++) free(f.w[e][w]);
@@ -452,18 +460,15 @@ static void test_q4_fused_wrappers(void) {
 
     ds4_gpu_tensor_free(thn); ds4_gpu_tensor_free(thc); ds4_gpu_tensor_free(tsub); ds4_gpu_tensor_free(tmid); ds4_gpu_tensor_free(tinj); ds4_gpu_tensor_free(txo);
     ds4_gpu_tensor_free(tgh); ds4_gpu_tensor_free(tgi); ds4_gpu_tensor_free(tgo); ds4_gpu_tensor_free(tga); ds4_gpu_tensor_free(tgb); ds4_gpu_tensor_free(tsh); ds4_gpu_tensor_free(tmo);
-    ds4_gpu_tensor_free(tp3); ds4_gpu_tensor_free(tikr); ds4_gpu_tensor_free(tiks); ds4_gpu_tensor_free(tiq); ds4_gpu_tensor_free(tikc);
-    ds4_gpu_tensor_free(tiqi); ds4_gpu_tensor_free(tiki); ds4_gpu_tensor_free(tq3); ds4_gpu_tensor_free(tg3); ds4_gpu_tensor_free(tkc);
-    ds4_gpu_tensor_free(tvc); ds4_gpu_tensor_free(tscr); ds4_gpu_tensor_free(ttop); ds4_gpu_tensor_free(to3);
+    ds4_gpu_tensor_free(tp3); ds4_gpu_tensor_free(tikr); ds4_gpu_tensor_free(tiks); ds4_gpu_tensor_free(tiq); ds4_gpu_tensor_free(tikc); ds4_gpu_tensor_free(tiqi); ds4_gpu_tensor_free(tiki);
+    ds4_gpu_tensor_free(tq3); ds4_gpu_tensor_free(tg3); ds4_gpu_tensor_free(tkc); ds4_gpu_tensor_free(tvc); ds4_gpu_tensor_free(tscr); ds4_gpu_tensor_free(ttop); ds4_gpu_tensor_free(to3);
     free(wd); free(wi); free(wu); free(iq3); free(ik3); free(q3); free(g3);
 
     /* amp_apply_bf16 n=1, 3 (decode GEMV) and n=40 (half_prefill MM) */
     const uint32_t AD = 64u, AK = 32u, nts[3] = { 1u, 3u, 40u };
     float Af[64 * 32], Bf[32 * 64]; uint16_t a16[64 * 32], b16[32 * 64];
     test_v41_fill_bf16(Af, AD * AK, 0.3f); test_v41_fill_bf16(Bf, AK * AD, 0.3f);
-    for (uint32_t k = 0; k < AK; k++) for (uint32_t d = 0; d < AD; d++) {
-        a16[d * AK + k] = f32_to_bf16_u16(Af[k * AD + d]); b16[k * AD + d] = f32_to_bf16_u16(Bf[k * AD + d]);
-    }
+    for (uint32_t k = 0; k < AK; k++) for (uint32_t d = 0; d < AD; d++) { a16[d * AK + k] = f32_to_bf16_u16(Af[k * AD + d]); b16[k * AD + d] = f32_to_bf16_u16(Bf[k * AD + d]); }
     ds4_gpu_tensor *tA16 = test_v41_tensor(a16, sizeof a16), *tB16 = test_v41_tensor(b16, sizeof b16);
     for (int ci = 0; ci < 3; ci++) {
         const uint32_t nt = nts[ci];
@@ -482,13 +487,8 @@ static void test_q4_fused_wrappers(void) {
 }
 
 void test_metal_qwen4_group(void) {
-    TEST_ASSERT(ds4_gpu_init() != 0);
-    test_v41_seed(0x41515734ull);
-    test_q4_hc_ple_mtp();
-    test_q4_gdn();
-    test_q4_router_qsa();
-    test_q4_vq4();
-    test_q4_fused_wrappers();
+    TEST_ASSERT(ds4_gpu_init() != 0); test_v41_seed(0x41515734ull);
+    test_q4_hc_ple_mtp(); test_q4_gdn(); test_q4_router_qsa(); test_q4_vq4(); test_q4_fused_wrappers();
 }
 #else
 typedef int ds4_t_metal_qwen4_nonempty_tu;

@@ -531,6 +531,9 @@ src/metal/metal_moe_vq.o: src/metal/metal_moe_vq.m $(METAL_INTERNAL_HDRS) vq_fmt
 src/metal/metal_routed_moe_batch.o: src/metal/metal_routed_moe_batch.m $(METAL_INTERNAL_HDRS) vq_fmt.h
 	$(CC) $(OBJCFLAGS) -c -o $@ $<
 
+src/metal/metal_tier_cache.o: src/metal/metal_tier_cache.m $(METAL_INTERNAL_HDRS) vq_fmt.h
+	$(CC) $(OBJCFLAGS) -c -o $@ $<
+
 # ds4_cuda.cu 是聚合根: 实现在 src/cuda/*.inc.cu 分片(单 TU 纹理包含),
 # 分片或共享前奏一变就得重编这个 .o。
 CUDA_INC_SRCS := $(wildcard src/cuda/*.inc.cu) src/cuda/cuda_internal.cuh

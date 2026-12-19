@@ -11,6 +11,10 @@ void ds4_gpu_set_no_residency(int on) {
     g_no_residency = on ? 1 : 0;
 }
 
+int ds4_gpu_no_residency(void) {
+    return g_no_residency;
+}
+
 void ds4_gpu_model_views_clear(void) {
     for (uint32_t i = 0; i < g_model_view_count; i++) {
         g_model_views[i].buffer = nil;

@@ -12,7 +12,7 @@ typedef struct {
 
 static q4_vq4_cache_ent g_q4_vq4_cache[128];
 static uint32_t g_q4_vq4_cache_n;
-static v41_scratch g_q4_vq4_mid, g_q4_vq4_tmp, g_q4_vq4_h, g_q4_vq4_ys;
+static v41_scratch g_q4_vq4_mid, g_q4_vq4_tmp, g_q4_vq4_h, g_q4_vq4_ys, g_q4_vq4_smeta;
 
 static int q4_vq4_validate_cached(const uint8_t *bh, uint64_t blob_bytes, uint32_t IN, uint32_t MID,
                                   uint32_t OUT, uint32_t NE, q4_vq4_cache_ent *info) {
@@ -50,6 +50,25 @@ static int q4_vq4_validate_cached(const uint8_t *bh, uint64_t blob_bytes, uint32
     return 1;
 }
 
+static int q4_vq4_dispatch_pf_group(id<MTLBuffer> blob, id<MTLBuffer> h, id<MTLBuffer> ys, id<MTLBuffer> meta,
+                                    id<MTLBuffer> perm, const ds4_gpu_tensor *x, id<MTLBuffer> gr,
+                                    q4_vq4_args a, uint32_t IN, uint32_t MID, uint32_t OUT, uint32_t maxcnt) {
+    if (g_v41_half_prefill && (IN % 32u) == 0u && (MID % 32u) == 0u && maxcnt > 0u) {
+        for (uint32_t mode = 0u; mode < 3u; mode++) {
+            q4_vq4_args am = a; am.mode = mode;
+            const uint32_t rows = (mode == 2u) ? OUT : MID;
+            v41_bind bm[] = { V41_A(am), V41_B(mode == 2u ? ys : h, 0), V41_B(blob, 0), V41_B(meta, 0), V41_B(perm, 0),
+                              mode == 2u ? V41_B(h, 0) : V41_T(x), gr ? V41_B(gr, 0) : V41_T(NULL) };
+            if (!v41_launch("kernel_q4_vq4_pf_mm", bm, 7, MTLSizeMake((maxcnt + 31u) / 32u, (rows + 63u) / 64u, a.n_act), MTLSizeMake(128, 1, 1))) return 0;
+        }
+        return 1;
+    }
+    v41_bind bg[] = { V41_A(a), V41_B(h, 0), V41_B(blob, 0), V41_B(meta, 0), V41_B(perm, 0), V41_T(x) };
+    if (!v41_launch("kernel_q4_vq4_pf_gu_f32", bg, 6, MTLSizeMake((MID + 7u) / 8u, a.n_act, 1), MTLSizeMake(256, 1, 1))) return 0;
+    v41_bind bd[] = { V41_A(a), V41_B(ys, 0), V41_B(blob, 0), V41_B(meta, 0), V41_B(h, 0), gr ? V41_B(gr, 0) : V41_T(NULL) };
+    return v41_launch("kernel_q4_vq4_pf_dn_f32", bd, 6, MTLSizeMake((OUT + 7u) / 8u, a.n_act, 1), MTLSizeMake(256, 1, 1));
+}
+
 int ds4_gpu_qwen4_routed_moe_vq4_tensor(ds4_gpu_tensor *out, const void *model_map, uint64_t model_size,
                                         uint64_t blob_offset, uint64_t blob_bytes, uint32_t IN, uint32_t MID,
                                         uint32_t OUT, const ds4_gpu_tensor *sel, const ds4_gpu_tensor *w,
@@ -57,19 +76,26 @@ int ds4_gpu_qwen4_routed_moe_vq4_tensor(ds4_gpu_tensor *out, const void *model_m
                                         uint32_t layer, uint32_t n_tok) {
     if (!out || !sel || !w || !x || !n_tok || !k_used || (IN & 3u) || (MID & 3u)) return 0;
     if (blob_offset > model_size || blob_bytes > model_size - blob_offset) return 0;
-    q4_vq4_cache_ent vinfo;
-    const uint8_t *bh = (const uint8_t *)model_map + blob_offset;
-    if (!q4_vq4_validate_cached(bh, blob_bytes, IN, MID, OUT, n_expert, &vinfo)) {
-        fprintf(stderr, "ds4: [qwen4-metal] L%u DQVL v4 blob invalid\n", layer);
-        return 0;
-    }
+    const int tiered = ds4_metal_tier_layer_active(layer);
     uint64_t inner = 0;
-    id<MTLBuffer> blob = v41_model_buf(model_map, model_size, blob_offset, blob_bytes, &inner, "q4 vq4 blob");
-    if (!blob) return 0;
+    uint32_t max_nc = 0u;
+    id<MTLBuffer> blob = nil;
+    if (!tiered) {
+        q4_vq4_cache_ent vinfo;
+        const uint8_t *bh = (const uint8_t *)model_map + blob_offset;
+        if (!q4_vq4_validate_cached(bh, blob_bytes, IN, MID, OUT, n_expert, &vinfo)) {
+            fprintf(stderr, "ds4: [qwen4-metal] L%u DQVL v4 blob invalid\n", layer);
+            return 0;
+        }
+        max_nc = vinfo.max_nc;
+        blob = v41_model_buf(model_map, model_size, blob_offset, blob_bytes, &inner, "q4 vq4 blob");
+        if (!blob) return 0;
+    }
     id<MTLBuffer> gr = v41_gr_buf(layer);
-    q4_vq4_args a = { inner, IN, MID, OUT, k_used, n_tok, 0u, gr ? 1u : 0u, 0u, vinfo.max_nc, 0u };
 
-    if (n_tok <= DS4_V41_GEMV_MAX_TOK) {
+    if (n_tok <= DS4_V41_GEMV_MAX_TOK && (!tiered || (uint64_t)n_tok * k_used <= ds4_metal_tier_max_batch())) {
+        if (tiered && !ds4_metal_tier_prepare_decode(layer, sel, n_tok, k_used, &blob, &inner, &max_nc)) return 0;
+        q4_vq4_args a = { inner, IN, MID, OUT, k_used, n_tok, 0u, gr ? 1u : 0u, 0u, max_nc, 0u };
         const uint64_t np = (uint64_t)n_tok * k_used;
         id<MTLBuffer> mid = v41_grow(&g_q4_vq4_mid, np * MID * 4u, "q4 vq4 dec mid");
         id<MTLBuffer> tmp = v41_grow(&g_q4_vq4_tmp, np * OUT * 4u, "q4 vq4 dec tmp");
@@ -88,23 +114,39 @@ int ds4_gpu_qwen4_routed_moe_vq4_tensor(ds4_gpu_tensor *out, const void *model_m
     id<MTLBuffer> h  = v41_grow(&g_q4_vq4_h, (uint64_t)s.nv * MID * 4u, "q4 vq4 pf h");
     id<MTLBuffer> ys = v41_grow(&g_q4_vq4_ys, (uint64_t)s.nv * OUT * 4u, "q4 vq4 pf ys");
     if (!h || !ys) return 0;
-    a.n_act = s.nact;
 
-    if (g_v41_half_prefill && (IN % 32u) == 0u && (MID % 32u) == 0u && s.maxcnt > 0u) {
-        for (uint32_t mode = 0u; mode < 3u; mode++) {
-            q4_vq4_args am = a; am.mode = mode;
-            const uint32_t rows = (mode == 2u) ? OUT : MID;
-            v41_bind bm[] = { V41_A(am), V41_B(mode == 2u ? ys : h, 0), V41_B(blob, 0), V41_B(s.meta, 0), V41_B(s.perm, 0),
-                              mode == 2u ? V41_B(h, 0) : V41_T(x), gr ? V41_B(gr, 0) : V41_T(NULL) };
-            if (!v41_launch("kernel_q4_vq4_pf_mm", bm, 7, MTLSizeMake((s.maxcnt + 31u) / 32u, (rows + 63u) / 64u, s.nact), MTLSizeMake(128, 1, 1))) return 0;
-        }
+    if (!tiered) {
+        q4_vq4_args a = { inner, IN, MID, OUT, k_used, n_tok, s.nact, gr ? 1u : 0u, 0u, max_nc, 0u };
+        if (!q4_vq4_dispatch_pf_group(blob, h, ys, s.meta, s.perm, x, gr, a, IN, MID, OUT, s.maxcnt)) return 0;
     } else {
-        v41_bind bg[] = { V41_A(a), V41_B(h, 0), V41_B(blob, 0), V41_B(s.meta, 0), V41_B(s.perm, 0), V41_T(x) };
-        if (!v41_launch("kernel_q4_vq4_pf_gu_f32", bg, 6, MTLSizeMake((MID + 7u) / 8u, s.nact, 1), MTLSizeMake(256, 1, 1))) return 0;
-        v41_bind bd[] = { V41_A(a), V41_B(ys, 0), V41_B(blob, 0), V41_B(s.meta, 0), V41_B(h, 0), gr ? V41_B(gr, 0) : V41_T(NULL) };
-        if (!v41_launch("kernel_q4_vq4_pf_dn_f32", bd, 6, MTLSizeMake((OUT + 7u) / 8u, s.nact, 1), MTLSizeMake(256, 1, 1))) return 0;
+        const uint32_t *mh = (const uint32_t *)[s.meta contents];
+        const uint32_t max_b = ds4_metal_tier_max_batch();
+        if (max_b == 0u) return 0;
+        if (s.nact <= max_b) {
+            if (!ds4_metal_tier_prepare_prefill(layer, mh, mh + 2u * s.nact, s.nact, 0, &blob, &inner, &max_nc)) return 0;
+            q4_vq4_args a = { inner, IN, MID, OUT, k_used, n_tok, s.nact, gr ? 1u : 0u, 0u, max_nc, 0u };
+            if (!q4_vq4_dispatch_pf_group(blob, h, ys, s.meta, s.perm, x, gr, a, IN, MID, OUT, s.maxcnt)) return 0;
+        } else {
+            id<MTLBuffer> smeta = v41_grow(&g_q4_vq4_smeta, (uint64_t)max_b * 12u + 12u, "q4 vq4 sub meta");
+            if (!smeta) return 0;
+            uint32_t *sm = (uint32_t *)[smeta contents];
+            for (uint32_t i0 = 0u; i0 < s.nact; i0 += max_b) {
+                const uint32_t bn = (s.nact - i0 < max_b) ? (s.nact - i0) : max_b;
+                if (!ds4_metal_tier_prepare_prefill(layer, mh + i0, mh + 2u * s.nact + i0, bn, i0 > 0u, &blob, &inner, &max_nc)) return 0;
+                uint32_t bmax = 0u;
+                for (uint32_t k = 0u; k < bn; k++) {
+                    sm[k] = mh[i0 + k];
+                    sm[bn + k] = mh[s.nact + i0 + k];
+                    sm[2u * bn + k] = mh[2u * s.nact + i0 + k];
+                    if (sm[2u * bn + k] > bmax) bmax = sm[2u * bn + k];
+                }
+                q4_vq4_args a = { inner, IN, MID, OUT, k_used, n_tok, bn, gr ? 1u : 0u, 0u, max_nc, 0u };
+                if (!q4_vq4_dispatch_pf_group(blob, h, ys, smeta, s.perm, x, gr, a, IN, MID, OUT, bmax)) return 0;
+            }
+        }
     }
 
-    v41_bind br[] = { V41_A(a), V41_T(out), V41_B(ys, 0), V41_B(s.inv, 0), V41_T(w) };
+    q4_vq4_args ar = { inner, IN, MID, OUT, k_used, n_tok, s.nact, gr ? 1u : 0u, 0u, max_nc, 0u };
+    v41_bind br[] = { V41_A(ar), V41_T(out), V41_B(ys, 0), V41_B(s.inv, 0), V41_T(w) };
     return v41_launch("kernel_q4_vq4_pf_red", br, 5, MTLSizeMake((OUT + 255u) / 256u, n_tok, 1), MTLSizeMake(256, 1, 1));
 }

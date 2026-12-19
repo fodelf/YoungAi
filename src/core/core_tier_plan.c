@@ -10,6 +10,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 #if defined(__APPLE__)
+#include <mach/mach.h>
 #include <sys/sysctl.h>
 #endif
 
@@ -78,6 +79,18 @@ void ds4_tier_probe_hw(ds4_tier_hw *hw, const char *model_path,
     uint64_t mem = 0; size_t len = sizeof mem;
     if (sysctlbyname("hw.memsize", &mem, &len, NULL, 0) == 0) hw->ram_total = mem;
     hw->ram_avail = hw->ram_total ? (hw->ram_total * 4u) / 5u : 0;
+    vm_size_t pg = 0;
+    vm_statistics64_data_t vm;
+    mach_msg_type_number_t cnt = HOST_VM_INFO64_COUNT;
+    if (host_page_size(mach_host_self(), &pg) == KERN_SUCCESS &&
+        host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &cnt) == KERN_SUCCESS && pg > 0) {
+        const uint64_t anon = vm.internal_page_count > vm.purgeable_count
+            ? (uint64_t)(vm.internal_page_count - vm.purgeable_count) : 0ull;
+        const uint64_t used = ((uint64_t)vm.wire_count + anon + (uint64_t)vm.compressor_page_count) * (uint64_t)pg;
+        const uint64_t reclaim = hw->ram_total > used ? (hw->ram_total - used) : 0ull;
+        const uint64_t floor_av = hw->ram_total / 4u;
+        hw->ram_avail = reclaim > hw->ram_total ? hw->ram_total : (reclaim < floor_av ? floor_av : reclaim);
+    }
 #else
     FILE *mf = fopen("/proc/meminfo", "r");
     if (mf) {
@@ -143,9 +156,23 @@ static bool strata_solve_branch(const ds4_tier_hw *hw, const ds4_tier_user_cfg *
         total_exp_bytes += spec->layer_bytes[l];
     }
     const uint64_t exp_slot_b = (((max_lb + E - 1u) / E) + 4096u + 127u) & ~127ull;
-    const uint64_t hw_vram = hw->vram_free > 0
+    uint64_t hw_vram = hw->vram_free > 0
         ? (hw->vram_free > 256ull * TIER_MIB ? hw->vram_free - 256ull * TIER_MIB : hw->vram_free)
         : hw->vram_total;
+    if (hw->unified_memory) {
+        /* 统一内存下 GPU 工作集与系统物理内存共用一池:
+         * 1) 相对 GPU 工作集上限留 15% 余量(至少 512 MiB)给命令缓冲/侧车/预填尖峰;
+         * 2) 相对系统当前可回收物理内存留 OS 余量(min(2 GiB, ram/8))防止把主机推入 swap 抖动。 */
+        const uint64_t ws_tot = hw->vram_total ? hw->vram_total : hw_vram;
+        const uint64_t ws_mgn = (ws_tot * 15u / 100u) > 512ull * TIER_MIB ? (ws_tot * 15u / 100u) : 512ull * TIER_MIB;
+        uint64_t u_cap = ws_tot > ws_mgn ? ws_tot - ws_mgn : 0ull;
+        if (hw->ram_avail > 0) {
+            const uint64_t os_mgn = hw->ram_total / 8u < 2ull * TIER_GIB ? hw->ram_total / 8u : 2ull * TIER_GIB;
+            const uint64_t r_cap = hw->ram_avail > os_mgn ? hw->ram_avail - os_mgn : 0ull;
+            if (r_cap < u_cap) u_cap = r_cap;
+        }
+        hw_vram = u_cap;
+    }
     const uint64_t eff_vram = cfg->vram_budget_bytes ? cfg->vram_budget_bytes : hw_vram;
     const uint64_t fixed_vram = spec->dense_bytes + (mtp_on ? spec->mtp_bytes : 0) + spec->kv_scratch_bytes;
     if (eff_vram > 0 && fixed_vram > eff_vram) {
@@ -161,7 +188,8 @@ static bool strata_solve_branch(const ds4_tier_hw *hw, const ds4_tier_user_cfg *
     const uint32_t target_bounce = v_pool >= 512ull * TIER_MIB ? (E < want_bounce ? E : want_bounce) : (E < 12u ? E : 12u);
     if (target_bounce > bounce && (uint64_t)target_bounce * exp_slot_b <= v_pool / 4u) bounce = target_bounce;
 
-    const uint64_t hdr_each = (16ull + (uint64_t)E * 3ull * 8ull + 65536ull + 255ull) & ~127ull;
+    const uint64_t pref_est = spec->layer_prefix_bytes ? spec->layer_prefix_bytes : (16ull + (uint64_t)E * 3ull * 8ull + 65536ull);
+    const uint64_t hdr_each = (pref_est + 255ull) & ~127ull;
     const uint64_t arena_base = (uint64_t)L * hdr_each + (uint64_t)bounce * exp_slot_b;
     const uint64_t v_cache = v_pool > arena_base ? v_pool - arena_base : 0;
 
@@ -262,12 +290,19 @@ bool ds4_tier_plan_solve(const ds4_tier_hw *hw, const ds4_tier_user_cfg *cfg,
     const int want_mtp = (spec->mtp_bytes > 0 && spec->mtp_mode != 0) ? 1 : 0;
     const uint64_t full_model = spec->dense_bytes + (want_mtp ? spec->mtp_bytes : 0) + total_exp;
 
-    /* 快路 1: 统一内存(DGX Spark / 128G Mac)能放下整模型 → 100% 常驻内存, 绝不走硬盘读取 */
+    /* 快路 1: 统一内存(DGX Spark / 24G+ Mac)同时满足系统内存与 GPU 工作集上限 → 100% 常驻内存, 零读盘 */
     if (cfg->mode != DS4_TIER_MODE_TIERED && hw->unified_memory) {
-        const uint64_t cap = cfg->vram_budget_bytes ? cfg->vram_budget_bytes
-                           : (cfg->ram_budget_bytes ? cfg->ram_budget_bytes : hw->ram_total);
-        const uint64_t floor_b = cap >= 32ull * TIER_GIB ? 8ull * TIER_GIB : cap / 6u;
-        if (cfg->mode == DS4_TIER_MODE_RESIDENT || (cap > floor_b && full_model <= cap - floor_b)) {
+        const uint64_t sys_cap = cfg->ram_budget_bytes ? cfg->ram_budget_bytes : hw->ram_total;
+        const uint64_t floor_b = sys_cap >= 32ull * TIER_GIB ? 8ull * TIER_GIB : sys_cap / 6u;
+        uint64_t cap = sys_cap > floor_b ? sys_cap - floor_b : 0ull;
+        if (hw->vram_total > 0) {
+            const uint64_t ws_mgn = hw->vram_total / 16u < 4ull * TIER_GIB ? hw->vram_total / 16u : 4ull * TIER_GIB;
+            const uint64_t ws_cap = hw->vram_total > ws_mgn ? hw->vram_total - ws_mgn : 0ull;
+            if (ws_cap < cap) cap = ws_cap;
+        }
+        if (cfg->vram_budget_bytes > 0) cap = cfg->vram_budget_bytes;
+        const uint64_t full_need = full_model + spec->kv_scratch_bytes;
+        if (cfg->mode == DS4_TIER_MODE_RESIDENT || (cap > 0 && full_need <= cap)) {
             out->valid = 1; out->unified_full = 1; out->mtp_active = want_mtp;
             out->n_layer = spec->n_layer; out->n_vram_layers = spec->n_layer;
             out->total_experts = spec->n_layer * (spec->n_expert ? spec->n_expert : 384u);
@@ -280,7 +315,7 @@ bool ds4_tier_plan_solve(const ds4_tier_hw *hw, const ds4_tier_user_cfg *cfg,
                                        (double)(spec->n_expert ? spec->n_expert : 384u)) / 1e9;
                 out->est_moe_ms_per_tok += (act_gb / hw->bw_vram_gbps) * 1e3;
             }
-            if (spec->engram_bytes > 0 && cap > full_model + floor_b + spec->engram_bytes + 4ull * TIER_GIB)
+            if (spec->engram_bytes > 0 && sys_cap > full_model + floor_b + spec->engram_bytes + 4ull * TIER_GIB)
                 out->engram_in_ram = 1;
             return true;
         }

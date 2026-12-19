@@ -1,6 +1,7 @@
 /* core_model_map.c — model summary/find_tensor/加速器 span/tensor_data (机械拆分自 ds4.c, 重构阶段4)。 */
 #include "core_internal.h"
 #include "core_qwen4.h"
+#include "vq_fmt.h"
 #include <sys/statvfs.h>
 static void print_size(uint64_t bytes) {
     const double gib = 1024.0 * 1024.0 * 1024.0;
@@ -118,9 +119,14 @@ static uint64_t v41_calc_kv_scratch_bytes(uint64_t v_avail, uint64_t dense_bytes
     if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && DS4_N_LAYER > 0 && DS4_N_EMBD > 0) {
         const uint64_t ck = g_ds4_v41_chunk > 0 ? (uint64_t)g_ds4_v41_chunk : (uint64_t)DS4_V41_CHUNK;
         const uint64_t E = (uint64_t)DS4_N_EMBD, K = (uint64_t)DS4_N_EXPERT_USED, FF = (uint64_t)DS4_N_FF_EXP;
-        uint64_t need = ck * E * 64ull + ck * K * (E + FF * 4ull) + (256ull << 20);
+        /* KV 缓存按工作集 1/16(与 qwen4_clamp_ctx_for_mem 同口径, 封顶 1 GiB) + GDN 线性态 + 侧车 + 预填暂存 */
+        const uint64_t kv_est = v_avail ? ((v_avail / 16u) < (1ull << 30) ? (v_avail / 16u) : (1ull << 30)) : (256ull << 20);
+        const uint64_t gdn_sc = (uint64_t)DS4_N_LAYER * 6ull * (1ull << 20);
+        uint64_t pf = ck * E * 64ull + ck * K * (E + FF * 4ull) + (128ull << 20);
+        if (pf > (384ull << 20)) pf = 384ull << 20;
+        uint64_t need = kv_est + gdn_sc + pf;
         if (v_avail > dense_bytes) {
-            const uint64_t cap = (v_avail - dense_bytes) / 5u + (256ull << 20);
+            const uint64_t cap = (v_avail - dense_bytes) / 4u + (256ull << 20);
             if (need > cap) need = cap;
         }
         return need > (256ull << 20) ? need : (256ull << 20);
@@ -145,6 +151,30 @@ static uint64_t v41_calc_kv_scratch_bytes(uint64_t v_avail, uint64_t dense_bytes
         return need > (128ull << 20) ? need : (128ull << 20);
     }
     return dense_bytes * 2u > (128ull << 20) ? dense_bytes * 2u : (128ull << 20);
+}
+
+static uint64_t probe_vq_blob_prefix(const ds4_model *m, uint64_t off, uint64_t bytes) {
+    if (!m || bytes < 16u || off > m->size || bytes > m->size - off) return 0ull;
+    uint8_t h16[16];
+    if (m->fd >= 0) {
+        if (pread(m->fd, h16, 16u, (off_t)off) != 16) return 0ull;
+    } else if (m->map) {
+        memcpy(h16, (const uint8_t *)m->map + off, 16u);
+    } else return 0ull;
+    if (!ds4vq_blob_ok(h16, (size_t)bytes)) return 0ull;
+    const uint32_t ne = ds4vq_blob_nexp(h16);
+    const size_t tab_b = (size_t)ne * 3u * 8u;
+    uint64_t *tab = xmalloc(tab_b);
+    bool ok = false;
+    if (m->fd >= 0) ok = pread(m->fd, tab, tab_b, (off_t)(off + 16u)) == (ssize_t)tab_b;
+    else if (m->map) { memcpy(tab, (const uint8_t *)m->map + off + 16u, tab_b); ok = true; }
+    uint64_t min_o = UINT64_MAX;
+    if (ok) {
+        for (uint32_t k = 0; k < ne * 3u; k++)
+            if (tab[k] && tab[k] < bytes && tab[k] < min_o) min_o = tab[k];
+    }
+    free(tab);
+    return min_o < bytes ? min_o : 0ull;
 }
 
 static bool accelerator_solve_tier_plan(const ds4_model *m, ds4_tier_model_spec *spec,
@@ -176,9 +206,15 @@ static bool accelerator_solve_tier_plan(const ds4_model *m, ds4_tier_model_spec 
     if (!has_vq_layers) return true;
 
     spec->n_layer = max_vq_l;
+    for (uint32_t l = 0; l < spec->n_layer; l++) {
+        if (!spec->layer_bytes[l]) continue;
+        spec->layer_prefix_bytes = probe_vq_blob_prefix(m, spec->layer_off[l], spec->layer_bytes[l]);
+        if (spec->layer_prefix_bytes) break;
+    }
     uint64_t vfree = 0, vtotal = 0;
     ds4_gpu_query_vram(&vfree, &vtotal);
 #ifdef __APPLE__
+    const uint64_t pre_gpu_alloc = ds4_gpu_current_allocated_bytes();
     if (ds4_gpu_unified_memory_host() && vtotal > 0) vfree = vtotal;
 #endif
     spec->kv_scratch_bytes = v41_calc_kv_scratch_bytes(vfree > 0 ? vfree : vtotal, spec->dense_bytes);
@@ -196,6 +232,13 @@ static bool accelerator_solve_tier_plan(const ds4_model *m, ds4_tier_model_spec 
     }
     ds4_tier_hw hw;
     ds4_tier_probe_hw(&hw, NULL, vfree, vtotal, ds4_gpu_unified_memory_host());
+#ifdef __APPLE__
+    /* 骨架视图在 core_engine_open 已先驻留 GPU, 加回已占字节避免与 spec->dense_bytes 重复扣除 */
+    if (hw.unified_memory && pre_gpu_alloc > 0 && hw.ram_avail < hw.ram_total) {
+        const uint64_t sum = hw.ram_avail + pre_gpu_alloc;
+        hw.ram_avail = sum < hw.ram_total ? sum : hw.ram_total;
+    }
+#endif
     struct statvfs vfs;
     if (m->fd >= 0 && fstatvfs(m->fd, &vfs) == 0)
         hw.disk_free = (uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize;
@@ -404,7 +447,18 @@ bool accelerator_cache_model_tensors(ds4_backend backend, const ds4_model *m) {
     ds4_tier_model_spec spec;
     ds4_tier_plan plan;
     bool has_vq = false;
-    return accelerator_solve_tier_plan(m, &spec, &plan, &has_vq);
+    if (!accelerator_solve_tier_plan(m, &spec, &plan, &has_vq)) return false;
+    if (has_vq && plan.use_virtual_arena) {
+        uint8_t ltiers[DS4_TIER_MAX_LAYERS];
+        for (uint32_t l = 0; l < plan.n_layer; l++) ltiers[l] = (uint8_t)plan.layer_tier[l];
+        if (!ds4_gpu_tier_init(m->map, m->size, plan.n_layer, spec.n_expert, plan.total_hot_slots,
+                               plan.total_ram_slots, plan.bounce_slots, plan.max_expert_bytes,
+                               plan.preload_ram_all, ltiers, spec.layer_off, spec.layer_bytes)) {
+            fprintf(stderr, "ds4: [分层规划] Metal Strata 专家缓存池初始化失败\n");
+            return false;
+        }
+    }
+    return true;
 }
 #endif
 #endif

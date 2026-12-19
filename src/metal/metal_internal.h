@@ -200,6 +200,8 @@ void ds4_gpu_progress_done(void);
 void ds4_gpu_progress_failed(void);
 void ds4_gpu_model_views_clear(void);
 void ds4_gpu_model_residency_clear(void);
+int ds4_gpu_no_residency(void);
+void ds4_metal_tier_shutdown(void);
 int ds4_gpu_add_model_view_range( const void *model_map, uint64_t model_size, uint64_t map_offset, uint64_t map_size, uint64_t max_tensor_bytes, bool resident, uint64_t *mapped_model_size_out);
 int ds4_gpu_finish_model_views( double t0, uint64_t mapped_model_size, uint64_t display_offset);
 int ds4_gpu_map_model_views( const void *model_map, uint64_t model_size, uint64_t map_offset, uint64_t map_size, uint64_t max_tensor_bytes);

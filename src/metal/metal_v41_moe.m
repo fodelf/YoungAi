@@ -7,7 +7,7 @@
 #include "../common/ds4_fp8.h"
 
 static id<MTLBuffer> g_v41_gr[64];
-static v41_scratch g_vq_h, g_vq_part, g_vq_ys, g_vq_cap, g_vq_perm, g_vq_inv, g_vq_meta;
+static v41_scratch g_vq_h, g_vq_part, g_vq_ys, g_vq_cap, g_vq_perm, g_vq_inv, g_vq_meta, g_vq_smeta;
 static uint32_t g_cap_tok = 0, g_cap_used = 0, g_cap_out = 0;   /* 上一次预填 MoE 的形状(取料对账) */
 
 id<MTLBuffer> v41_gr_buf(uint32_t layer) { return layer < 64u ? g_v41_gr[layer] : nil; }
@@ -93,31 +93,86 @@ static id<MTLBuffer> v41_vq_cbh(const uint8_t *bh, uint64_t blob_bytes) {
     return out;
 }
 
+static id<MTLBuffer> v41_vq_cbh_tier(uint32_t layer) {
+    const uint8_t *vb = NULL;
+    uint64_t cb_off = 0;
+    uint32_t nc = 0;
+    if (!ds4_metal_tier_v3_cb(layer, &vb, &cb_off, &nc) || !vb || !nc) return nil;
+    for (int i = 0; i < g_cbh_n; i++) if (g_cbh[i].key == vb) return g_cbh[i].buf;
+    const size_t n = (size_t)nc * 8u;
+    id<MTLBuffer> out = nil;
+    int ok = 1;
+    for (size_t i = 0; i < n; i++) if ((vb[cb_off + i] & 0x7fu) == 0x7fu) { ok = 0; break; }
+    if (ok) {
+        __fp16 *hb = malloc(n * sizeof(__fp16));
+        if (hb) {
+            for (size_t i = 0; i < n; i++) hb[i] = (__fp16)ds4_e4m3fn_to_f32(vb[cb_off + i]);
+            out = [g_device newBufferWithBytes:hb length:n * sizeof(__fp16) options:MTLResourceStorageModeShared];
+            free(hb);
+        }
+    }
+    if (g_cbh_n < 128) { g_cbh[g_cbh_n].key = vb; g_cbh[g_cbh_n].buf = out; g_cbh_n++; }
+    return out;
+}
+
+static int v41_vq_dispatch_pf_group(id<MTLBuffer> blob, uint64_t inner, id<MTLBuffer> cbh, id<MTLBuffer> gr,
+                                    id<MTLBuffer> h, id<MTLBuffer> ys, id<MTLBuffer> meta, id<MTLBuffer> perm,
+                                    const ds4_gpu_tensor *x, v41_vq_args a, uint32_t ver,
+                                    uint32_t in_dim, uint32_t mid_dim, uint32_t out_dim, uint32_t maxcnt) {
+    if (g_v41_half_prefill && cbh && ver == 3u && (in_dim % 32u) == 0u && (mid_dim % 32u) == 0u && maxcnt > 0u) {
+        id<MTLBuffer> gb = gr ? gr : blob;
+        const int mpp = ds4_gpu_mpp_available() && (in_dim % 64u) == 0u && (mid_dim % 64u) == 0u;
+        for (uint32_t mode = 0; mode < 3u; mode++) {
+            v41_vq_args am = a; am.pad1 = mode;
+            const uint32_t rows = mode == 2u ? out_dim : mid_dim;
+            v41_bind bm[] = { V41_A(am), V41_B(mode == 2u ? ys : h, 0), V41_B(blob, 0), V41_B(meta, 0), V41_B(perm, 0),
+                              mode == 2u ? V41_B(h, 0) : V41_T(x), V41_A(inner), V41_B(cbh, 0), V41_B(gb, 0) };
+            if (!v41_launch(mpp ? "kernel_v41_vq_mpp" : "kernel_v41_vq_mm", bm, 9,
+                            MTLSizeMake(mpp ? (maxcnt + 63u) / 64u : (maxcnt + 31u) / 32u, (rows + 63u) / 64u, a.n_act), MTLSizeMake(128, 1, 1))) return 0;
+        }
+        return 1;
+    }
+    v41_bind b1[] = { V41_A(a), V41_B(h, 0), V41_B(blob, 0), V41_B(meta, 0), V41_B(perm, 0), V41_T(x), V41_A(inner) };
+    if (!v41_launch("kernel_v41_vq_gateup_grp", b1, 7, MTLSizeMake((mid_dim + 7u) / 8u, a.n_act, 1), MTLSizeMake(256, 1, 1))) return 0;
+    v41_bind b2[] = { V41_A(a), V41_B(ys, 0), V41_B(blob, 0), V41_B(meta, 0), V41_B(h, 0), V41_A(inner), gr ? V41_B(gr, 0) : V41_T(NULL) };
+    return v41_launch("kernel_v41_vq_down_grp", b2, 7, MTLSizeMake((out_dim + 7u) / 8u, a.n_act, 1), MTLSizeMake(256, 1, 1));
+}
+
 int ds4_gpu_v41_routed_moe_tensor(ds4_gpu_tensor *out, const void *model_map, uint64_t model_size, uint64_t blob_offset, uint64_t blob_bytes, uint32_t in_dim,
                                   uint32_t mid_dim, uint32_t out_dim, const ds4_gpu_tensor *selected, const ds4_gpu_tensor *weights, uint32_t n_total_expert,
                                   uint32_t n_expert_used, float clamp, const ds4_gpu_tensor *x, uint32_t layer, uint32_t n_tok) {
     if ((!out && n_tok > DS4_V41_GEMV_MAX_TOK) || !selected || !weights || !x || n_tok == 0) return 0;
     if (blob_offset > model_size || blob_bytes > model_size - blob_offset) return 0;
     if ((in_dim % 8u) || (mid_dim % 8u) || (out_dim % 8u)) return 0;
-    const uint8_t *bh = (const uint8_t *)model_map + blob_offset;
-    if (!ds4vq_blob_ok(bh, (size_t)blob_bytes)) {
-        fprintf(stderr, "ds4: [v41-metal] L%u 专家 blob 头不合法(魔数/版本/专家数); 本引擎认 DQVL v%u~v%u\n", layer, DS4VQ_BLOB_VER_MIN, DS4VQ_BLOB_VER_MAX);
-        exit(1);
-    }
-    const uint32_t ver = ds4vq_blob_ver(bh);
+    const int tiered = ds4_metal_tier_layer_active(layer);
     uint64_t inner = 0;
-    id<MTLBuffer> blob = v41_model_buf(model_map, model_size, blob_offset, blob_bytes, &inner, "v41 vq blob");
-    if (!blob) return 0;
+    uint32_t ver = 3u;
+    id<MTLBuffer> blob = nil;
+    id<MTLBuffer> cbh = nil;
+    if (!tiered) {
+        const uint8_t *bh = (const uint8_t *)model_map + blob_offset;
+        if (!ds4vq_blob_ok(bh, (size_t)blob_bytes)) {
+            fprintf(stderr, "ds4: [v41-metal] L%u 专家 blob 头不合法(魔数/版本/专家数); 本引擎认 DQVL v%u~v%u\n", layer, DS4VQ_BLOB_VER_MIN, DS4VQ_BLOB_VER_MAX);
+            exit(1);
+        }
+        ver = ds4vq_blob_ver(bh);
+        blob = v41_model_buf(model_map, model_size, blob_offset, blob_bytes, &inner, "v41 vq blob");
+        if (!blob) return 0;
+        cbh = v41_vq_cbh(bh, blob_bytes);
+    } else {
+        const uint8_t *vb = NULL;
+        cbh = v41_vq_cbh_tier(layer);
+        if (ds4_metal_tier_v3_cb(layer, &vb, NULL, NULL) && vb) ver = ds4vq_blob_ver(vb);
+    }
     id<MTLBuffer> gr = v41_gr_buf(layer);
     v41_vq_args a = { in_dim, mid_dim, out_dim, n_expert_used, ver == 3u ? 1u : 0u, gr ? 1u : 0u, n_tok, 0, clamp, 0, 0, 0 };
-    id<MTLBuffer> cbh = v41_vq_cbh(bh, blob_bytes);
     a.pad0 = cbh && n_tok <= DS4_V41_GEMV_MAX_TOK ? 1u : 0u;   /* 解码核: 1 = 用 f16 层码本 */
-    if (n_tok <= DS4_V41_GEMV_MAX_TOK) {
+    if (n_tok <= DS4_V41_GEMV_MAX_TOK && (!tiered || (uint64_t)n_tok * n_expert_used <= ds4_metal_tier_max_batch())) {
+        if (tiered && !ds4_metal_tier_prepare_decode(layer, selected, n_tok, n_expert_used, &blob, &inner, NULL)) return 0;
         const uint64_t np = (uint64_t)n_tok * n_expert_used;
         id<MTLBuffer> h = v41_grow(&g_vq_h, np * mid_dim * 4, "v41 vq h"), part = v41_grow(&g_vq_part, np * out_dim * 4, "v41 vq partial");
         if (!h || !part) return 0;
         v41_bind b1[] = { V41_A(a), V41_B(h, 0), V41_B(blob, 0), V41_T(selected), V41_T(x), V41_A(inner), cbh ? V41_B(cbh, 0) : V41_B(blob, 0) };
-        /* 12 位码号快路(kernel_v41_vq_*_q12): 要 f16 层码本、x 进得了核的行宽上限; 核内再逐矩阵判对齐, 不合就退回原行点积 */
         const int q12 = cbh && in_dim <= 6144u && mid_dim <= 6144u;
         if (!v41_launch(q12 ? "kernel_v41_vq_gateup_q12" : "kernel_v41_vq_gateup", b1, 7,
                         MTLSizeMake(q12 ? (mid_dim + 31u) / 32u : (mid_dim + 7u) / 8u, (NSUInteger)np, 1), MTLSizeMake(256, 1, 1))) return 0;
@@ -135,29 +190,37 @@ int ds4_gpu_v41_routed_moe_tensor(ds4_gpu_tensor *out, const void *model_map, ui
     if (s.nv == 0) return v41_fill_u32(out, 0, (uint64_t)n_tok * out_dim, 0u);
     id<MTLBuffer> h = v41_grow(&g_vq_h, (uint64_t)s.nv * mid_dim * 4, "v41 vq h"), ys = v41_grow(&g_vq_ys, (uint64_t)s.nv * out_dim * 4, "v41 vq ys");
     if (!h || !ys) return 0;
-    a.n_act = s.nact;
-    /* 预填、推理路: 按专家分组的 half 矩阵乘(metal/v41_vq_mm.metal; Metal 4 有 TensorOps 时走 matmul2d 版)。要 v3 + f16 层码本 + 维度对齐;
-     * 训练原语留在下面的 f32 分组核(见 ds4_gpu_v41_set_half_prefill)。 */
-    if (g_v41_half_prefill && cbh && ver == 3u && (in_dim % 32u) == 0u && (mid_dim % 32u) == 0u && s.maxcnt > 0u) {
-        id<MTLBuffer> gb = gr ? gr : blob;
-        const int mpp = ds4_gpu_mpp_available() && (in_dim % 64u) == 0u && (mid_dim % 64u) == 0u;
-        for (uint32_t mode = 0; mode < 3u; mode++) {   /* 0 gate, 1 up(就地 swiglu), 2 down */
-            v41_vq_args am = a; am.pad1 = mode;
-            const uint32_t rows = mode == 2u ? out_dim : mid_dim;
-            v41_bind bm[] = { V41_A(am), V41_B(mode == 2u ? ys : h, 0), V41_B(blob, 0), V41_B(s.meta, 0), V41_B(s.perm, 0),
-                              mode == 2u ? V41_B(h, 0) : V41_T(x), V41_A(inner), V41_B(cbh, 0), V41_B(gb, 0) };
-            if (!v41_launch(mpp ? "kernel_v41_vq_mpp" : "kernel_v41_vq_mm", bm, 9,
-                            MTLSizeMake(mpp ? (s.maxcnt + 63u) / 64u : (s.maxcnt + 31u) / 32u, (rows + 63u) / 64u, s.nact), MTLSizeMake(128, 1, 1))) return 0;
+    if (!tiered) {
+        a.n_act = s.nact;
+        if (!v41_vq_dispatch_pf_group(blob, inner, cbh, gr, h, ys, s.meta, s.perm, x, a, ver, in_dim, mid_dim, out_dim, s.maxcnt)) return 0;
+    } else {
+        const uint32_t *mh = (const uint32_t *)[s.meta contents];
+        const uint32_t max_b = ds4_metal_tier_max_batch();
+        if (max_b == 0u) return 0;
+        if (s.nact <= max_b) {
+            if (!ds4_metal_tier_prepare_prefill(layer, mh, mh + 2u * s.nact, s.nact, 0, &blob, &inner, NULL)) return 0;
+            a.n_act = s.nact;
+            if (!v41_vq_dispatch_pf_group(blob, inner, cbh, gr, h, ys, s.meta, s.perm, x, a, ver, in_dim, mid_dim, out_dim, s.maxcnt)) return 0;
+        } else {
+            id<MTLBuffer> smeta = v41_grow(&g_vq_smeta, (uint64_t)max_b * 12u + 12u, "v41 vq sub meta");
+            if (!smeta) return 0;
+            uint32_t *sm = (uint32_t *)[smeta contents];
+            for (uint32_t i0 = 0u; i0 < s.nact; i0 += max_b) {
+                const uint32_t bn = (s.nact - i0 < max_b) ? (s.nact - i0) : max_b;
+                if (!ds4_metal_tier_prepare_prefill(layer, mh + i0, mh + 2u * s.nact + i0, bn, i0 > 0u, &blob, &inner, NULL)) return 0;
+                uint32_t bmax = 0u;
+                for (uint32_t k = 0u; k < bn; k++) {
+                    sm[k] = mh[i0 + k];
+                    sm[bn + k] = mh[s.nact + i0 + k];
+                    sm[2u * bn + k] = mh[2u * s.nact + i0 + k];
+                    if (sm[2u * bn + k] > bmax) bmax = sm[2u * bn + k];
+                }
+                a.n_act = bn;
+                if (!v41_vq_dispatch_pf_group(blob, inner, cbh, gr, h, ys, smeta, s.perm, x, a, ver, in_dim, mid_dim, out_dim, bmax)) return 0;
+            }
         }
-        v41_bind b3m[] = { V41_A(a), V41_T(out), V41_B(ys, 0), V41_B(s.inv, 0), V41_T(weights) };
-        if (!v41_launch("kernel_v41_vqp_reduce", b3m, 5, MTLSizeMake((out_dim + 255u) / 256u, n_tok, 1), MTLSizeMake(256, 1, 1))) return 0;
-        g_cap_tok = n_tok; g_cap_used = n_expert_used; g_cap_out = out_dim;
-        return 1;
     }
-    v41_bind b1[] = { V41_A(a), V41_B(h, 0), V41_B(blob, 0), V41_B(s.meta, 0), V41_B(s.perm, 0), V41_T(x), V41_A(inner) };
-    if (!v41_launch("kernel_v41_vq_gateup_grp", b1, 7, MTLSizeMake((mid_dim + 7u) / 8u, s.nact, 1), MTLSizeMake(256, 1, 1))) return 0;
-    v41_bind b2[] = { V41_A(a), V41_B(ys, 0), V41_B(blob, 0), V41_B(s.meta, 0), V41_B(h, 0), V41_A(inner), gr ? V41_B(gr, 0) : V41_T(NULL) };
-    if (!v41_launch("kernel_v41_vq_down_grp", b2, 7, MTLSizeMake((out_dim + 7u) / 8u, s.nact, 1), MTLSizeMake(256, 1, 1))) return 0;
+    a.n_act = s.nact;
     v41_bind b3[] = { V41_A(a), V41_T(out), V41_B(ys, 0), V41_B(s.inv, 0), V41_T(weights) };
     if (!v41_launch("kernel_v41_vqp_reduce", b3, 5, MTLSizeMake((out_dim + 255u) / 256u, n_tok, 1), MTLSizeMake(256, 1, 1))) return 0;
     g_cap_tok = n_tok; g_cap_used = n_expert_used; g_cap_out = out_dim;

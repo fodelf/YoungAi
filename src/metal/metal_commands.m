@@ -156,6 +156,7 @@ void ds4_gpu_cleanup(void) {
             g_batch_cb = nil;
         }
         (void)ds4_gpu_wait_pending_command_buffers("cleanup");
+        ds4_metal_tier_shutdown();
         [g_transient_buffers removeAllObjects];
         g_tp_event = nil;
         g_tp_event_value = 0;

@@ -61,6 +61,7 @@ typedef struct {
     int      mtp_mode;            /* 0=关, 1=自动按收益判, 2=强制开 */
     uint64_t kv_scratch_bytes;    /* 运行期 KV + 激活暂存预留 */
     uint64_t engram_bytes;        /* 外部 engram 表总字节(no_engram 或 V4 为 0) */
+    uint64_t layer_prefix_bytes;  /* 单层 DQVL blob 前缀(头+槽表+常驻码本)上限, 0=按 64 KiB 估算 */
     uint64_t layer_bytes[DS4_TIER_MAX_LAYERS];
     uint64_t layer_off[DS4_TIER_MAX_LAYERS];
 } ds4_tier_model_spec;

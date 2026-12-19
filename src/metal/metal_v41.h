@@ -57,4 +57,15 @@ id<MTLBuffer> v41_gr_buf(uint32_t layer);
 typedef struct { uint32_t nv, nact, npair, maxcnt; id<MTLBuffer> perm, inv, meta; } v41_vq_sort;
 int v41_vq_sort_pairs(const ds4_gpu_tensor *selected, uint32_t n_tok, uint32_t K, uint32_t n_total_expert, v41_vq_sort *out);
 
+/* Apple Silicon Strata 虚拟专家缓存池(实现在 metal_tier_cache.m) */
+int ds4_metal_tier_layer_active(uint32_t layer);
+uint32_t ds4_metal_tier_max_batch(void);
+int ds4_metal_tier_v3_cb(uint32_t layer, const uint8_t **vblob_out, uint64_t *cb_off_out, uint32_t *nc_out);
+int ds4_metal_tier_prepare_decode(uint32_t layer, const ds4_gpu_tensor *sel, uint32_t n_tok, uint32_t k_used,
+                                  id<MTLBuffer> __autoreleasing *arena_out, uint64_t *blob_off_out,
+                                  uint32_t *max_nc_out);
+int ds4_metal_tier_prepare_prefill(uint32_t layer, const uint32_t *exps, const uint32_t *cnts, uint32_t n_exps,
+                                   int need_sync, id<MTLBuffer> __autoreleasing *arena_out, uint64_t *blob_off_out,
+                                   uint32_t *max_nc_out);
+
 #endif /* DS4_METAL_V41_H */

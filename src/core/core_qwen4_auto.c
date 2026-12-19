@@ -259,7 +259,10 @@ uint32_t qwen4_clamp_chunk_for_mem(const ds4_model *m, uint32_t ck, uint32_t ctx
     const uint64_t ws = ds4_gpu_recommended_max_working_set_bytes();
     if (ws == 0u || ck <= 64u) return ck;
     const ds4_qwen4_cfg *c = &g_ds4_qwen4;
-    const uint64_t model_b = (m && m->size > m->tensor_data_pos) ? (m->size - m->tensor_data_pos) : 0ull;
+    const ds4_tier_plan *tp = ds4_tier_active_plan();
+    const uint64_t model_b = (tp && tp->use_virtual_arena)
+        ? (tp->vram_dense_bytes + tp->vram_layers_bytes + tp->vram_arena_bytes)
+        : ((m && m->size > m->tensor_data_pos) ? (m->size - m->tensor_data_pos) : 0ull);
     uint64_t n_lin = 0u;
     for (uint32_t il = 0u; il < DS4_N_LAYER; il++) {
         if (((int)il + 1) % c->full_interval != 0) n_lin++;
