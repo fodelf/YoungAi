@@ -218,6 +218,8 @@ bool ds4_update_finish_staged(char *const *argv, bool relaunch) {
             rm_rf_path(g_staged_path);
             return false;
         }
+        const char *pk_av[] = { "/usr/bin/pkill", "-x", "ds4-server", NULL };
+        run_wait_argv(pk_av);
         if (relaunch) {
             const char *open_av[] = { "/usr/bin/open", "-n", g_staged_target, NULL };
             run_wait_argv(open_av);

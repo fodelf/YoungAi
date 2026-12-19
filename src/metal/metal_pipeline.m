@@ -82,13 +82,15 @@ id<MTLComputePipelineState> ds4_gpu_get_pipeline(
     id<MTLFunction> fn = [g_library newFunctionWithName:name];
     if (!fn) {
         fprintf(stderr, "ds4: Metal %s function not found\n", function_name);
+        ds4_v41_set_error("Metal %s function not in library", function_name);
         return nil;
     }
 
     id<MTLComputePipelineState> pipeline = [g_device newComputePipelineStateWithFunction:fn error:&error];
     if (!pipeline) {
-        fprintf(stderr, "ds4: Metal %s pipeline failed: %s\n",
-                function_name, [[error localizedDescription] UTF8String]);
+        const char *desc = error ? [[error localizedDescription] UTF8String] : "unknown";
+        fprintf(stderr, "ds4: Metal %s pipeline failed: %s\n", function_name, desc);
+        ds4_v41_set_error("Metal %s pipeline failed: %s", function_name, desc);
         return nil;
     }
 
