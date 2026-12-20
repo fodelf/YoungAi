@@ -119,7 +119,7 @@ bool tr_pick_read(char *g, size_t gn, char *z, size_t zn, char *extra[], int max
 /* model_train_job.c: 训练作业线程(一次一条) */
 typedef enum { TR_JOB_NONE, TR_JOB_STOP_MODEL, TR_JOB_TRAIN, TR_JOB_GATE, TR_JOB_RESTART } tr_job_phase;
 typedef struct { bool active; tr_job_phase phase; pid_t child; char run[256]; } tr_job_info;   /* run = 训练目录名(kd-…) */
-bool tr_job_train(const char *title, const char *data_rel, const char *epochs, const char *layers, const char *lr, const char *extra, int model_port, char *err, size_t errn);
+bool tr_job_train(const char *gguf_rel, const char *title, const char *data_rel, const char *epochs, const char *layers, const char *lr, const char *extra, int model_port, char *err, size_t errn);
 bool tr_job_stop(char *err, size_t errn);      /* 杀正在跑的 ./ds4; 作业线程收到后照样把模型装回来 */
 void tr_job_status(tr_job_info *out);
 bool tr_job_owns(const char *run_dir_abs);     /* 这趟目录是正在跑的作业的(记录页判 running 用: 门阶段 train.out 不动, 只看文件时间会误判"没选轮") */

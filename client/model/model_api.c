@@ -95,20 +95,26 @@ static int api_status(ds4_buf *out, int serving, int port) {
 
 /* 发车: 参数白名单 → 作业线程(model_train_job.c: 先停模型子进程, 训完再装回来) */
 static int api_launch(const tr_req *rq, ds4_buf *out, int serving, int port) {
-    char err[256] = "", a1[TR_PATH], a2[64], a3[64], a4[64], a5[512], title[256] = "";
-    struct stat st; char abs[TR_PATH + 64];
+    char err[256] = "", a1[TR_PATH], a2[64], a3[64], a4[64], a5[512], title[256] = "", gguf[TR_PATH] = "";
+    struct stat st, mst; char abs[TR_PATH + 64], mabs[TR_PATH * 2 + 8];
     bool ok = false;
     if (serving) return reply(out, false, "这是模型子进程; 发车要从主进程 ds4-train 的页面操作", 409);
     tr_body_get(rq, "data", a1, sizeof a1); tr_body_get(rq, "epochs", a2, sizeof a2); tr_body_get(rq, "layers", a3, sizeof a3);
     tr_body_get(rq, "lr", a4, sizeof a4); tr_body_get(rq, "extra", a5, sizeof a5);
+    if (!tr_body_get(rq, "gguf", gguf, sizeof gguf) || !gguf[0]) tr_body_get(rq, "model", gguf, sizeof gguf);
     if (!tr_body_get(rq, "title", title, sizeof title) || !title[0]) tr_body_get(rq, "name", title, sizeof title);
     char *ts = title; while (*ts == ' ' || *ts == '\t') ts++;
     size_t tl = strlen(ts); while (tl && (ts[tl - 1] == ' ' || ts[tl - 1] == '\t')) ts[--tl] = 0;
     snprintf(abs, sizeof abs, "%.900s/%.100s", tr_root, a1);
-    if (!a1[0] || !tr_clean(a1, "._/-") || strstr(a1, "..") || stat(abs, &st)) snprintf(err, sizeof err, "料路径不合法或不存在: %s", a1);
+    const size_t gl = strlen(gguf);
+    const bool bad_gguf = gguf[0] && (gl <= 10 || strncmp(gguf, "gguf/", 5) || strcmp(gguf + gl - 5, ".gguf") ||
+        !tr_clean(gguf, "._/-") || strstr(gguf, "..") ||
+        snprintf(mabs, sizeof mabs, "%s/%s", tr_root, gguf) >= (int)sizeof mabs || lstat(mabs, &mst) || !S_ISREG(mst.st_mode));
+    if (bad_gguf) snprintf(err, sizeof err, "所选模型不存在或路径不合法: %s", gguf);
+    else if (!a1[0] || !tr_clean(a1, "._/-") || strstr(a1, "..") || stat(abs, &st)) snprintf(err, sizeof err, "料路径不合法或不存在: %s", a1);
     else if (!tr_clean(a2, "") || !tr_clean(a3, "-") || !tr_clean(a4, ".-") || !tr_clean(a5, "=,._-/")) snprintf(err, sizeof err, "参数只许字母数字与 . - / = ,");
     else if (!tr_valid_title(ts)) snprintf(err, sizeof err, "训练名称不合法或过长");
-    else ok = tr_job_train(ts, a1, a2[0] ? a2 : "3", a3[0] ? a3 : "0-39", a4[0] ? a4 : "2e-4", a5, TR_MODEL_PORT(port), err, sizeof err);
+    else ok = tr_job_train(gguf, ts, a1, a2[0] ? a2 : "3", a3[0] ? a3 : "0-39", a4[0] ? a4 : "2e-4", a5, TR_MODEL_PORT(port), err, sizeof err);
     ds4_buf_printf(out, "{\"ok\":%s,\"error\":", ok ? "true" : "false"); ds4_json_escape(out, err); ds4_buf_putc(out, '}');
     return ok ? 200 : strstr(err, "在跑") || strstr(err, "正在") ? 409 : 400;
 }
@@ -138,6 +144,14 @@ static unsigned rebuild_text_jsonl(const char *dir) {
     return n;
 }
 
+static void ensure_dir_p(const char *dir) {
+    char tmp[TR_PATH + 320]; snprintf(tmp, sizeof tmp, "%s", dir);
+    const size_t rlen = strlen(tr_root);
+    char *s = (!strncmp(tmp, tr_root, rlen) && tmp[rlen] == '/') ? tmp + rlen + 1 : tmp + 1;
+    for (; *s; s++) if (*s == '/') { *s = 0; mkdir(tmp, 0755); *s = '/'; }
+    mkdir(tmp, 0755);
+}
+
 /* 上传(原始体): kind=jsonl → $datad/<name>(逐行校验是带 messages 或 text 的 JSON 对象); kind=doc → $datad/<dir>/chunks/<name>.txt(文档: 同时重写原文料 <dir>.text.jsonl) */
 static int api_upload(const tr_req *rq, ds4_buf *out) {
     char kind[16], name[256], dir[256], err[300] = "";
@@ -145,6 +159,7 @@ static int api_upload(const tr_req *rq, ds4_buf *out) {
     if (!rq->body || !rq->body_len) return reply(out, false, "空文件", 400);
     if (rq->body_len > TR_UPLOAD_MAX) return reply(out, false, "超过 256 MB", 400);
     if (!name[0] || !tr_clean(name, "._-") || strstr(name, "..")) return reply(out, false, "文件名只许字母数字与 . _ -", 400);
+    ensure_dir_p(tr_datad);
     char path[TR_PATH + 600];
     if (!strcmp(kind, "jsonl")) {
         const size_t L = strlen(name);

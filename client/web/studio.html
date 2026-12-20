@@ -1228,8 +1228,10 @@
       <div class="train-grid" id="train-grid">
         <div class="cfg">
           <div class="card sec">
-            <div class="card-title" style="margin:0" data-i18n="t_name">训练名称</div>
-            <input id="train-name" data-i18n-ph="t_name_ph" maxlength="120" spellcheck="false">
+            <div class="card-title" style="margin:0" data-i18n="t_model">基座模型</div>
+            <select id="train-model"></select>
+            <a class="lnk" data-goto="models" id="train-model-dl" data-i18n="t_dl_model" style="display:none">前往模型页下载 →</a>
+            <label class="f"><span data-i18n="t_name">训练名称</span><input id="train-name" data-i18n-ph="t_name_ph" maxlength="120" spellcheck="false"></label>
           </div>
           <div class="card sec">
             <div class="card-title" style="margin:0" data-i18n="t_dataset">数据集</div>
@@ -1606,7 +1608,7 @@ const I18N = {
     eng_train_gate: "训练中 · 评估结果", eng_training: "训练中", eng_handover: "交接中", eng_train_sub: "训练结束后自动恢复模型",
     eng_lobby: "模型未启动", eng_lobby_sub: "可直接开启训练或先启动模型", eng_avail: " · 可用 {0} GB",
     fail: "失败: {0}", not_sent: "请求没发出去: {0}", load_started: "正在启动模型(约 1~2 分钟)",
-    pick_data_first: "先选数据集, 或去语料页上传", train_started: "已开始训练", stop_confirm: "停止训练? 停止后会自动恢复对话模型。", stopped_toast: "已停止, 模型稍后自动恢复",
+    pick_model_first: "请先选择一个已下载的模型", pick_data_first: "先选数据集, 或去语料页上传", train_started: "已开始训练", stop_confirm: "停止训练? 停止后会自动恢复对话模型。", stopped_toast: "已停止, 模型稍后自动恢复",
     st_running: "进行中", st_done: "完成", st_nopick: "已保存 · 未选用", st_failed: "失败", st_stopped: "已停",
     ph_gate: "评估效果", ph_pick: "保存结果", ph_probe: "生成验证", ph_teacher: "准备缓存", ph_step0: "初始评估", ph_train: "训练中", ph_load: "准备模型",
     dur_hm: "{0} 小时 {1} 分", dur_ms: "{0} 分 {1} 秒", dur_s: "{0} 秒",
@@ -1617,7 +1619,8 @@ const I18N = {
     c_loss: "训练损失变化曲线", c_eval: "验证变化曲线",
     ep_title: "各轮效果评估", ep_n: "轮次", ep_gain: "较上轮变化", ep_gate: "综合评估",
     pane_probe: "效果示例", pane_log: "日志",
-    t_name: "训练名称", t_name_ph: "训练-时间戳", t_name_def: "训练-{0}",
+    t_model: "基座模型", t_model_none: "暂无已下载模型", t_dl_model: "前往模型页下载 →",
+    t_name: "训练名称", t_name_ph: "模型-时间戳", t_name_fallback: "训练",
     t_dataset: "数据集", t_manage: "上传或管理语料 →", t_hparams: "参数设置", t_epochs: "轮数", t_lr: "学习率", t_layers: "训练层范围", t_extra: "附加参数", t_adv: "高级选项",
     t_start: "开始训练", t_stop: "停止训练", t_note: "开始训练前会自动暂停对话模型，训练完成后自动恢复运行，并自动挑选效果最好的一轮保存。",
     d_drop: "拖文件到这里, 或点击选择",
@@ -1834,7 +1837,7 @@ const I18N = {
     eng_train_gate: "Training · evaluating", eng_training: "Training", eng_handover: "Handing over", eng_train_sub: "Model resumes when training ends",
     eng_lobby: "Model not started", eng_lobby_sub: "Start the model or begin training", eng_avail: " · {0} GB free",
     fail: "Failed: {0}", not_sent: "Request not sent: {0}", load_started: "Starting model (about 1–2 min)",
-    pick_data_first: "Pick a dataset first, or upload one on the Data page", train_started: "Training started", stop_confirm: "Stop training? The model restarts automatically afterwards.", stopped_toast: "Stopped; the model will restart shortly",
+    pick_model_first: "Select a downloaded model first", pick_data_first: "Pick a dataset first, or upload one on the Data page", train_started: "Training started", stop_confirm: "Stop training? The model restarts automatically afterwards.", stopped_toast: "Stopped; the model will restart shortly",
     st_running: "Running", st_done: "Done", st_nopick: "Saved · not selected", st_failed: "Failed", st_stopped: "Stopped",
     ph_gate: "Evaluating", ph_pick: "Saving", ph_probe: "Validating", ph_teacher: "Preparing data", ph_step0: "Baseline eval", ph_train: "Training", ph_load: "Loading",
     dur_hm: "{0} h {1} min", dur_ms: "{0} min {1} s", dur_s: "{0} s",
@@ -1845,7 +1848,8 @@ const I18N = {
     c_loss: "Training loss", c_eval: "Validation loss",
     ep_title: "Epoch evaluation", ep_n: "Epoch", ep_gain: "Change vs prev", ep_gate: "Summary",
     pane_probe: "Sample outputs", pane_log: "Log",
-    t_name: "Training name", t_name_ph: "Train-timestamp", t_name_def: "Train-{0}",
+    t_model: "Base model", t_model_none: "No downloaded models", t_dl_model: "Download a model →",
+    t_name: "Training name", t_name_ph: "Model-timestamp", t_name_fallback: "Train",
     t_dataset: "Dataset", t_manage: "Upload or manage data →", t_hparams: "Parameters", t_epochs: "Epochs", t_lr: "Learning rate", t_layers: "Layers", t_extra: "Extra flags", t_adv: "Advanced options",
     t_start: "Start training", t_stop: "Stop training", t_note: "Training temporarily pauses the chat model and restarts it afterwards, automatically saving the best epoch.",
     d_drop: "Drop files here, or click to choose",
@@ -2114,7 +2118,7 @@ function showTab(tab) {
   $("page-hint").textContent = I18N.zh["hint_" + tab] ? t("hint_" + tab) : (I18N.zh["hint_" + viewTab] ? t("hint_" + viewTab) : "");
   syncShell(tab);
   if (typeof renderProjBar === "function") renderProjBar();
-  if (tab === "train") { if (!trainNameDirty) resetTrainName(false); loadDetail(); if (detail) { drawLoss(detail); drawEval(detail); } if (isApp() && !trainPane) setTrainPane(training() || runs.length ? "prog" : "cfg"); }
+  if (tab === "train") { renderTrainModels(); if (!trainNameDirty) resetTrainName(false); loadDetail(); if (detail) { drawLoss(detail); drawEval(detail); } if (isApp() && !trainPane) setTrainPane(training() || runs.length ? "prog" : "cfg"); }
   if (tab === "data") loadData();
   if (tab === "runs") renderRuns();
   if (tab === "results") loadResults(true);
@@ -2461,7 +2465,7 @@ async function poll() {
     if (["train", "data", "runs"].includes(curTab()) || curTab() === "chat") await loadDetail();
     if (curTab() === "results" && !resBusy) loadResults(false);
     if (curTab() === "models" || st.downloading || !mdata) loadModels();   /* 下载中也拉: 侧栏"模型"旁的百分比要跟着走 */
-    else if (curTab() === "chat") loadModels(true);   /* 聊天页的侧车下拉与切换状态 */
+    else if (curTab() === "chat" || curTab() === "train") loadModels(true);   /* 聊天页的侧车下拉与训练页的已下载模型列表 */
     loadProjects(); loadSessions(); if (curTab() === "tasks") loadTasks(); presenceBeat();   /* 对话列表在侧栏、每页都看得见 */
   } catch (e) { status = null; failCount++; renderEngine(); }
 }
@@ -2479,22 +2483,54 @@ $("btn-load").onclick = $("btn-load2").onclick = () => {
   if (mdata.pick && mdata.pick.gguf) { act("/api/train/serve", {}, t("load_started"), 2); return; }
   loadModel(mdata.local[0].path);
 };
-let trainNameDirty = false;
+let trainNameDirty = false, trainModelKey = "";
 function trainStamp() {
   const d = new Date(), p = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
-function defaultTrainName() { return t("t_name_def", trainStamp()); }
+function defaultTrainName() {
+  const m = $("train-model") ? $("train-model").value : "";
+  const prefix = m ? prettyModelName(m) : t("t_name_fallback");
+  return `${prefix}-${trainStamp()}`;
+}
 function resetTrainName(clearDirty) {
   if (clearDirty) trainNameDirty = false;
   const el = $("train-name");
   if (el) el.value = defaultTrainName();
 }
+function renderTrainModels() {
+  const sel = $("train-model"), dl = $("train-model-dl");
+  if (!sel) return;
+  const local = mdata && Array.isArray(mdata.local) ? mdata.local : [];
+  const key = lang + "|" + local.map(m => m.path).join("|");
+  if (key === trainModelKey) return;
+  trainModelKey = key;
+  const prev = sel.value;
+  sel.replaceChildren();
+  if (!local.length) {
+    const o = node("option", null, t("t_model_none")); o.value = ""; sel.appendChild(o);
+    sel.disabled = true; if (dl) dl.style.display = "";
+  } else {
+    sel.disabled = false; if (dl) dl.style.display = "none";
+    local.forEach(m => { const o = node("option", null, prettyModelName(m.path)); o.value = m.path; sel.appendChild(o); });
+    const saved = lsGet("young.studio.train_model", "");
+    const cands = [prev, saved, mdata && mdata.loaded && mdata.loaded.gguf, mdata && mdata.pick && mdata.pick.gguf, local[0].path];
+    const pick = cands.find(v => v && local.some(m => m.path === v)) || local[0].path;
+    sel.value = pick;
+  }
+  if (sel.value !== prev && !trainNameDirty) resetTrainName(false);
+}
+$("train-model").onchange = () => {
+  lsSet("young.studio.train_model", $("train-model").value);
+  if (!trainNameDirty) resetTrainName(false);
+};
 $("train-name").addEventListener("input", () => { trainNameDirty = !!$("train-name").value.trim(); });
-$("btn-train").onclick = () => { if (!$("data").value) { toast(t("pick_data_first"), true); return; }
+$("btn-train").onclick = () => {
+  if (!$("train-model").value) { toast(t("pick_model_first"), true); return; }
+  if (!$("data").value) { toast(t("pick_data_first"), true); return; }
   const title = $("train-name").value.trim() || defaultTrainName();
   const ex = [$("extra").value.trim(), $("evalf").value ? "eval=" + $("evalf").value : ""].filter(Boolean).join(",");
-  act("/api/train/start", { title, data: $("data").value, epochs: $("epochs").value, layers: $("layers").value, lr: $("lr").value, extra: ex }, t("train_started"), 1)
+  act("/api/train/start", { gguf: $("train-model").value, title, data: $("data").value, epochs: $("epochs").value, layers: $("layers").value, lr: $("lr").value, extra: ex }, t("train_started"), 1)
     .then(ok => { if (ok) { resetTrainName(true); setTrainPane("prog"); } }); };   /* app 外壳: 发车后切到进度段看它跑 */
 $("btn-stop").onclick = async () => { if (await ask(t("stop_confirm"), true, t("ask_stop"))) act("/api/train/stop", {}, t("stopped_toast"), 2); };
 
@@ -4930,7 +4966,7 @@ async function loadModels(light) {
     }
     mdata = light && mdata ? Object.assign({}, mdata, r) : r;
   } catch (e) { return; }
-  noteAutoReload(); renderPlug();
+  noteAutoReload(); renderPlug(); renderTrainModels();
   const hubs = mdata.hubs && mdata.hubs.length ? mdata.hubs : (mdata.hub ? [mdata.hub] : []);
   const ah = hubs.find(x => x.downloading) || null;
   if (ah) {
@@ -5326,9 +5362,10 @@ window.addEventListener("keydown", e => { if (askDone && e.key === "Escape") { e
 function setLang(next) {
   lang = next === "en" ? "en" : "zh";
   try { localStorage.setItem(LS_LANG, lang); } catch (_) {}
-  applyI18n(); applyTheme(getTheme()); resetTrainName(false); authRender(); showTab(curTab() || "chat"); renderEngine(); renderRuns(); renderChat(); renderSessions(); renderProjBar(); if (diffOpen) renderDiffPane(); devNote();
+  applyI18n(); applyTheme(getTheme()); renderTrainModels(); resetTrainName(false); authRender(); showTab(curTab() || "chat"); renderEngine(); renderRuns(); renderChat(); renderSessions(); renderProjBar(); if (diffOpen) renderDiffPane(); devNote();
   if (detail) renderDetail();
   if (resultsData) renderResults(true);
+  renderTrainModels();
   if (!trainNameDirty) resetTrainName(false);
   if (dataCache) loadData();
   if (mdata) { renderPlug(); if (curTab() === "models") renderModels(); }
@@ -5753,7 +5790,7 @@ $("cert-del").onclick = async () => {
 /* ---------------- 起 ---------------- */
 /* PWA: 注册 web/sw.js(缓存策略见该文件头)。只有 https 或 localhost 才让注册(isSecureContext); 局域网 http 打开时跳过, 页面照常用 */
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(e => console.warn("service worker 没注册上:", e));
-applyI18n(); applyTheme(getTheme()); resetTrainName(false);
+applyI18n(); applyTheme(getTheme()); renderTrainModels(); resetTrainName(false);
 if ($("app-bar") && (window.__YOUNG_CLIENT__ || window.__DS4_CLIENT__) && (window.__YOUNG_CLIENT__ || window.__DS4_CLIENT__).platform === "macos") {
   $("app-bar").addEventListener("mousedown", e => {
     if (e.button !== 0 || e.target.closest("button, a, input, select, [role=button]")) return;

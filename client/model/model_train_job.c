@@ -16,8 +16,8 @@
 
 static struct {
     pthread_mutex_t mu; bool active, stop; tr_job_phase phase; pid_t child; int port;
-    char run[256], run_abs[TR_PATH + 320], title[256], data[TR_PATH], epochs[64], layers[64], lr[64], extra[512];
-} g = { PTHREAD_MUTEX_INITIALIZER, false, false, TR_JOB_NONE, 0, 0, "", "", "", "", "", "", "", "" };
+    char run[256], run_abs[TR_PATH + 320], gguf[TR_PATH], title[256], data[TR_PATH], epochs[64], layers[64], lr[64], extra[512];
+} g = { PTHREAD_MUTEX_INITIALIZER, false, false, TR_JOB_NONE, 0, 0, "", "", "", "", "", "", "", "", "" };
 
 static void set_phase(tr_job_phase p, pid_t child) { pthread_mutex_lock(&g.mu); g.phase = p; g.child = child; pthread_mutex_unlock(&g.mu); }
 static int want_stop(void *ud) { (void)ud; pthread_mutex_lock(&g.mu); const bool s = g.stop; pthread_mutex_unlock(&g.mu); return s; }
@@ -77,6 +77,15 @@ static int run_ds4(const char *argv[], const char *out_log, FILE *log) {
     return rc;
 }
 
+static void model_short_name(const char *mdl, char *out, size_t n) {
+    const char *bn = strrchr(mdl, '/'); bn = bn ? bn + 1 : mdl;
+    if (strstr(bn, "DeepSeek-V4.1-Flash-1214")) { snprintf(out, n, "DeepSeek-V4.1-Flash-1214"); return; }
+    if (strstr(bn, "Qwen4-35B-A3B")) { snprintf(out, n, "Qwen4-35B-A3B-1bit"); return; }
+    snprintf(out, n, "%s", bn);
+    size_t l = strlen(out);
+    if (l > 5 && !strcmp(out + l - 5, ".gguf")) out[l - 5] = 0;
+}
+
 static void do_train(const char *mdl, const char *zch, char *const eng[], int neng, FILE *log) {
     char data_abs[TR_PATH + 340], hold[TR_PATH + 64], out[TR_PATH + 320], cfg[TR_PATH + 340], tout[TR_PATH + 340], bud[16];
     snprintf(data_abs, sizeof data_abs, "%s/%s", tr_root, g.data);
@@ -89,9 +98,13 @@ static void do_train(const char *mdl, const char *zch, char *const eng[], int ne
     time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
     snprintf(out, sizeof out, "%s/kd-%s-L%s-lr%s-e%s-%02d%02d%02d%02d", tr_ftd, name, g.layers, g.lr, g.epochs, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
     mkdir(tr_ftd, 0755); mkdir(out, 0755);
-    char use_title[256];
+    char use_title[256], mstem[192];
     if (g.title[0]) snprintf(use_title, sizeof use_title, "%s", g.title);
-    else snprintf(use_title, sizeof use_title, "训练-%04d%02d%02d%02d%02d%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    else {
+        model_short_name(mdl, mstem, sizeof mstem);
+        snprintf(use_title, sizeof use_title, "%s-%04d%02d%02d%02d%02d%02d", mstem[0] ? mstem : "训练",
+                 tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    }
     tr_meta_write(out, use_title, tr_rel(mdl), (zch && zch[0]) ? tr_rel(zch) : "", (long)now);
     pthread_mutex_lock(&g.mu); snprintf(g.run, sizeof g.run, "%s", strrchr(out, '/') + 1); snprintf(g.run_abs, sizeof g.run_abs, "%s", out); pthread_mutex_unlock(&g.mu);
     if (!write_cfg(out, data_abs, hold, log)) return;
@@ -112,10 +125,36 @@ static void *job_thread(void *arg) {
     (void)arg;
     char lp[TR_PATH + 96]; tr_ui_log_path("cycle", lp, sizeof lp);
     FILE *log = fopen(lp, "w");
-    char mdl[TR_PATH * 2], zch[TR_PATH * 2], store[4096], *extra[32], *eng[2]; int neng = 0;
-    if (!tr_pick_read(mdl, sizeof mdl, zch, sizeof zch, extra, 31, store, sizeof store)) tr_logf(log, "★没有 gguf/serve_pick.txt: 先在模型页选一套并加载(训练用的 ①② 就是它)★");
-    else {
+    char pmdl[TR_PATH * 2], pzch[TR_PATH * 2], store[4096], *extra[32];
+    const bool has_pick = tr_pick_read(pmdl, sizeof pmdl, pzch, sizeof pzch, extra, 31, store, sizeof store);
+    char mdl[TR_PATH * 2] = "", zch[TR_PATH * 2] = "", eng_buf[TR_PATH * 2 + 32] = "", *eng[2];
+    int neng = 0; bool have_target = false;
+    if (g.gguf[0]) {
+        snprintf(mdl, sizeof mdl, "%s/%s", tr_root, g.gguf);
+        struct stat mst;
+        if (stat(mdl, &mst) == 0 && S_ISREG(mst.st_mode)) {
+            have_target = true;
+            if (has_pick && !strcmp(pmdl, mdl)) {
+                snprintf(zch, sizeof zch, "%s", pzch);
+                for (int i = 0; extra[i]; i++) if (!strcmp(extra[i], "--engram-dir") && extra[i + 1]) { eng[0] = extra[i]; eng[1] = extra[i + 1]; neng = 2; break; }
+            } else {
+                char *sc[TR_MAX_SIDECARS]; const int ns = tr_list_sidecars(mdl, sc, TR_MAX_SIDECARS);
+                int pk = -1;
+                for (int i = 0; i < ns; i++) if (pk < 0 && strstr(sc[i], "restore")) pk = i;
+                if (pk < 0 && ns > 0) pk = 0;
+                if (pk >= 0) snprintf(zch, sizeof zch, "%s", sc[pk]);
+                for (int i = 0; i < ns; i++) free(sc[i]);
+            }
+            if (!neng) {
+                tr_engram_of(mdl, eng_buf, sizeof eng_buf);
+                if (eng_buf[0]) { eng[0] = "--engram-dir"; eng[1] = eng_buf; neng = 2; }
+            }
+        } else tr_logf(log, "★所选模型不存在: %s★", mdl);
+    } else if (has_pick) {
+        have_target = true; snprintf(mdl, sizeof mdl, "%s", pmdl); snprintf(zch, sizeof zch, "%s", pzch);
         for (int i = 0; extra[i]; i++) if (!strcmp(extra[i], "--engram-dir") && extra[i + 1]) { eng[0] = extra[i]; eng[1] = extra[i + 1]; neng = 2; break; }
+    } else tr_logf(log, "★没有选择训练模型，且没有 gguf/serve_pick.txt★");
+    if (have_target) {
         set_phase(TR_JOB_STOP_MODEL, 0);
         tr_model_stop_sync(log);
         static const char *const busy[] = { "young-cli", "young-bench", "young-server", "ds4", "ds4-bench", "ds4-server", "young_quant_run", "ds4quant_run", "zlayer", "v41_amp_run", NULL };
@@ -123,9 +162,11 @@ static void *job_thread(void *arg) {
         for (int i = 0; busy[i]; i++) if (tr_proc_kill(busy[i], 0)) { tr_logf(log, "★机器非空(实例锁): %s 在跑★", busy[i]); idle = false; }
         if (idle && !want_stop(NULL)) do_train(mdl, zch, eng, neng, log);
     }
-    set_phase(TR_JOB_RESTART, 0);
-    tr_logf(log, "模型子进程装回来(按 serve_pick.txt)");
-    tr_model_start_sync(g.port, log);
+    if (has_pick) {
+        set_phase(TR_JOB_RESTART, 0);
+        tr_logf(log, "模型子进程装回来(按 serve_pick.txt)");
+        tr_model_start_sync(g.port, log);
+    }
     pthread_mutex_lock(&g.mu); g.active = false; g.stop = false; g.phase = TR_JOB_NONE; g.child = 0; g.run[0] = 0; g.run_abs[0] = 0; pthread_mutex_unlock(&g.mu);
     if (log) fclose(log);
     return NULL;
@@ -144,9 +185,10 @@ static bool launch(int model_port, char *err, size_t errn) {
     return true;
 }
 
-bool tr_job_train(const char *title, const char *data_rel, const char *epochs, const char *layers, const char *lr, const char *extra, int model_port, char *err, size_t errn) {
+bool tr_job_train(const char *gguf_rel, const char *title, const char *data_rel, const char *epochs, const char *layers, const char *lr, const char *extra, int model_port, char *err, size_t errn) {
     pthread_mutex_lock(&g.mu);
     if (g.active) { pthread_mutex_unlock(&g.mu); snprintf(err, errn, "有训练在跑, 先停它"); return false; }
+    snprintf(g.gguf, sizeof g.gguf, "%s", gguf_rel ? gguf_rel : "");
     snprintf(g.title, sizeof g.title, "%s", title ? title : "");
     snprintf(g.data, sizeof g.data, "%s", data_rel); snprintf(g.epochs, sizeof g.epochs, "%s", epochs); snprintf(g.layers, sizeof g.layers, "%s", layers);
     snprintf(g.lr, sizeof g.lr, "%s", lr); snprintf(g.extra, sizeof g.extra, "%s", extra ? extra : "");

@@ -368,6 +368,9 @@ int studio_models_test(const char *base) {
         CHECKM(tr_valid_title("训练-20261220203143") && !tr_valid_title("bad\nname"), "tr_valid_title");
         CHECKM(tr_call("GET", "/api/train/runs", NULL, 0, &out) == 200 && out.ptr && strstr(out.ptr, "\"title\":\"训练-20261220200001\""), "runs exposes title");
         CHECKM(tr_call("POST", "/api/train/start", "{\"data\":\"quant/data/posttrain/a.jsonl\",\"title\":\"x\\ny\"}", 0, &out) == 400, "start rejects bad title");
+        CHECKM(tr_call("POST", "/api/train/start", "{\"gguf\":\"gguf/m/nope.gguf\",\"data\":\"quant/data/posttrain/a.jsonl\"}", 0, &out) == 400, "start rejects missing gguf");
+        CHECKM(tr_call("POST", "/api/train/start", "{\"gguf\":\"gguf/../etc/passwd.gguf\",\"data\":\"quant/data/posttrain/a.jsonl\"}", 0, &out) == 400, "start rejects dotdot gguf");
+        CHECKM(tr_call("POST", "/api/train/start", "{\"gguf\":\"gguf/m/alias.gguf\",\"data\":\"quant/data/posttrain/a.jsonl\"}", 0, &out) == 400, "start rejects symlink gguf");
 
         char err[256] = "", rg[512], rz[512], rp[512], rc_[512], act_z[TR_PATH * 2 + 8] = "none", act_p[TR_PATH * 2 + 8] = "";
         CHECKM(tr_pick_write(b, scb, NULL, NULL, err, sizeof err), "pick beta bare");

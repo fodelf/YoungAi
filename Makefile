@@ -561,7 +561,7 @@ endif
 # ----------------------------------------------------------------------------
 # 跨平台纯 C 内嵌 WebView 桌面客户端 (client/desktop/)
 # ----------------------------------------------------------------------------
-DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.6.6)
+DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.6.7)
 CLIENT_VER_FLAG := -DDS4_CLIENT_VERSION=\"$(DS4_CLIENT_VERSION)\"
 CLIENT_COMMON_SRCS := client/desktop/client_main.c client/desktop/client_backend.c client/desktop/client_backend_os.c \
                       client/desktop/client_runtime.c client/desktop/client_splash.c client/desktop/client_update.c \
