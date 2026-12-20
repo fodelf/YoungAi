@@ -1,37 +1,38 @@
 # 500 行守卫豁免清单(make linecount 读取; 每行一个仓库相对路径, # 开头是注释)。
 # 收录标准: ①vendored 第三方(不改上游代码) ②单函数/单模板超 500 的显式 EXCEPTION
-# (函数内拆分需真模型逐位闸, 见 fable5.md 重构记录) ③冻结转录(禁改进纪律)。
+# (函数内拆分需真模型逐位闸, 见 docs/logs/fable5.md 重构记录) ③冻结转录(禁改进纪律)。
 # 新增豁免必须带理由注释; "还没来得及拆"不是理由。
 
-# vendored (antirez)
-rax.c
-linenoise.c
+# vendored (antirez / nothings)
+common/third_party/rax.c
+common/third_party/linenoise.c
+common/third_party/stb_image.h
 
 # EXCEPTION: 单函数 >500 行(机械拆分不切函数体; 函数内拆分=后续工序, 需真模型闸)
-src/core/core_gpu_prefill_attn.c
-src/core/core_gpu_decode_layer.c
-src/core/core_engine_open.c
-src/metal/metal_init.m
-src/metal/metal_routed_moe_batch.m
-metal/flash_attn_ext.metal
-src/cuda/cuda_moe_launch.inc.cu
+engine/core/core_gpu_prefill_attn.c
+engine/core/core_gpu_decode_layer.c
+engine/core/core_engine_open.c
+engine/metal/metal_init.m
+engine/metal/metal_routed_moe_batch.m
+engine/metal/shaders/flash_attn_ext.metal
+engine/cuda/cuda_moe_launch.inc.cu
 
 # 冻结转录(上一代放大器解算器, 文件头自述"复现旧战役用, 禁改进")
-gguf-tools/legacy/amp_solve_zc.c
+quant/legacy/amp_solve_zc.c
 
 # GPU 单文件工具惯例(spark-only, 拆分收益低风险高)
-gguf-tools/quantize/vq_em.cu
+quant/quantize/vq_em.cu
 
 # 一次性设计探针(无演进面)
-gguf-tools/amp/hbase.c
+quant/amp/hbase.c
 
 # GPU 单文件工具惯例(续): IQ2_XXS 编码器 CUDA 化, 逐位契约绑 CPU 版
-gguf-tools/quantize/quantize_gpu.cu
+quant/quantize/quantize_gpu.cu
 
 # EXCEPTION: 单函数 >500 行(续)。layer_fwd 是反修的单层前向, 一个函数从头到尾;
 # 2026-08-28 为记录两个隐蔽 bug 的根因(锚索引用了抽格后的 S / bf_fp_routed 生产者守卫
 # 与消费者不对齐)加了必要注释而越线 —— 拆函数体要真模型逐位闸, 是后续工序。
-gguf-tools/amp/ds4quant_run_p7.inc.c
+quant/amp/young_quant_run_p7.inc.c
 
 # vendored (Linux 5.17 drivers/staging/android/ashmem.c, GPL-2.0; 只做 6.17 接口移植, 不改逻辑)
-src/sandbox/phone/ashmem/ashmem.c
+client/sandbox/phone/ashmem/ashmem.c

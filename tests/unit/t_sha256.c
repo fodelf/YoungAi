@@ -1,6 +1,6 @@
 /* t_sha256.c — src/common/ds4_sha256 金标: NIST FIPS 180-2 例、RFC 4231 HMAC 例 2、RFC 7914 §11 的 PBKDF2-HMAC-SHA256 两例。
  * 第二个 PBKDF2 例 8 万轮, 顺带量一下速度(工作台登录用 60 万轮, 按比例折算一次登录要多久)。 */
-#include "ds4_sha256.h"
+#include "young_sha256.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>

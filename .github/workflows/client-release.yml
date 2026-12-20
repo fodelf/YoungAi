@@ -36,28 +36,28 @@ jobs:
           export LD_LIBRARY_PATH="$CUDA_HOME/lib64:${LD_LIBRARY_PATH:-}"
 
           mkdir -p dist
-          make -j"$(nproc)" ds4-train young ds4-phone ds4_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-march=x86-64"
-          ./ds4_client_test
+          make -j"$(nproc)" young-studio young young-phone build/tests/young_client_test DS4_CLIENT_VERSION="$VER" NATIVE_CPU_FLAG="-march=x86-64"
+          ./build/tests/young_client_test
 
-          make -j"$(nproc)" ds4 ds4-server ds4-seg \
+          make -j"$(nproc)" young-cli young-server young-seg \
             CUDA_HOME="$CUDA_HOME" CUDA_ARCH= NATIVE_CPU_FLAG="-march=x86-64-v3" DEBUG_FLAGS= \
             NVCC_ARCH_FLAGS="-gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90" \
-            NVCCFLAGS="-O3 --use_fast_math -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90 -Xcompiler -march=x86-64-v3 -Xcompiler -pthread -I. -default-stream per-thread"
+            NVCCFLAGS="-O3 --use_fast_math -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90 -Xcompiler -march=x86-64-v3 -Xcompiler -pthread -I. -Iengine/include -Icommon -Icommon/webfetch -Icommon/third_party -default-stream per-thread"
 
-          bash gguf-tools/scripts/pack_linux_deb.sh "$VER" amd64 dist
+          bash client/packaging/pack_linux_deb.sh "$VER" amd64 dist
           DEB="dist/YoungAi-${VER}-linux-amd64.deb"
           dpkg-deb -I "$DEB"
           CONTENTS="$(dpkg-deb -c "$DEB")"
-          for req in /opt/young/young /opt/young/ds4-train /opt/young/ds4-server /opt/young/ds4 /opt/young/ds4-seg /opt/young/web/studio.html /opt/young/gguf-tools/scripts/hf_install.sh; do
+          for req in /opt/young/young /opt/young/young-studio /opt/young/young-server /opt/young/young-cli /opt/young/young-seg /opt/young/web/studio.html /opt/young/scripts/hf_install.sh; do
             echo "$CONTENTS" | grep -q "$req" || { echo "Missing in deb: $req"; exit 1; }
           done
 
           # Real read-only deb installation & live HTTP 200 E2E check
           sudo dpkg -i "$DEB"
           /opt/young/young --version
-          /opt/young/ds4 --help >/dev/null
-          /opt/young/ds4-server --help >/dev/null
-          /opt/young/ds4-train --host 127.0.0.1 --port 18099 >/tmp/ds4_train_e2e.log 2>&1 &
+          /opt/young/young-cli --help >/dev/null
+          /opt/young/young-server --help >/dev/null
+          /opt/young/young-studio --host 127.0.0.1 --port 18099 >/tmp/young_studio_e2e.log 2>&1 &
           TPID=$!
           ok=0
           for i in $(seq 1 30); do
@@ -69,7 +69,7 @@ jobs:
           kill "$TPID" 2>/dev/null || true
           wait "$TPID" 2>/dev/null || true
           if [ "$ok" != "1" ]; then
-            cat /tmp/ds4_train_e2e.log || true
+            cat /tmp/young_studio_e2e.log || true
             exit 1
           fi
           sudo dpkg -r young
@@ -96,8 +96,8 @@ jobs:
           VER: ${{ (github.ref_type == 'tag' && github.ref_name) || (inputs.tag != '' && inputs.tag) || 'v0.6.0' }}
         run: |
           make -j"$(nproc)" win-all WIN_CC=gcc WIN_WINDRES=windres DS4_CLIENT_VERSION="$VER"
-          ls -lh young.exe ds4-train.exe ds4-server.exe ds4.exe
-          for f in young.exe ds4-train.exe ds4-server.exe ds4.exe; do
+          ls -lh build/bin/young.exe build/bin/young-studio.exe build/bin/young-server.exe build/bin/young-cli.exe
+          for f in build/bin/young.exe build/bin/young-studio.exe build/bin/young-server.exe build/bin/young-cli.exe; do
             echo "=== $f DLL imports ==="
             objdump -p "$f" | grep -i "DLL Name"
             if objdump -p "$f" | grep -qiE "libwinpthread|libgcc_s"; then
@@ -117,7 +117,7 @@ jobs:
           }
           $verNoV = $env:VER.TrimStart('v')
           $outExe = Join-Path (Get-Location) "dist\YoungAi-$($env:VER)-windows-x64-setup.exe"
-          & $makensis "/DVER=$verNoV" "/DOUTFILE=$outExe" "gguf-tools\scripts\pack_win_nsis.nsi"
+          & $makensis "/DVER=$verNoV" "/DOUTFILE=$outExe" "client\packaging\pack_win_nsis.nsi"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item $outExe | Format-List Name, Length
 
@@ -126,7 +126,7 @@ jobs:
           if ($inst.ExitCode -ne 0) { throw "Silent install failed ($($inst.ExitCode))" }
 
           $appDir = Join-Path $env:LOCALAPPDATA "YoungAi"
-          foreach ($f in @("young.exe", "ds4-train.exe", "ds4-server.exe", "ds4.exe", "web\studio.html", "gguf-tools\scripts\hf_install.ps1", "Uninstall.exe")) {
+          foreach ($f in @("young.exe", "young-studio.exe", "young-server.exe", "young-cli.exe", "web\studio.html", "scripts\hf_install.ps1", "Uninstall.exe")) {
             $p = Join-Path $appDir $f
             if (-not (Test-Path $p)) { throw "Missing installed file: $p" }
           }
@@ -135,12 +135,12 @@ jobs:
           $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
           $pYoung = Start-Process -FilePath (Join-Path $appDir "young.exe") -ArgumentList "--version" -Wait -PassThru -NoNewWindow
           if ($pYoung.ExitCode -ne 0) { throw "young.exe --version failed ($($pYoung.ExitCode))" }
-          & (Join-Path $appDir "ds4.exe") --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "ds4.exe --help failed ($LASTEXITCODE)" }
-          & (Join-Path $appDir "ds4-server.exe") --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "ds4-server.exe --help failed ($LASTEXITCODE)" }
+          & (Join-Path $appDir "young-cli.exe") --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "young-cli.exe --help failed ($LASTEXITCODE)" }
+          & (Join-Path $appDir "young-server.exe") --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "young-server.exe --help failed ($LASTEXITCODE)" }
 
-          $srv = Start-Process -FilePath (Join-Path $appDir "ds4-train.exe") -ArgumentList "--host", "127.0.0.1", "--port", "18099" -WorkingDirectory $appDir -PassThru -NoNewWindow
+          $srv = Start-Process -FilePath (Join-Path $appDir "young-studio.exe") -ArgumentList "--host", "127.0.0.1", "--port", "18099" -WorkingDirectory $appDir -PassThru -NoNewWindow
           $ok = $false
           for ($i = 0; $i -lt 30; $i++) {
             try {
@@ -152,7 +152,7 @@ jobs:
             }
           }
           if (-not $srv.HasExited) { Stop-Process -Id $srv.Id -Force }
-          if (-not $ok) { throw "ds4-train.exe did not return HTTP 200 on /api/auth/status and /" }
+          if (-not $ok) { throw "young-studio.exe did not return HTTP 200 on /api/auth/status and /" }
 
           $un = Start-Process -FilePath (Join-Path $appDir "Uninstall.exe") -ArgumentList "/S" -Wait -PassThru
           Start-Sleep -Seconds 2

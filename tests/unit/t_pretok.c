@@ -1,7 +1,7 @@
 /* t_pretok.c — BPE 预切分对官方 tokenizer.json 预切分器的金标(离线, 无模型; 2026-10-20)。
  * 用例与切片边界由 gguf-tools/scripts/unicode_pretok_gen.py 从官方 tokenizers 生成(pretok_cases.h), 这里逐条比片长。
  * 为什么要它: 10-20 实撞 —— 中文标点被切开, 11k 的真实提示有 27 处 token 与官方不同; 这类错只有对官方切法逐片比才抓得到。 */
-#include "ds4_pretok.h"
+#include "young_pretok.h"
 #include "pretok_cases.h"
 #include <stdio.h>
 #include <string.h>

@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# pack_mac_dmg.sh — 打包 macOS 原生可直接安装分发的 YoungAi-<ver>-macos-<arch>.dmg (内含签名 YoungAi.app + /Applications 快捷方式)。
+# 用法: bash client/packaging/pack_mac_dmg.sh <ver> [arm64|x64] [out_dir]
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$ROOT"
+BIN="$ROOT/build/bin"
+
+VER="${1:-$(git describe --tags --abbrev=0 2>/dev/null || echo v0.6.0)}"
+ARCH="${2:-$(uname -m)}"
+[ "$ARCH" = "x86_64" ] && ARCH="x64"
+OUT="${3:-$ROOT/dist}"
+mkdir -p "$OUT"
+
+BVER="${VER#v}"
+BUNDLE_VER="${BVER%%-*}"
+DMG_NAME="YoungAi-${VER}-macos-${ARCH}.dmg"
+DMG_PATH="$OUT/$DMG_NAME"
+WORK="$(mktemp -d "/tmp/young_dmg_${ARCH}_XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+
+for bin in young young-studio young-server young-cli; do
+    [ -x "$BIN/$bin" ] || { echo "缺少可执行文件: $BIN/$bin" >&2; exit 1; }
+done
+EXP_LIPO="$ARCH"
+[ "$ARCH" = "x64" ] && EXP_LIPO="x86_64"
+ACTUAL_LIPO="$(lipo -archs "$BIN/young" 2>/dev/null || true)"
+if [[ " $ACTUAL_LIPO " != *" $EXP_LIPO "* ]]; then
+    echo "架构不匹配: young 是 '$ACTUAL_LIPO', 期望 '$EXP_LIPO'" >&2
+    exit 1
+fi
+
+ICON_MASTER="$WORK/icon_1024.png"
+if command -v swift >/dev/null 2>&1 && swift - client/web/icon-512.png "$ICON_MASTER" >/dev/null 2>&1 <<'SWIFT'
+import AppKit
+
+let srcPath = CommandLine.arguments[1]
+let dstPath = CommandLine.arguments[2]
+guard let src = NSImage(contentsOfFile: srcPath),
+      let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0)
+else { exit(1) }
+
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+NSColor.clear.setFill()
+NSRect(x: 0, y: 0, width: 1024, height: 1024).fill()
+
+let cardRect = NSRect(x: 100, y: 100, width: 824, height: 824)
+let path = NSBezierPath(roundedRect: cardRect, xRadius: 185, yRadius: 185)
+NSColor.white.setFill()
+path.fill()
+
+NSGraphicsContext.saveGraphicsState()
+path.addClip()
+src.draw(in: NSRect(x: 140, y: 140, width: 744, height: 744),
+         from: .zero, operation: .sourceOver, fraction: 1.0)
+NSGraphicsContext.restoreGraphicsState()
+
+NSColor(white: 0, alpha: 0.08).setStroke()
+path.lineWidth = 2.0
+path.stroke()
+NSGraphicsContext.restoreGraphicsState()
+
+guard let png = rep.representation(using: .png, properties: [:]) else { exit(1) }
+try png.write(to: URL(fileURLWithPath: dstPath))
+SWIFT
+then :; else
+    ICON_MASTER="client/web/icon-512.png"
+fi
+
+ICONSET="$WORK/AppIcon.iconset"
+mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+    sips -z "$s" "$s" "$ICON_MASTER" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+    d=$((s * 2))
+    sips -z "$d" "$d" "$ICON_MASTER" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$WORK/AppIcon.icns"
+
+DMG_STAGE="$WORK/dmg"
+APP="$DMG_STAGE/YoungAi.app"
+MACOS="$APP/Contents/MacOS"
+RES="$APP/Contents/Resources"
+mkdir -p "$MACOS" "$RES/web" "$RES/scripts"
+
+cp "$BIN/young" "$MACOS/young"
+cp "$BIN/young-studio" "$BIN/young-server" "$BIN/young-cli" "$RES/"
+if [ -x "$BIN/young-seg" ] && [[ " $(lipo -archs "$BIN/young-seg" 2>/dev/null || true) " == *" $EXP_LIPO "* ]]; then
+    cp "$BIN/young-seg" "$RES/"
+    chmod +x "$RES/young-seg"
+fi
+chmod +x "$MACOS/young" "$RES/young-studio" "$RES/young-server" "$RES/young-cli"
+strip -x "$MACOS/young" "$RES/young-studio" "$RES/young-server" "$RES/young-cli" 2>/dev/null || true
+[ -x "$RES/young-seg" ] && strip -x "$RES/young-seg" 2>/dev/null || true
+
+cp "$WORK/AppIcon.icns" "$RES/AppIcon.icns"
+cp client/web/*.html client/web/*.jpg client/web/*.png client/web/manifest.webmanifest client/web/sw.js "$RES/web/"
+cp -R client/skills "$RES/skills"
+find "$RES/skills" -name '.DS_Store' -delete
+if compgen -G "engine/metal/shaders/*.metal" >/dev/null; then
+    mkdir -p "$RES/metal"
+    cp engine/metal/shaders/*.metal "$RES/metal/"
+fi
+cp client/packaging/hf_install.sh client/packaging/qwen4_install.sh "$RES/scripts/"
+chmod +x "$RES/scripts/hf_install.sh" "$RES/scripts/qwen4_install.sh"
+cp LICENSE LICENSE-DeepSeek "$RES/"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh_CN</string>
+    <key>CFBundleDisplayName</key>
+    <string>YoungAi</string>
+    <key>CFBundleExecutable</key>
+    <string>young</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>ai.young.desktop</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>YoungAi</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${BVER}</string>
+    <key>CFBundleVersion</key>
+    <string>${BUNDLE_VER}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+    </dict>
+</dict>
+</plist>
+PLIST
+
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP"
+ln -s /Applications "$DMG_STAGE/Applications"
+
+rm -f "$DMG_PATH"
+hdiutil create -volname "YoungAi" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
+hdiutil verify "$DMG_PATH" >/dev/null
+echo "Built macOS DMG: $DMG_PATH ($(du -h "$DMG_PATH" | cut -f1))"

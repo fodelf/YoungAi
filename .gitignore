@@ -1,103 +1,71 @@
-/ds4
-/mm-ui
-/mm-ocr
-/ds4-server
-/ds4-bench
-/ds4-eval
-/ds4-agent
-/ds4-train
-/ds4_native
-/ds4_server_test
-/ds4_test
-/ds4flash.gguf
-/TODO.md
-/gguf/
+# 统一构建输出目录(全部可执行文件 / 对象文件 / 测试 / 工具 / 量化产物)
+/build/
 *.o
 *.dSYM/
 __pycache__/
 *.pyc
-/misc/
 .*.swp
 .DS_Store
+
+# 模型与本地运行产物
+/ds4flash.gguf
+/gguf/
+/TODO.md
 /benchmarks
 /papers
 /hf
+/hf-base
+/paper
+/dist/
+/site/
+cap_engine_smoke
 zdump
 zdump_best
 zdump*
-cap_engine_smoke
-paper
-notes
 ref_algo
 cap_algo
-gguf-tools/go-onebit/reports
-/hf-base
-# zlayer 二期对拍夹具(zlayer_fixture.py 现造现用, 约 16MB, 不入库)
-gguf-tools/go-onebit/migrate/zlayer_fixtures/
-# 编译二进制不入库(2026-08-25 重构清账: 曾有 37 个 Mach-O 被误 track)
-/zsolve
-tools/e0_pingpong
-tools/tp_rtt_probe
-/ds4_unit
-/ds4_asst_test
-/ds4_office_test
-/ds4_video_test
-/ds4_push_test
-# 云手机探针与 ashmem 树外模块的 kbuild 产物(要按宿主内核重编, 只在 spark 上有)
-/tests/phone/adbprobe
-/tests/phone/ashmemprobe
-/ds4-phone
-/src/sandbox/phone/ashmem/*.ko
-/src/sandbox/phone/ashmem/*.mod
-/src/sandbox/phone/ashmem/*.mod.c
-/src/sandbox/phone/ashmem/.*.cmd
-/src/sandbox/phone/ashmem/modules.order
-/src/sandbox/phone/ashmem/Module.symvers
-/tests/video/vidcheck
 
-# gguf-tools 顶层编译产物(Makefile 输出; 2026-08-27 git add -A 误提交过一次)
-gguf-tools/amp_solve
-gguf-tools/zrec_to_zchain
+# ashmem 树外内核模块 kbuild 产物(仅 Spark)
+/client/sandbox/phone/ashmem/*.ko
+/client/sandbox/phone/ashmem/*.mod
+/client/sandbox/phone/ashmem/*.mod.c
+/client/sandbox/phone/ashmem/.*.cmd
+/client/sandbox/phone/ashmem/modules.order
+/client/sandbox/phone/ashmem/Module.symvers
 
-# 编译产物
-route_alpha_set
-/gguf-tools/quantize/v41_to_gguf
-/gguf-tools/quantize/qwen4_to_gguf
-/gguf-tools/tts/onnx_to_gguf
-/ds4_tts_test
-/gguf-tools/amp/finetune_solve
+# 量化工具链数据与本地数据集
+/quant/data
+/quant/bench/data/lcb_tests.jsonl
+/quant/bench/data/aime25.jsonl
+/quant/bench/data/gpqa_diamond.jsonl
+/quant/bench/data/hmmt_feb26.jsonl
+/quant/bench/data/ifeval.jsonl
+/quant/bench/data/lcb_v6.jsonl
+/quant/bench/data/mmlu_pro.jsonl
+/quant/go-onebit/reports
+/quant/go-onebit/migrate/zlayer_fixtures/
+
+# Claude Code / Playwright 本机状态
 /.playwright-mcp/
-/gguf-tools/bench/dspark_agree
-/gguf-tools/dspark_align
-/gguf-tools/data
-
-# YoungAi 介绍片(网站+录制工具+配音)是独立的视频项目, 不进引擎仓库; 本地保留, 别 git add 进来
-/site/
-/gguf-tools/bench/posttrain_reward
-
-# Claude Code 本机状态: 权限白名单/定时任务锁/worktree 都是每台机器各一份, 推上去会把别人的会话配置覆盖掉。
-# 之前只靠 ~/.config/git/ignore 挡着, 换台机器 clone 就漏; 写进仓库规则才对所有机器生效。
 /.claude/settings.local.json
 /.claude/scheduled_tasks.lock
 /.claude/scheduled_tasks.json
 /.claude/worktrees/
 
-# 根目录随手丢的截图/头像(img.jpeg 是介绍片的 YoungAi 头像, 归 site/)。
-# 证据图要进仓库就放到引用它的目录(如 speed-bench/loop_repro/), 不放根目录。
+# 根目录随手丢的截图/头像(img.jpeg 归 site/)
 /*.jpeg
 /*.jpg
 /*.png
-dist/
 
-# 账号、密码、令牌、证书一律不入库(10-12 用户)。正常它们在 ~/.ds4/ 下(家目录, 不在仓库里); 这几条防的是有人把目录指进仓库或把文件随手拷进来。
-#   工作台登录 auth、云服务器账号密码 cloud、API 密钥 apikeys、SSH 主机指纹 known_hosts、证书 tls/、frp 配置与令牌 frp/: src/train/train_{auth,keys,net}.c
-#   助理本机口令 assistant/token: src/assistant/
+# 账号、密码、令牌、证书一律不入库(正常在 ~/.young/ 或旧 ~/.ds4/ 下)
+.young/
 .ds4/
 **/studio/auth
 **/studio/cloud
 **/studio/apikeys
 **/studio/known_hosts
 **/studio/ds4-askpass
+**/studio/young-askpass
 **/studio/tls/
 **/studio/frp/
 **/assistant/token
@@ -110,38 +78,14 @@ frps.toml
 *.jks
 *.sess
 
-# 装着对话原文 / 提示词的运行时产物(10-12 隐私检查补): 正常都写在 ~/.ds4/ 或 /tmp, 这几条防的是参数指进了仓库目录。
-#   磁盘 KV 缓存 <sha1>.kv(渲染后的整段对话, src/kv/; --kv-disk-dir)、服务端 --trace(完整提示词与缓存决策)、工作台页面日志 ui_logs/
+# 对话原文 / 运行时产物
 *.kv
 kvcache/
 ds4-trace*
+young-trace*
 ui_logs/
-# 环境变量文件常放令牌(本仓库不读 env, 但别的工具会在这里放)
 .env
 .env.*
 .modelscope*
 *modelscope*token*
 ms_token*
-tests/asst/fake/
-# 改图工具的分割程序与两个单测(10-15): 编译产物
-/ds4-seg
-/ds4_image_test
-/ds4_seg_test
-/young
-/young.exe
-/ds4-client
-/ds4-client.exe
-/ds4_client_test
-
-# unsloth 口径基准: LCB 私有用例 290 MB, 本机 bench_prep.py 从 HF 现生成, 不进仓库
-gguf-tools/bench/data/lcb_tests.jsonl
-# 六项题集本身不进仓库(GPQA 许可要求不公开明文题目; 其余几份也都能从 HF 原数据现生成): bench_prep.py 重新生成
-gguf-tools/bench/data/aime25.jsonl
-gguf-tools/bench/data/gpqa_diamond.jsonl
-gguf-tools/bench/data/hmmt_feb26.jsonl
-gguf-tools/bench/data/ifeval.jsonl
-gguf-tools/bench/data/lcb_v6.jsonl
-gguf-tools/bench/data/mmlu_pro.jsonl
-/engram_pack_fp4
-/gen_mini_v41_gguf
-/gguf-tools/amp/amp_avg

@@ -12,104 +12,82 @@ Two production backends, both run the full V4.1 1017 base (113.6 GB) on one 128 
   Our own Mac has **16 GB** ⇒ on it only offline/kernel suites (`--metal-v41`, `--metal-kernels`, `--server`); Mac full-model numbers in the docs are the contributor's, say so.
 - The **CPU path is reference/debug only**.
 
-## Layout (2026-08-25 重构后)
+## Layout (2026-12-20 三主线重整后)
 
 单文件 ≤500 行是硬规矩（`make linecount` 守卫，豁免走 `.linecount-exempt`，只收
-vendored/单函数 EXCEPTION/冻结转录三类）。源码按模块住 `src/`：
+vendored/单函数 EXCEPTION/冻结转录三类）。全部编译产物统一落入 `build/`（`build/bin/`、`build/obj/`、`build/tests/`、`build/tools/`、`build/quant/`），根目录与源码树零产物残留。源码按**三大主线 + 公共基座**组织：
 
 ```
-src/common/   全仓唯一的格式基元: GGUF 读取(ds4_gguf)、量化块 dequant(ds4_quantfmt,
-              含 iq2_xxs 编码/解码双表正名)、E4M3/E2M1(ds4_fp8.h)、f16(ds4_float.h)、
-              safetensors(ds4_st.c)。引擎与 gguf-tools 共用这一份——改格式只改这里。
-src/core/     引擎主体(原 ds4.c 24.6k 行拆 60 文件): gguf 加载/权重绑定/CPU 前向/
-              GPU graph 编排/tokenizer/采样/session 与 payload。内部头 core_internal.h。
-src/metal/    Metal 后端(原 ds4_metal.m 拆 62 文件); shader 在顶层 metal/(运行时按
-              相对路径拼接加载, 移动该目录=运行时炸)。V4.1 原语(前向/反传/草稿蒸馏)在
-              metal_v41_*.m / metal_bwd_*.m / metal_draft_kd.m + metal/v41_*.metal(2026-10-08);
-              只缺解码整步 graph(Metal 无流捕获, core 走直发)。单测 `ds4_test --metal-v41`。
-              整模型在 Mac 跑通靠 PR #3(2026-10-19): ①VQ blob 不在 span 里, metal_model_map.m 首用时懒映射
-              并入常驻集(不入集驱动卡 30~1000 ms; 这些视图不进 --mem-budget-mb 加载闸) ②推理路预填 half 激活
-              快核(metal/v41_prefill_mm.metal、v41_vq_mm.metal, TensorOps/simdgroup)只在契约
-              ds4_gpu_v41_set_half_prefill(1) 期间走, 由 ds4_v41_state.half_prefill 驱动(generate/req/score 置 1);
-              训练原语与 --metal-v41 留 f32 原核(反传重算要逐位一致), CUDA 侧是空实现。
-src/cuda/     CUDA 后端: ds4_cuda.cu 是聚合根, 分片在 src/cuda/*.inc.cu(单 TU 语义)。
-              ds4_gpu.h(伞头)+六个子头是 Metal/CUDA 共同契约, 已带 extern "C" 守卫,
-              CUDA 直接 include——契约漂移=编译错误。
-src/dist/     分布式运行时(层切片/TCP 协议/coordinator/worker/TP)。
-src/server/   HTTP 服务(OpenAI/Anthropic/Responses); 内嵌测试已解耦到 tests/。
-src/assistant/ 工作台个人助理(住 ds4-train 主进程; 每次工具调用 fork 子进程先上内核沙盒: Linux Landlock+seccomp / macOS Seatbelt; 火狐 BiDi 上网; 方案 docs/assistant.md; 技能 skills/<名>/SKILL.md 见 docs/assistant_skills.md; 任务 tasks/<id>.json + 专属会话 + 调度线程, 周期由模型用 task_check_in 定, 见 docs/assistant.md §6; 通知 = Web Push(密码学 src/push/ 纯 C: P-256/AES-GCM/HKDF/VAPID, 发送走 curl), notify 工具 + 任务做完/长运行两条机械规则, 页面开着在看时不推改页内弹, §6.1; 单测 ds4_asst_test + ds4_push_test)。
-src/db/       连接器的数据库协议(10-19, 方案 docs/assistant_connectors.md): 纯 C 线协议, 零依赖 —— BSON + MongoDB OP_MSG + SCRAM-SHA-256(PostgreSQL 共用) /
-              PostgreSQL v3 / MySQL 握手+两种口令插件(SHA-1、RSA-OAEP 大数在 mysql_auth.c) / Redis RESP2; SQLite 走沙盒里的 sqlite3。只读是代码保证(只有读命令、
-              只读事务、命令白名单)。种类表 db.c DB_KINDS 驱动页面下拉与 query_db 的 schema; 连接器本体 src/assistant/asst_conn.c, 工具 tools/tool_db.c; 单测 ds4_asst_test 的 asst db。
-src/agent/    终端编码 agent。src/cli/ src/eval/ src/bench/ 各叶子程序。
-src/kv/       磁盘 KV checkpoint。src/web/ agent 网页抓取。
-gguf-tools/   离线量化与反修工具链(独立 Makefile): quantize/(HF→GGUF 量化器与编码格式)
-              amp/(反修: 放大器解算/逐层调优/侧车链) calib/(标定数据面) bench/(判决尺:
-              anchor_metrics/pubbench/quality-testing) scripts/(活脚本) data/(冻结数据)
-              legacy/(冻结旧代) docs/ migrate/(迁移金标账本 golden.txt)。
-tests/        ds4_test 套件(tests/t_*.c)+server 测试(server_tests_*.c)+单元测试
-              (unit/)+金标夹具(fixtures/quantfmt: dequant 七类型逐字节金标)。
-docs/         根目录以外的全部 md(MODEL_CARD/CONTRIBUTING/AGENT 与各战役方案稿 speed/decode/back 等); 根目录只留 README×2、CLAUDE.md、fable5.md。
-docs/archive/ 已收官战役的设计稿。根目录还剩: 公共头(ds4.h/ds4_gpu*.h 等)、
-              vendored(rax/linenoise)、小模块(ds4_z/ds4_loss/ds4_corr/ds4_zchain/
-              ds4_multimodal/ds4_spatial/ds4_css/ds4_posttrain)、Makefile、文档。
+quant/        【量化】离线量化、反修放大器、标定与质量判决(原 gguf-tools/, 独立 quant/Makefile, 产物 ../build/quant/):
+              quantize/(HF→GGUF 量化器) amp/(反修/放大器/zsolve.c) calib/(标定) bench/(判决尺)
+              imatrix/ tts/(ONNX→GGUF) data/(冻结数据与后训练料) scripts/(含 quant_layer.sh/download_*.sh) docs/ migrate/ legacy/
+engine/       【引擎】纯 C 原生推理/服务/后训练引擎与多后端:
+              include/(young.h, young_gpu*.h, young_internal.h, young_distributed.h, young_kvstore.h, young_v41_api.h)
+              core/ cuda/(young_cuda.cu 聚合根 + *.inc.cu) metal/(ObjC + shaders/*.metal 运行时双路径加载)
+              dist/ kv/ sidecar/(young_corr/zchain/zfinetune) multimodal/(vision/spatial/css/asr/seg/swift)
+              server/ cli/ agent/ eval/ bench/(含 speed-bench/) tools/(含 colab/ sync_spark.sh)
+client/       【客户端与工作台】跨平台桌面端 + 本地 AI 工作台 + 个人助理:
+              desktop/(young 原生 WebView 壳) web/(studio/chat/monitor/rl.html, PWA 图标)
+              studio/(young-studio 主进程外壳) model/(子进程托管/清单/后训练编排) assistant/(+ tools/)
+              sandbox/(守门/内核锁/云手机 young-phone + scripts/phone_*.sh) skill/ skills/(自带技能包)
+              modules/(db/ office/ image/ video/ tts/ push/) packaging/(dmg/deb/nsis/release/hf_install/qwen4_install/install.sh)
+common/       【公共基座】三主线共享的唯一格式基元: young_gguf/quantfmt/fp8/float/st/json/sha256/pretok/paths/vq_fmt.h/z/loss/posttrain
+              webfetch/(engine/agent 与 client/assistant 共用) win32/(MinGW POSIX 兼容头) third_party/(rax/linenoise/stb_image)
+tests/        unit/ engine/(t_*.c, server_tests_*.c, fixtures/, test-vectors/) client/(desktop/ asst/ office/ image/ seg/ video/ tts/ push/ phone/ net/)
+docs/         正式对外文档 + assistant/ + design/ + img/ + logs/(fable5.md 等) + research/ + archive/
+website/      GitHub Pages 静态官网
 ```
+
+运行时用户数据目录默认 `~/.young/`（若不存在且 `~/.ds4/` 存在则自动兼容沿用），HTTP 头/API key 默认 `X-Young-*` / `sk-young-`（向后兼容旧 `X-DS4-*` / `sk-ds4-`）。C 内部历史符号前缀 `ds4_*` / `DS4_*` 与底层模型/盘上格式魔数保持不变。
 
 ## Build
 
-The build is a single hand-written `Makefile` (no CMake/configure). Output binaries land in the repo root.
+The build is a single hand-written `Makefile` (no CMake/configure). All build outputs land under `build/`:
 
 ```sh
-make              # macOS: Metal 版 ds4, ds4-server, ds4-bench, ds4-eval, ds4-agent, ds4-train, ds4-seg (default target)
-make cuda-spark   # Linux: = cuda-generic 的别名(2026-10-07 起无 Spark 专属旗; 统一内存/独显由引擎运行时按设备属性判)
-make cuda-generic # Linux: CUDA for a generic local GPU (CUDA_ARCH=native)
+make              # macOS: Metal engine + client -> build/bin/{young-cli,young-server,young-bench,young-eval,young-agent,young-seg,young-studio,young}
+make engine       # only engine binaries
+make client       # only young + young-studio (+ young-phone on Linux)
+make quant        # offline quantization toolchain -> build/quant/
+make cuda-spark   # Linux: = cuda-generic (CUDA_ARCH=native)
+make cuda-generic # Linux: CUDA for a generic local GPU
 make cuda CUDA_ARCH=sm_120   # Linux: CUDA with an explicit nvcc arch
 make cpu          # CPU-only reference/debug build (adds -DDS4_NO_GPU)
-make clean
-make -C gguf-tools all amp legacy calib bench tools-test   # 工具链全目标(Mac/Linux 自适应)
+make win-all      # Cross-compile Windows .exe binaries -> build/bin/
+make clean        # rm -rf build
+make -C quant all amp legacy calib bench tools-test   # quantization toolchain targets
 ```
 
 - On **Linux**, plain `make` only prints the target list — you must pick a `cuda-*`/`cpu` target explicitly.
-- C is **C99**, `-O3 -ffast-math`, native CPU arch. GPU kernels: `src/metal/*.m` (Objective-C, `-fobjc-arc -fno-common`) 运行时拼接 `metal/*.metal`；`ds4_cuda.cu`(聚合根) 由 `nvcc` 编译。
-- 对象文件放源文件旁(`src/<mod>/*.o`)。每个程序一个 `<MOD>_OBJS` 变量；`CORE_OBJS` = core+common+dist+后端。CPU 变体同源加 `-DDS4_NO_GPU`(`*_cpu.o`)。
+- C is **C99**, `-O3 -ffast-math`, native CPU arch. GPU kernels: `engine/metal/*.m` (Objective-C, `-fobjc-arc -fno-common`) 运行时双路径拼接 `metal/*.metal`（打包版）或 `engine/metal/shaders/*.metal`（源码树）；`engine/cuda/young_cuda.cu`(聚合根) 由 `nvcc` 编译。
+- 对象文件全部放 `build/obj/`。CPU 变体加 `-DDS4_NO_GPU`(`*_cpu.o`)，Windows 交叉编译放 `build/obj/win/`。
 
 ## Run
 
 ```sh
-./download_model.sh q2-imatrix   # fetch a model into ./gguf/ and point ./ds4flash.gguf at it
-./ds4 -p "Explain Redis streams" # one-shot;  no -p => interactive REPL
-./ds4-server --cuda -m gguf/v41/<model>.gguf --zchain <反修目录>   # V4.1: 上下文只有 1M 一个取值, 没有 --ctx(spark 上用 gguf-tools/scripts/serve_1m_spark.sh)
-./ds4-server --metal -m <model>.gguf --zchain <反修目录> --engram-dir <分片目录> --mem-budget-mb 110000   # 128 GB Mac; 下载走 hf_install.sh download(无 Linux 预检), 用法见 README "Get started"
-#   Mac 上工作台(ds4-train)的下载/加载按钮没人跑过; 整模型只有贡献者的 M5 Max 跑过 ds4-server 这条
-#   起服后 GET /monitor = 监控页(web/monitor.html, 指标照 Strata Monitor), GET /metrics = 数据(JSON; Accept: text/plain 给 Prometheus 文本)
-./ds4-agent                      # in-process native coding agent (sessions in ~/.ds4/kvcache)
-./ds4-train --port 8000          # ★工作台主进程, 永远不退★(10-10 用户定): GET / = web/studio.html(聊天/模型/训练/语料/记录), 全部 /api/*; spark 上 train_ui_spark.sh start
-#   模型 = 它直接 fork 的子进程 ds4-server(src/train/train_model.c, 绑 127.0.0.1:8001, 起跑清单/冒烟/看门狗都在 C 里), /v1/… /monitor /metrics 与热切(/api/models/plugins)、清单(/api/models/list)由主进程转发(src/train/train_proxy.c)
-#   训练 = 它自己的作业线程(src/train/train_job.c: 停模型子进程 → fork ./ds4 --ptrain → 选轮(train_gate.c: 留出损失比第 0 步低且收口不少于部署态的轮里最低者; wt2 两臂配对 ± SE 只报数不否决, 10-11 用户定) → 子进程按 serve_pick.txt 装回来)
-#   ★页面不调任何 shell 脚本★(10-10 用户令, 只剩下载 hf_install.sh); serve_1m_spark.sh / z_nightly_spark.sh / v41_judge.sh 只是命令行工具, 产物目录与格式和 C 一致
-#   模型页"加载"= 写 gguf/serve_pick.txt(C 直接写, 格式与 serve_1m_spark.sh pick 同)+ 重起子进程; 聊天页下拉 = 热切侧车, "后训练"开关 = 挂/卸当前侧车关联的最新 ③(server_plugins.c, 不重装底座)
-#   ★训完不自动挂★(10-10 用户: "训练完就是训练完不要直接挂"): ③ 只落盘并关联训练时装着的侧车(base.fnv), 开关打开才挂, 切侧车跟着换
+./build/bin/young-cli -p "Explain Redis streams" # one-shot; no -p => interactive REPL
+./build/bin/young-server --cuda -m gguf/v41/<model>.gguf --zchain <反修目录>
+./build/bin/young-server --metal -m <model>.gguf --zchain <反修目录> --engram-dir <分片目录> --mem-budget-mb 110000
+./build/bin/young-agent                          # in-process native coding agent (sessions in ~/.young/kvcache or ~/.ds4/kvcache)
+./build/bin/young-studio --port 8000             # 工作台主进程 (GET / = client/web/studio.html, /api/*, 托管 young-server 子进程)
+./build/bin/young                                # 原生 WebView 桌面客户端
 ```
 
-`./ds4flash.gguf` (a symlink) is the default model for every binary; pass `-m gguf/<file>` to override. Use `--metal`/`--cuda`/`--cpu` to force a backend, `--chdir /path/to/ds4` when launching from elsewhere so `metal/*.metal` resolves.
+`./ds4flash.gguf` (a symlink) is the default model for every binary; pass `-m gguf/<file>` to override. Use `--metal`/`--cuda`/`--cpu` to force a backend, `--chdir /path/to/repo` when launching from elsewhere.
 
 ## Test
 
 Read `docs/CONTRIBUTING.md` before changing inference code — it defines the correctness and speed regression tracks.
 
 ```sh
-make test                      # ds4_unit(离线金标) + linecount 守卫 + 抽取器自测 + ds4_test 全套
-./ds4_test --list              # 11 个 suite; 模型缺失的套件打 SKIP 不 FAIL
-./ds4_test --server            # 104 项服务端单测(离线): API 解析/DSML/流式/KV-disk
-./ds4_test --engine-units      # 采样与 per-request 惩罚单测(离线)
-./ds4_test --rax               # 基数树单测(离线)
-./ds4_test --metal-kernels     # 孤立 Metal kernel 数值(要 Metal 设备, 不要模型)
-./ds4_test --tp-allreduce      # TP 传输回环(离线)
-./ds4_test --logprob-vectors   # 对官方 API 逐位对拍(要真模型)
-./ds4_test --long-context / --tool-call-quality / --local-golden-vectors / --metal-short-prefill / --metal-tensor-equivalence   # 其余真模型套件
-./ds4_unit                     # src/common 金标: dequant 七类型逐字节 + fp8 + GGUF 往返
-make cuda-regression           # Linux/CUDA only(首跑含 PTX JIT 可能超时, 复跑为准)
-make -C gguf-tools tools-test  # 工具链 9 项 -D*_TEST 自测
+make test                             # young_unit + office/image/seg/video/tts/asst/push/client + eval self-test + young_test + linecount
+./build/tests/young_test --list       # 11 个 suite; 模型缺失的套件打 SKIP 不 FAIL
+./build/tests/young_test --server     # 服务端单测(离线)
+./build/tests/young_test --engine-units --rax --tp-allreduce --tier-plan
+./build/tests/young_test --metal-kernels   # 孤立 Metal kernel 数值(要 Metal 设备)
+./build/tests/young_unit              # common/ 金标: dequant 七类型逐字节 + fp8 + GGUF 往返
+make cuda-regression                  # Linux/CUDA only
+make -C quant tools-test              # 量化工具链 12 项 -D*_TEST 自测
 ```
 
 Override test inputs with `ds4_test` flags: `--model FILE`, `--vector-file FILE`, `--long-prompt FILE`, `--local-golden FILE`, `--mpp-case NAME`, `--keep-metal4`.
@@ -153,7 +131,7 @@ Quantization/GGUF changes are scored with `gguf-tools/bench/quality-testing` (`m
 
 ## 当前主记录
 
-**`fable5.md` 是项目主记录**(用户 2026-07-02 指定): 结论、判决、战役日志全在那里,
+**`docs/logs/fable5.md` 是项目主记录**(用户 2026-07-02 指定): 结论、判决、战役日志全在那里,
 重构(2026-08-25, restructure 分支)的全部记录也在。`docs/archive/` 存已收官战役的
 设计稿(双机 q2 提速的 project.md 等 6 月文稿在归档前的根目录历史里)。北极星=
 合适体积+模型全能力还原(非编程域专项), "go"命名的战役设施已随 2026-08-25 重构清退。

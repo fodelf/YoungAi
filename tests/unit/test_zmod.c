@@ -5,9 +5,9 @@
  * 差异只许是 f32 vs f64 累加的尾位(闸 1e-4 相对)。两个用例:
  *   ① 常规修正(信任域不触发)  ② 大修正(‖Δ‖ > tr·‖routed‖, 夹持路径一致性)
  */
-#include "../../ds4_zchain.h"
-#include "../../ds4_z.h"
-#include "ds4_float.h"
+#include "../../engine/sidecar/young_zchain.h"
+#include "young_z.h"
+#include "young_float.h"
 
 #include <math.h>
 #include <stdio.h>

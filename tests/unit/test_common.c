@@ -7,10 +7,10 @@
  *   3) GGUF 读器: 现场合成一个最小 GGUF v3(1 KV + 2 张量), 开→找→取数→dequant。
  *
  * 从仓库根运行(make test 即如此); 夹具走相对路径。 */
-#include "ds4_float.h"
-#include "ds4_fp8.h"
-#include "ds4_gguf.h"
-#include "ds4_quantfmt.h"
+#include "young_float.h"
+#include "young_fp8.h"
+#include "young_gguf.h"
+#include "young_quantfmt.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -35,8 +35,8 @@ static uint8_t *slurp(const char *path, size_t *n_out) {
 /* ---- 1) dequant 金标夹具逐字节回归 ---- */
 static void test_deq_fixture(uint32_t ty, const char *nm, uint64_t nblk) {
     char pin[256], pgold[256];
-    snprintf(pin, sizeof pin, "tests/fixtures/quantfmt/%s.blocks.bin", nm);
-    snprintf(pgold, sizeof pgold, "tests/fixtures/quantfmt/%s.golden.f32", nm);
+    snprintf(pin, sizeof pin, "tests/engine/fixtures/quantfmt/%s.blocks.bin", nm);
+    snprintf(pgold, sizeof pgold, "tests/engine/fixtures/quantfmt/%s.golden.f32", nm);
     size_t nin, ngold;
     uint8_t *in = slurp(pin, &nin), *gold = slurp(pgold, &ngold);
     CHECK(in && gold, "%s: 夹具读不到(要求从仓库根运行)", nm);

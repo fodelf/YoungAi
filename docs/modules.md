@@ -1,5 +1,7 @@
 # 工作台四大模块：助理 / 沙盒 / 模型 / 技能（目录重排方案稿）
 
+> **2026-12-20 顶层目录重整注**：全仓已按三大主线 + 公共基座重整为 `quant/`（量化，原 `gguf-tools/`）、`engine/`（引擎，含 `core/ metal/ cuda/ dist/ kv/ server/ cli/ agent/ eval/ bench/ multimodal/ sidecar/ include/ tools/`）、`client/`（客户端与工作台，含 `desktop/ web/ studio/ model/ assistant/ sandbox/ skill/ skills/ modules/ packaging/`）、`common/`（公共基座，含 `webfetch/ win32/ third_party/`），全部编译产物统一落入 `build/`（可执行文件 `build/bin/young*`），本文档所述四个工作台模块仍保持相同边界与依赖方向，位置已迁至 `client/` 下。
+
 > 状态：方案稿，代码还没动（2026-10-14）。
 > 已定（10-14 用户）：① 助理目录名不变，仍叫 `src/assistant/`；`src/agent/` 是终端编码 agent（ds4-agent），不在这次范围内。② 后训练归"模型"模块。
 

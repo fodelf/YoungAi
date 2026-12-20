@@ -5,8 +5,8 @@
  * 顺带判两条守规矩: 层数不一致必须拒绝; 乘性(zmul!=0)的底座必须拒绝合并。
  *
  * 构造两个内存里的 DQZ2 链(不落盘, 直接填 struct), 因为要测的是合并算术, 不是文件解析。*/
-#include "ds4_zfinetune.h"
-#include "src/common/ds4_float.h"
+#include "../../engine/sidecar/young_zfinetune.h"
+#include "young_float.h"
 
 #include <math.h>
 #include <stdio.h>

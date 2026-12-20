@@ -19,7 +19,7 @@ cp -R "$here/assets" "$out/assets"
 for f in studio-agent.png studio-agent-en.png arch.png arch-en.png; do
   cp "$root/docs/img/$f" "$out/img/$f"
 done
-cp "$root/web/logo.jpg" "$out/img/logo.jpg"
+cp "$root/client/web/logo.jpg" "$out/img/logo.jpg"
 
 # GitHub Pages 默认过 Jekyll, 会吞掉下划线开头的文件; 我们是纯静态页, 关掉它
 touch "$out/.nojekyll"
