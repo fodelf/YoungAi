@@ -158,19 +158,14 @@ int v41_emit(int token, void *ud) {
     mon_token(s, j->mon, g->completion);
     trace_piece(s, g->trace_id, piece, piece_len);
     ds4_buf_append(&g->text, piece, piece_len);
-    /* 死环检测喂 token(server_think_loop.c): 思考段只在思考请求上喂, 正文一律喂; </think> 本身不喂, 收口后正文从零起算 */
-    if (g->thinking.inside) { if (g->think_loop_on && token != g->think_end) think_loop_push(&g->loop, token); }
-    else think_loop_push(&g->loop, token);
-    if (token == g->think_end) {
-        if (g->loop_period) {
-            server_log(DS4_LOG_WARNING, "ds4-server: %s ctx=%s 思考段逐 token 复读(周期 %d, 段长 %d)已成死环, 第 %d 个生成 token 处强制收口",
-                       v41_kind(g), g->ctx_span, g->loop_period, g->loop_span, g->completion);
-            trace_event(s, g->trace_id, "think loop: token-exact repeat period %d over %d tokens, forced </think> at generated token %d",
-                        g->loop_period, g->loop_span, g->completion);
-            g->loop_period = 0;
+    /* 死环检测与思考预算喂 token(server_think_loop.c): 思考段只在思考请求上喂, 正文一律喂; </think> 本身不喂, 收口后正文从零起算 */
+    if (g->thinking.inside) {
+        if (g->think_loop_on && token != g->think_end) {
+            think_loop_push(&g->loop, token);
+            v41_think_budget_observe(g, token, piece, piece_len);
         }
-        memset(&g->loop, 0, sizeof g->loop);
-    }
+    } else think_loop_push(&g->loop, token);
+    if (token == g->think_end) v41_think_on_close(g);
     thinking_state_feed(&g->thinking, piece, piece_len);
     if (j->req.kind == REQ_CHAT && j->req.has_tools) dsml_decode_tracker_update(&g->dsml_tracker, g->text.ptr, g->text.len);
 
@@ -398,13 +393,16 @@ bool v41_gen_begin(server *s, job *j, v41_gen *g) {
     };
     snprintf(g->progress.ctx, sizeof(g->progress.ctx), "%s", g->ctx_span);
     g->max_tokens = j->req.max_tokens < 0 ? 0 : j->req.max_tokens;
-    if (g->max_tokens > ctx - g->prompt_tokens) g->max_tokens = ctx - g->prompt_tokens;
+    const int eff_ctx = ds4_engine_v41_effective_ctx(g->prompt_tokens, g->max_tokens);
+    const int ctx_lim = (eff_ctx > 0 && eff_ctx < ctx) ? eff_ctx : ctx;
+    if (g->max_tokens > ctx_lim - g->prompt_tokens) g->max_tokens = ctx_lim - g->prompt_tokens;
     if (s->max_output_tokens > 0 && g->max_tokens > s->max_output_tokens) g->max_tokens = s->max_output_tokens;
     g->thinking = thinking_state_from_prompt(&j->req);
     g->thinking_gates_tool_markers = ds4_think_mode_enabled(j->req.think_mode);
     g->tool_scan_waiting_for_think_close = g->thinking_gates_tool_markers && g->thinking.inside;
     g->think_end = ds4_token_think_end(s->engine);
     g->think_loop_on = g->thinking_gates_tool_markers && g->thinking.inside && g->think_end >= 0;
+    v41_think_budget_init(g);
     dsml_decode_tracker_init(&g->dsml_tracker);
     g->next_tool_progress = 128; g->next_decode_log = 50; g->next_alive_check = V41_ALIVE_CHECK_TOKENS;
     snprintf(g->id, sizeof(g->id), "%s-%llu", j->req.kind == REQ_CHAT ? "chatcmpl" : "cmpl", (unsigned long long)++s->seq);

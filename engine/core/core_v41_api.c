@@ -91,6 +91,14 @@ int ds4_engine_v41_ctx(void) {
     if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) return (int)g_ds4_qwen4.ctx;
     return (int)g_ds4_v41.ctx;
 }   /* 模型元数据 context_length; 开模型之前是 0 */
+int ds4_engine_v41_effective_ctx(int n_prompt, int n_predict) {
+    const bool is_q4 = (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4);
+    uint32_t ctx = is_q4 ? g_ds4_qwen4.ctx : g_ds4_v41.ctx;
+    if (ctx == 0u) return 0;
+    const uint32_t np = n_prompt > 0 ? (uint32_t)n_prompt : 0u;
+    if (is_q4) ctx = qwen4_effective_ctx_for_mem(ctx, np, n_predict);
+    return (int)ctx;
+}
 
 #ifndef DS4_NO_GPU
 /* --v41-chunk 也管生成路的预填分块(以前只管 --score-ids): 专家路每层要把 384 个专家全解一遍, 代价与块里有几个 token 无关, 块小就摊不开(实测账在 core_v41.h) */

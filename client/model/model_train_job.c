@@ -16,8 +16,8 @@
 
 static struct {
     pthread_mutex_t mu; bool active, stop; tr_job_phase phase; pid_t child; int port;
-    char run[256], run_abs[TR_PATH + 320], data[TR_PATH], epochs[64], layers[64], lr[64], extra[512];
-} g = { PTHREAD_MUTEX_INITIALIZER, false, false, TR_JOB_NONE, 0, 0, "", "", "", "", "", "", "" };
+    char run[256], run_abs[TR_PATH + 320], title[256], data[TR_PATH], epochs[64], layers[64], lr[64], extra[512];
+} g = { PTHREAD_MUTEX_INITIALIZER, false, false, TR_JOB_NONE, 0, 0, "", "", "", "", "", "", "", "" };
 
 static void set_phase(tr_job_phase p, pid_t child) { pthread_mutex_lock(&g.mu); g.phase = p; g.child = child; pthread_mutex_unlock(&g.mu); }
 static int want_stop(void *ud) { (void)ud; pthread_mutex_lock(&g.mu); const bool s = g.stop; pthread_mutex_unlock(&g.mu); return s; }
@@ -89,6 +89,10 @@ static void do_train(const char *mdl, const char *zch, char *const eng[], int ne
     time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
     snprintf(out, sizeof out, "%s/kd-%s-L%s-lr%s-e%s-%02d%02d%02d%02d", tr_ftd, name, g.layers, g.lr, g.epochs, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
     mkdir(tr_ftd, 0755); mkdir(out, 0755);
+    char use_title[256];
+    if (g.title[0]) snprintf(use_title, sizeof use_title, "%s", g.title);
+    else snprintf(use_title, sizeof use_title, "训练-%04d%02d%02d%02d%02d%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    tr_meta_write(out, use_title, tr_rel(mdl), (zch && zch[0]) ? tr_rel(zch) : "", (long)now);
     pthread_mutex_lock(&g.mu); snprintf(g.run, sizeof g.run, "%s", strrchr(out, '/') + 1); snprintf(g.run_abs, sizeof g.run_abs, "%s", out); pthread_mutex_unlock(&g.mu);
     if (!write_cfg(out, data_abs, hold, log)) return;
     tr_logf(log, "训练: %s → 层 %s lr %s 轮 %s → %s; MemAvailable %ld MB", g.data, g.layers, g.lr, g.epochs, out, tr_mem_avail_mb());
@@ -140,9 +144,10 @@ static bool launch(int model_port, char *err, size_t errn) {
     return true;
 }
 
-bool tr_job_train(const char *data_rel, const char *epochs, const char *layers, const char *lr, const char *extra, int model_port, char *err, size_t errn) {
+bool tr_job_train(const char *title, const char *data_rel, const char *epochs, const char *layers, const char *lr, const char *extra, int model_port, char *err, size_t errn) {
     pthread_mutex_lock(&g.mu);
     if (g.active) { pthread_mutex_unlock(&g.mu); snprintf(err, errn, "有训练在跑, 先停它"); return false; }
+    snprintf(g.title, sizeof g.title, "%s", title ? title : "");
     snprintf(g.data, sizeof g.data, "%s", data_rel); snprintf(g.epochs, sizeof g.epochs, "%s", epochs); snprintf(g.layers, sizeof g.layers, "%s", layers);
     snprintf(g.lr, sizeof g.lr, "%s", lr); snprintf(g.extra, sizeof g.extra, "%s", extra ? extra : "");
     pthread_mutex_unlock(&g.mu);

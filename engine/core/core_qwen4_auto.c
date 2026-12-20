@@ -226,32 +226,43 @@ void qwen4_auto_sidecars(const char *model_path, bool has_explicit_zchain) {
 #endif
 }
 
-uint32_t qwen4_clamp_ctx_for_mem(uint32_t ctx, uint32_t np, int n_predict) {
+uint32_t qwen4_effective_ctx_for_mem(uint32_t ctx, uint32_t np, int n_predict) {
 #ifndef DS4_NO_GPU
     (void)n_predict;
     const uint64_t ws = ds4_gpu_recommended_max_working_set_bytes();
     if (ws == 0u) return ctx;
-    /* Qwen4 KV + MTP KV (~22,560 B/tok): keep large ctx within working set. */
-    const uint64_t kv_bpt = 22560ull;
+    /* Qwen4 全注意力层 KV: 10 层 ≈ 21,120 B/tok, 开 MTP 多 1 层 ≈ 22,560 B/tok; 预算按工作集 1/16 与 tier 规划同口径 */
+    const bool mtp_on = (ds4_engine_v41_dspark() && g_ds4_q4_weights.mtp.ready);
+    const uint64_t kv_bpt = mtp_on ? 22560ull : 21120ull;
     const uint64_t target_kv = ws / 16u;
     uint32_t cap = (uint32_t)(target_kv / kv_bpt);
     cap &= ~1023u;
-    const uint32_t min_ctx = np + 4096u + DS4_MTP_MAX_BLOCK + 2u;
+    /* 长会话兜底至少保 8192 输出余量(够思考收口 + 完整文件工具调用), 且不越过模型元数据 ctx */
+    const uint64_t min_ctx64 = (uint64_t)np + 8192ull + (uint64_t)DS4_MTP_MAX_BLOCK + 2ull;
+    const uint32_t min_ctx = (min_ctx64 < (uint64_t)ctx) ? (uint32_t)min_ctx64 : ctx;
     if (cap < min_ctx) cap = min_ctx;
-    if (cap < ctx) {
-        static int logged = 0;
-        if (!logged) {
-            logged = 1;
-            fprintf(stderr, "ds4: [qwen4-metal] 裁剪上限 ctx %u → %u (按建议工作集 %.2f GiB 留余量)\n",
-                    ctx, cap, (double)ws / (1024.0 * 1024.0 * 1024.0));
-        }
-        return cap;
-    }
+    if (cap < ctx) return cap;
 #else
     (void)np;
     (void)n_predict;
 #endif
     return ctx;
+}
+
+uint32_t qwen4_clamp_ctx_for_mem(uint32_t ctx, uint32_t np, int n_predict) {
+    const uint32_t cap = qwen4_effective_ctx_for_mem(ctx, np, n_predict);
+#ifndef DS4_NO_GPU
+    if (cap < ctx) {
+        static int logged = 0;
+        if (!logged) {
+            logged = 1;
+            const uint64_t ws = ds4_gpu_recommended_max_working_set_bytes();
+            fprintf(stderr, "ds4: [qwen4-metal] 裁剪上限 ctx %u → %u (按建议工作集 %.2f GiB 留余量)\n",
+                    ctx, cap, (double)ws / (1024.0 * 1024.0 * 1024.0));
+        }
+    }
+#endif
+    return cap;
 }
 
 uint32_t qwen4_clamp_chunk_for_mem(const ds4_model *m, uint32_t ck, uint32_t ctx) {

@@ -131,6 +131,7 @@ void ds4_engine_set_decode_sampling(const ds4_decode_sampling *sp);
 typedef int (*ds4_v41_progress_fn)(void *ud, const char *event, int current, int total);
 void ds4_engine_v41_set_progress(ds4_v41_progress_fn fn, void *ud);
 int ds4_engine_v41_ctx(void);
+int ds4_engine_v41_effective_ctx(int n_prompt, int n_predict);   /* 含端侧显存/工作集裁剪后的真实本趟上下文上限 */
 /* KV 前缀复用(2026-10-11, core_v41_kvreuse.c): 默认开; --no-kv-reuse 关(只作 A/B 与精确门)。
  * last_reused = 上一趟 generate 从检查点接上的 token 数(0 = 整段预填), 服务端拿它报 usage 的 cached_tokens 与监控页。 */
 void ds4_engine_v41_set_kv_reuse(int on);

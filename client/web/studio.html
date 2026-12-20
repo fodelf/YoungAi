@@ -477,6 +477,12 @@
   .subtabs button:hover { color: var(--text); }
   .subtabs button.on { background: var(--accent-soft); color: var(--accent-2); font-weight: 600; }
   .tpane { display: none; } .tpane.on { display: block; }
+  .res-sw { display: inline-flex; align-items: center; gap: 8px; }
+  .res-sw .res-st { font-size: 12.5px; color: var(--dim); min-width: 42px; }
+  .res-sw.on .res-st { color: var(--accent-2); font-weight: 500; }
+  .res-link { cursor: pointer; color: var(--text); font-weight: 500; }
+  .res-link:hover { color: var(--accent-2); text-decoration: underline; }
+  .res-mdl { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .train-grid { display: grid; grid-template-columns: minmax(300px, clamp(320px, 24%, 420px)) minmax(0, 1fr); gap: 18px; align-items: start; }
   .cfg { position: sticky; top: 0; display: flex; flex-direction: column; gap: 14px; }
   .cfg .sec { display: flex; flex-direction: column; gap: 10px; }
@@ -1209,17 +1215,22 @@
     <details id="m-log-wrap" class="card" style="display:none;margin-top:14px;padding:12px 16px"><summary class="muted" data-i18n="m_log_t">查看日志</summary><pre class="box" id="m-log" style="margin-top:8px;max-height:220px"></pre></details>
   </section>
 
-  <!-- ============ 训练(含训练 / 语料 / 记录) ============ -->
+  <!-- ============ 训练(含训练 / 语料 / 记录 / 结果) ============ -->
   <section class="view" id="v-train">
     <div class="subtabs" id="train-subtabs">
       <button type="button" data-tsub="train" data-i18n="tab_train">训练</button>
       <button type="button" data-tsub="data" data-i18n="tab_data">语料</button>
       <button type="button" data-tsub="runs" data-i18n="tab_runs">记录</button>
+      <button type="button" data-tsub="results" data-i18n="tab_results">结果</button>
     </div>
     <div class="tpane on" id="tp-train">
       <div class="seg tseg app-only"><button data-tp="prog" data-i18n="ts_prog">进度</button><button data-tp="cfg" data-i18n="ts_cfg">设置</button></div>
       <div class="train-grid" id="train-grid">
         <div class="cfg">
+          <div class="card sec">
+            <div class="card-title" style="margin:0" data-i18n="t_name">训练名称</div>
+            <input id="train-name" data-i18n-ph="t_name_ph" maxlength="120" spellcheck="false">
+          </div>
           <div class="card sec">
             <div class="card-title" style="margin:0" data-i18n="t_dataset">数据集</div>
             <select id="data"></select>
@@ -1290,6 +1301,12 @@
     <div class="tpane" id="tp-runs">
       <div class="card"><div class="card-title" data-i18n="r_title">全部训练(点一行进训练页查看)</div>
         <div style="overflow:auto"><table class="cards"><thead><tr><th data-i18n="r_run">训练</th><th data-i18n="t_dataset">数据集</th><th data-i18n="r_cfg">轮数 / 参数 / 学习率</th><th data-i18n="r_status">状态</th><th data-i18n="r_eval">验证变化</th><th data-i18n="r_pick">选中</th><th data-i18n="r_started">开始于</th></tr></thead><tbody id="runs"></tbody></table></div>
+      </div>
+    </div>
+    <div class="tpane" id="tp-results">
+      <div class="card">
+        <div class="card-title"><span data-i18n="res_title">训练结果</span><span class="muted" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400" data-i18n="res_rule">每个基座模型同时只能启用一个后训练结果</span></div>
+        <div style="overflow:auto"><table class="cards"><thead><tr><th data-i18n="res_name">训练名称</th><th data-i18n="res_model">关联模型</th><th data-i18n="res_ckpt">选中轮次</th><th data-i18n="res_time">完成时间</th><th data-i18n="res_toggle">启用 / 关闭</th></tr></thead><tbody id="results-rows"></tbody></table></div>
       </div>
     </div>
   </section>
@@ -1567,7 +1584,7 @@ const I18N = {
     k_name: "名称", k_key: "密钥", k_created: "创建于", k_last: "最近使用", k_reqs: "请求数", k_never: "从未", k_del: "删除", k_del_confirm: "删除密钥「{0}」? 用它的程序会立刻 401。", k_none: "还没有密钥",
     k_file: "存在 {0}(删掉这个文件 = 清空全部密钥)", k_use: "怎么调用", k_use_sub: "把下面的 sk-young-… 换成你的密钥。OpenAI 兼容客户端填 Base URL + API Key 即可; Anthropic SDK 用 x-api-key 头。模型没加载时 /v1 会答 404。",
     k_err_name_empty: "先给密钥起个名字", k_err_too_many: "密钥太多了(最多 64 把), 删掉不用的再建", k_err_keys_broken: "密钥文件被改坏了, 删掉它重建", k_err_save_failed: "服务端写不了密钥文件, 看 young-studio 日志",
-    tab_chat: "助理", tab_models: "模型", tab_train: "训练", tab_data: "语料", tab_runs: "记录", tab_monitor: "监控", hint_monitor: "模型服务的实时指标: 速度、显存、上下文、最近请求",
+    tab_chat: "助理", tab_models: "模型", tab_train: "训练", tab_data: "语料", tab_runs: "记录", tab_results: "结果", tab_monitor: "监控", hint_monitor: "模型服务的实时指标: 速度、显存、上下文、最近请求",
     mon_off_t: "模型没在服务", mon_off: "监控读的是模型服务的实时数据, 到「模型」页加载一个模型后这里才有数。",
     mo_lost: "连不上模型服务 · 重试中", mo_idle: "空闲", mo_reading: "读提示", mo_generating: "生成中", mo_queued: "{0} 条排队", mo_waiting: "等待请求",
     mo_d_reading: "{0} / {1} token · {2}%", mo_d_tokens: "{0} token", mo_d_gen: "{0} token · {1} t/s", mo_d_last: "上一条: {0} token", mo_d_last_speed: " · {0} t/s",
@@ -1582,7 +1599,7 @@ const I18N = {
     mo_all: "显示全部({0})", mo_fewer: "只看最近 12 条",
     mo_totals: "自 {0}: {1} 条请求 · 读提示 {2} token{3}(复用 {4}) · 生成 {5} token{6}{7}", mo_tot_speed: " · {0} t/s", mo_tot_drafts: " · 草稿接受 {0}%",
     mo_cc: "磁盘 KV 缓存", mo_cc_budget: "占用预算", mo_cc_mem: "{0} / {1} GB", mo_cc_sum: "{0} / {1} 条请求复用了提示前缀", mo_cc_parked: "盘上检查点", mo_cc_pr: "存盘 / 装回", mo_cc_evicted: " · 逐出 {0}",
-    hint_models: "一键下载、切换并运行 DeepSeek-V4.1-Flash-1214 与 Qwen4-35B-A3B-1bit", hint_train: "使用你自己的数据微调模型、管理语料并查看训练记录", hint_data: "上传问答数据或文档资料",
+    hint_models: "一键下载、切换并运行 DeepSeek-V4.1-Flash-1214 与 Qwen4-35B-A3B-1bit", hint_train: "使用你自己的数据微调模型、管理语料并查看训练记录与结果", hint_data: "上传问答数据或文档资料", hint_results: "管理后训练结果，每个基座模型同时只能启用一个结果",
     load_model: "启动模型", go_dl_model: "下载模型", pt: "自定义微调", clear: "清空", send: "发送", stop: "停止", updated: "更新 {0}",
     eng_unreachable: "连不上", eng_connecting: "连接中", eng_switching: "切换中", eng_switching_sub: "正在切换模型，稍等", eng_unloading_sub: "正在停止当前模型，稍等",
     eng_serving: "模型运行中", eng_port: "端口 {0}", eng_loading: "正在启动模型", eng_loading_sub: "加载完成后即可对话",
@@ -1600,6 +1617,7 @@ const I18N = {
     c_loss: "训练损失变化曲线", c_eval: "验证变化曲线",
     ep_title: "各轮效果评估", ep_n: "轮次", ep_gain: "较上轮变化", ep_gate: "综合评估",
     pane_probe: "效果示例", pane_log: "日志",
+    t_name: "训练名称", t_name_ph: "训练-时间戳", t_name_def: "训练-{0}",
     t_dataset: "数据集", t_manage: "上传或管理语料 →", t_hparams: "参数设置", t_epochs: "轮数", t_lr: "学习率", t_layers: "训练层范围", t_extra: "附加参数", t_adv: "高级选项",
     t_start: "开始训练", t_stop: "停止训练", t_note: "开始训练前会自动暂停对话模型，训练完成后自动恢复运行，并自动挑选效果最好的一轮保存。",
     d_drop: "拖文件到这里, 或点击选择",
@@ -1610,6 +1628,12 @@ const I18N = {
     pv_loading: "读取中…", pv_text: "原文", pv_q: "问", pv_a: "答", pv_ctx: "材料: {0}", pv_empty: "空文件", pv_err: "读不了: {0}",
     up_bad: "{0}: 只收 .jsonl / .txt / .md", up_ing: "上传 {0}…", up_ok: "已存 {0}", up_text: " → 原文料 {0}", up_rows: " · {0} 行", up_fail: "{0} 上传失败: {1}",
     r_title: "全部训练(点一行进训练页查看)", r_run: "训练", r_cfg: "轮数 / 参数 / 学习率", r_status: "状态", r_eval: "验证变化", r_pick: "选中", r_started: "开始于",
+    res_title: "训练结果", res_rule: "每个基座模型同时只能启用一个后训练结果", res_name: "训练名称", res_model: "关联模型", res_ckpt: "选中轮次", res_time: "完成时间", res_toggle: "启用 / 关闭",
+    res_on: "已启用", res_off: "已关闭", res_switching: "切换中…", res_live: "生效中", res_empty: "还没有可用的训练结果",
+    res_unknown_model: "未知模型", res_missing_model: "模型不存在", res_cant_missing: "未找到关联基座模型，无法启用", res_cant_fnv: "与关联基座模型的侧车指纹不匹配，无法启用",
+    res_en_live: "已启用「{0}」", res_en_live_rep: "已启用「{0}」，已自动关闭「{1}」",
+    res_en_saved: "已启用「{0}」（启动该基座模型时生效）", res_en_saved_rep: "已启用「{0}」（已自动关闭「{1}」，启动该基座模型时生效）",
+    res_dis_ok: "已关闭「{0}」",
     copy: "复制", copied: "已复制", me: "我", thinking: "思考过程", empty_h: "想做什么，直接说",
     /* 空对话页(10-12 用户: "没有表达出无限可能, 其实什么都能做"): 第一行用"会自己写程序"讲清为什么没有清单, 例子只起个头; 不写字面的"什么都能做"(点不了图形界面、不能付钱, 一个反例就戳破)。
        手机例子挑自己做着费劲的事(用户: "打电话开微信人家不会自己弄吗"), 每个都有真工具撑着: 合同 = 附件 + pdftotext, 剪视频 = 选文件 + ffmpeg + 分享卡, 行程 = 上网 + 定位 + 导航按钮 */
@@ -1788,7 +1812,7 @@ const I18N = {
     k_name: "Name", k_key: "Key", k_created: "Created", k_last: "Last used", k_reqs: "Requests", k_never: "never", k_del: "Delete", k_del_confirm: "Delete key \u201c{0}\u201d? Programs using it will get 401 right away.", k_none: "No keys yet",
     k_file: "Stored in {0} (delete this file = remove every key)", k_use: "How to call it", k_use_sub: "Replace sk-young-… below with your key. OpenAI-compatible clients just need the Base URL and API key; the Anthropic SDK uses the x-api-key header. With no model loaded, /v1 answers 404.",
     k_err_name_empty: "Give the key a name first", k_err_too_many: "Too many keys (64 max); delete unused ones first", k_err_keys_broken: "The keys file is corrupted; delete it and start over", k_err_save_failed: "Server can't write the keys file; see the ds4-train log",
-    tab_chat: "Assistant", tab_models: "Models", tab_train: "Train", tab_data: "Data", tab_runs: "Runs", tab_monitor: "Monitor", hint_monitor: "Live metrics of the model server: speed, memory, context, recent requests",
+    tab_chat: "Assistant", tab_models: "Models", tab_train: "Train", tab_data: "Data", tab_runs: "Runs", tab_results: "Results", tab_monitor: "Monitor", hint_monitor: "Live metrics of the model server: speed, memory, context, recent requests",
     mon_off_t: "No model is serving", mon_off: "The monitor reads live data from the model server. Load a model on the Models page and it shows up here.",
     mo_lost: "Model server unreachable · retrying", mo_idle: "Idle", mo_reading: "Reading prompt", mo_generating: "Generating", mo_queued: "{0} queued", mo_waiting: "Waiting for a request",
     mo_d_reading: "{0} / {1} tokens · {2}%", mo_d_tokens: "{0} tokens", mo_d_gen: "{0} tokens · {1} t/s", mo_d_last: "last: {0} tokens", mo_d_last_speed: " at {0} t/s",
@@ -1803,7 +1827,7 @@ const I18N = {
     mo_all: "Show all ({0})", mo_fewer: "Show fewer",
     mo_totals: "Since {0}: {1} requests · {2} prompt tokens read{3} ({4} reused) · {5} written{6}{7}", mo_tot_speed: " at {0} t/s", mo_tot_drafts: " · drafts accepted {0}%",
     mo_cc: "Disk KV cache", mo_cc_budget: "Budget used", mo_cc_mem: "{0} / {1} GB", mo_cc_sum: "{0} of {1} requests reused part of their prompt", mo_cc_parked: "Checkpoints on disk", mo_cc_pr: "Parked / restored", mo_cc_evicted: " · {0} evicted",
-    hint_models: "Download, switch, and run DeepSeek-V4.1-Flash-1214 & Qwen4-35B-A3B-1bit locally", hint_train: "Fine-tune the model, manage datasets, and view training runs", hint_data: "Upload Q&A datasets or documents",
+    hint_models: "Download, switch, and run DeepSeek-V4.1-Flash-1214 & Qwen4-35B-A3B-1bit locally", hint_train: "Fine-tune the model, manage datasets, and view training runs & results", hint_data: "Upload Q&A datasets or documents", hint_results: "Manage post-training results; only one result can be enabled per base model",
     load_model: "Start model", go_dl_model: "Download model", pt: "Custom fine-tune", clear: "Clear", send: "Send", stop: "Stop", updated: "Updated {0}",
     eng_unreachable: "Unreachable", eng_connecting: "Connecting", eng_switching: "Switching", eng_switching_sub: "Switching model, hold on", eng_unloading_sub: "Stopping the current model, hold on",
     eng_serving: "Model running", eng_port: "port {0}", eng_loading: "Starting model", eng_loading_sub: "Chat opens once startup completes",
@@ -1821,6 +1845,7 @@ const I18N = {
     c_loss: "Training loss", c_eval: "Validation loss",
     ep_title: "Epoch evaluation", ep_n: "Epoch", ep_gain: "Change vs prev", ep_gate: "Summary",
     pane_probe: "Sample outputs", pane_log: "Log",
+    t_name: "Training name", t_name_ph: "Train-timestamp", t_name_def: "Train-{0}",
     t_dataset: "Dataset", t_manage: "Upload or manage data →", t_hparams: "Parameters", t_epochs: "Epochs", t_lr: "Learning rate", t_layers: "Layers", t_extra: "Extra flags", t_adv: "Advanced options",
     t_start: "Start training", t_stop: "Stop training", t_note: "Training temporarily pauses the chat model and restarts it afterwards, automatically saving the best epoch.",
     d_drop: "Drop files here, or click to choose",
@@ -1831,6 +1856,12 @@ const I18N = {
     pv_loading: "Loading…", pv_text: "Text", pv_q: "Q", pv_a: "A", pv_ctx: "Context: {0}", pv_empty: "Empty file", pv_err: "Can't read: {0}",
     up_bad: "{0}: only .jsonl / .txt / .md", up_ing: "Uploading {0}…", up_ok: "Saved {0}", up_text: " → raw text {0}", up_rows: " · {0} rows", up_fail: "{0} upload failed: {1}",
     r_title: "All runs (click a row to open it on the Train page)", r_run: "Run", r_cfg: "Epochs / params / lr", r_status: "Status", r_eval: "Validation", r_pick: "Picked", r_started: "Started",
+    res_title: "Training results", res_rule: "Only one post-training result can be enabled per base model", res_name: "Training name", res_model: "Base model", res_ckpt: "Checkpoint", res_time: "Completed", res_toggle: "Enabled",
+    res_on: "Enabled", res_off: "Disabled", res_switching: "Switching…", res_live: "Live", res_empty: "No training results available yet",
+    res_unknown_model: "Unknown model", res_missing_model: "Model missing", res_cant_missing: "Associated base model not found", res_cant_fnv: "Sidecar fingerprint mismatch with base model",
+    res_en_live: "Enabled \"{0}\"", res_en_live_rep: "Enabled \"{0}\" (disabled \"{1}\")",
+    res_en_saved: "Enabled \"{0}\" (applies when this base model starts)", res_en_saved_rep: "Enabled \"{0}\" (disabled \"{1}\"; applies when this base model starts)",
+    res_dis_ok: "Disabled \"{0}\"",
     copy: "Copy", copied: "Copied", me: "Me", thinking: "Thinking", empty_h: "Just say what you need",
     empty_sub: "It browses the web, reads and writes files, and writes and runs its own programs, so there's no fixed list of what it can do. Research, spreadsheets, editing photos and video, planning a trip… just ask.",
     empty_sub_app: "It browses the web, reads and writes files, and writes and runs its own programs, so there's no fixed list of what it can do. Send a contract PDF to find the catches, cut a video down to 15 seconds, plan your weekend down to the route… just ask.",
@@ -2051,15 +2082,15 @@ async function getJSON(url, opt) { const r = await fetch(url, Object.assign({ ca
 
 /* ---------------- 状态 ---------------- */
 let status = null, runs = [], detail = null, selected = null, userPicked = false, switching = 0, failCount = 0;
-const TABS = ["chat", "tasks", "search", "mem", "skills", "conns", "act", "models", "train", "data", "runs", "api", "monitor", "phone", "more"];
-const SUB = ["mem", "skills", "conns", "act", "models", "train", "data", "runs", "api", "monitor"];
-const TRAIN_SUB = ["train", "data", "runs"];
+const TABS = ["chat", "tasks", "search", "mem", "skills", "conns", "act", "models", "train", "data", "runs", "results", "api", "monitor", "phone", "more"];
+const SUB = ["mem", "skills", "conns", "act", "models", "train", "data", "runs", "results", "api", "monitor"];
+const TRAIN_SUB = ["train", "data", "runs", "results"];
 const isApp = () => document.documentElement.dataset.shell === "app";
 let shownTab = null;
 function curTab() { const h = location.hash.slice(1); return TABS.includes(h) ? h : shownTab; }
 function navIcon(k) {
   if (k === "act") return $("btn-set").querySelector("svg");
-  const mapped = (k === "data" || k === "runs") ? "train" : k;
+  const mapped = TRAIN_SUB.includes(k) ? "train" : k;
   return document.querySelector(`nav a[data-tab="${mapped}"] svg`);
 }
 function showTab(tab) {
@@ -2083,9 +2114,10 @@ function showTab(tab) {
   $("page-hint").textContent = I18N.zh["hint_" + tab] ? t("hint_" + tab) : (I18N.zh["hint_" + viewTab] ? t("hint_" + viewTab) : "");
   syncShell(tab);
   if (typeof renderProjBar === "function") renderProjBar();
-  if (tab === "train") { loadDetail(); if (detail) { drawLoss(detail); drawEval(detail); } if (isApp() && !trainPane) setTrainPane(training() || runs.length ? "prog" : "cfg"); }
+  if (tab === "train") { if (!trainNameDirty) resetTrainName(false); loadDetail(); if (detail) { drawLoss(detail); drawEval(detail); } if (isApp() && !trainPane) setTrainPane(training() || runs.length ? "prog" : "cfg"); }
   if (tab === "data") loadData();
   if (tab === "runs") renderRuns();
+  if (tab === "results") loadResults(true);
   if (tab === "chat") { if (!isApp()) inputEl.focus(); loadProjects(); loadSessions(); }
   if (tab === "tasks") loadTasks();
   if (tab === "models") loadModels();
@@ -2281,7 +2313,7 @@ function srGroups(remoteHits) {
     const line = l.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "").trim(); if (line) mem.push({ title: line, sub: t("mem_" + c.dataset.mem), go: () => { location.hash = "mem"; } });
   }));
   g.push({ tab: "mem", home: false, items: mem });
-  g.push({ tab: "runs", home: false, items: runs.map(r => ({ title: r.name, sub: statusLabel(r.status)[0] + " · " + short(r.data), body: r.data, go: () => { selected = r.name; userPicked = true; location.hash = "train"; } })) });
+  g.push({ tab: "runs", home: false, items: runs.map(r => ({ title: r.title || r.name, sub: statusLabel(r.status)[0] + " · " + short(r.data), body: r.name + " " + r.data, go: () => { selected = r.name; userPicked = true; location.hash = "train"; } })) });
   g.push({ title: t("sr_pages"), icon: "more", home: false, items: TABS.filter(k => k !== "search" && k !== "more" && !(k === "phone" && $("tab-phone").hidden))
     .map(k => ({ title: t("tab_" + k), sub: I18N.zh["hint_" + k] ? t("hint_" + k) : I18N.zh["mh_" + k] ? t("mh_" + k) : "", icon: k, go: () => { location.hash = k; } })) });
   return g;
@@ -2427,6 +2459,7 @@ async function poll() {
     renderEngine(); renderRuns(); renderRunPick();
     text("updated", t("updated", new Date().toLocaleTimeString(locale())));
     if (["train", "data", "runs"].includes(curTab()) || curTab() === "chat") await loadDetail();
+    if (curTab() === "results" && !resBusy) loadResults(false);
     if (curTab() === "models" || st.downloading || !mdata) loadModels();   /* 下载中也拉: 侧栏"模型"旁的百分比要跟着走 */
     else if (curTab() === "chat") loadModels(true);   /* 聊天页的侧车下拉与切换状态 */
     loadProjects(); loadSessions(); if (curTab() === "tasks") loadTasks(); presenceBeat();   /* 对话列表在侧栏、每页都看得见 */
@@ -2446,10 +2479,23 @@ $("btn-load").onclick = $("btn-load2").onclick = () => {
   if (mdata.pick && mdata.pick.gguf) { act("/api/train/serve", {}, t("load_started"), 2); return; }
   loadModel(mdata.local[0].path);
 };
+let trainNameDirty = false;
+function trainStamp() {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+function defaultTrainName() { return t("t_name_def", trainStamp()); }
+function resetTrainName(clearDirty) {
+  if (clearDirty) trainNameDirty = false;
+  const el = $("train-name");
+  if (el) el.value = defaultTrainName();
+}
+$("train-name").addEventListener("input", () => { trainNameDirty = !!$("train-name").value.trim(); });
 $("btn-train").onclick = () => { if (!$("data").value) { toast(t("pick_data_first"), true); return; }
+  const title = $("train-name").value.trim() || defaultTrainName();
   const ex = [$("extra").value.trim(), $("evalf").value ? "eval=" + $("evalf").value : ""].filter(Boolean).join(",");
-  act("/api/train/start", { data: $("data").value, epochs: $("epochs").value, layers: $("layers").value, lr: $("lr").value, extra: ex }, t("train_started"), 1)
-    .then(ok => { if (ok) setTrainPane("prog"); }); };   /* app 外壳: 发车后切到进度段看它跑 */
+  act("/api/train/start", { title, data: $("data").value, epochs: $("epochs").value, layers: $("layers").value, lr: $("lr").value, extra: ex }, t("train_started"), 1)
+    .then(ok => { if (ok) { resetTrainName(true); setTrainPane("prog"); } }); };   /* app 外壳: 发车后切到进度段看它跑 */
 $("btn-stop").onclick = async () => { if (await ask(t("stop_confirm"), true, t("ask_stop"))) act("/api/train/stop", {}, t("stopped_toast"), 2); };
 
 /* ---------------- 训练 ---------------- */
@@ -2464,8 +2510,8 @@ function phaseOf(r) {   /* 认的是训练日志(中文)的行首关键词, 日�
 }
 function fmtDur(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? t("dur_hm", h, m) : m ? t("dur_ms", m, s % 60) : t("dur_s", s); }
 function renderRunPick() {
-  const sel = $("run-pick"); const names = runs.map(r => r.name).join();
-  if (sel.dataset.names !== names) { sel.replaceChildren(); runs.forEach(r => { const o = node("option", null, r.name); o.value = r.name; sel.appendChild(o); }); sel.dataset.names = names; }
+  const sel = $("run-pick"); const names = runs.map(r => r.name + "|" + (r.title || "")).join();
+  if (sel.dataset.names !== names) { sel.replaceChildren(); runs.forEach(r => { const o = node("option", null, r.title || r.name); o.value = r.name; sel.appendChild(o); }); sel.dataset.names = names; }
   if (selected) sel.value = selected;
 }
 $("run-pick").onchange = () => { selected = $("run-pick").value; userPicked = true; loadDetail(); };
@@ -2475,7 +2521,7 @@ async function loadDetail() {
 }
 function renderDetail() {
   const r = detail; if (!r) return;
-  text("cur-name", r.name);
+  text("cur-name", r.title || r.name);
   const [lab, col] = statusLabel(r.status), ph = phaseOf(r); const b = $("cur-badge"); b.className = "badge " + col; b.textContent = ph ? `${lab} · ${ph}` : lab;
   const ep = r.last.ep || 0, per = r.ntr && r.batch ? Math.ceil(r.ntr / Number(r.batch)) : 0, tot = per * Number(r.epochs_cfg || 0);
   $("prog").style.width = tot ? Math.min(100, 100 * r.steps_done / tot) + "%" : (r.status === "done" ? "100%" : "0");
@@ -2564,7 +2610,9 @@ function renderRuns() {
   const tb = $("runs"); tb.replaceChildren();
   runs.forEach(r => {
     const tr = node("tr", "click" + (r.name === selected ? " sel" : "")), last = r.epochs.length ? r.epochs[r.epochs.length - 1].eval : null, [lab, col] = statusLabel(r.status);
-    tr.appendChild(node("td", null, r.name)); tr.appendChild(node("td", null, short(r.data))); tr.appendChild(node("td", null, `${r.epochs_cfg} / ${r.layers} / ${r.lr}`));
+    const tdName = node("td", null, r.title || r.name);
+    if (r.title && r.title !== r.name) tdName.title = r.name;
+    tr.appendChild(tdName); tr.appendChild(node("td", null, short(r.data))); tr.appendChild(node("td", null, `${r.epochs_cfg} / ${r.layers} / ${r.lr}`));
     const td = node("td"); td.appendChild(node("span", "badge " + col, lab)); tr.appendChild(td);
     tr.appendChild(node("td", null, `${r.step0 ? f4(r.step0.eval) : "–"} → ${f4(last)}`)); tr.appendChild(node("td", null, r.pick || "–"));
     tr.appendChild(node("td", "muted", new Date(r.started * 1000).toLocaleString(locale())));
@@ -2572,6 +2620,99 @@ function renderRuns() {
     tb.appendChild(tr);
   });
   if (!runs.length) { const tr = node("tr"); const td = node("td", "muted", t("no_runs")); td.colSpan = 7; tr.appendChild(td); tb.appendChild(tr); }
+}
+
+/* ---------------- 训练结果(每基座模型单启用) ---------------- */
+let resultsData = null, resBusy = false, resPendingPath = "", resLastKey = "";
+async function loadResults(force) {
+  try {
+    const r = await getJSON("/api/train/results");
+    if (!r || !Array.isArray(r.results)) return;
+    resultsData = r;
+    const err = r.switch ? r.switch.error : "";
+    if (err && err !== loadResults.lastErr) toast(t("pl_err", err), true);
+    loadResults.lastErr = err;
+    renderResults(!!force);
+  } catch (e) { /* 下一轮 */ }
+}
+function renderResults(force) {
+  const tb = $("results-rows"); if (!tb) return;
+  const d = resultsData, list = d && Array.isArray(d.results) ? d.results : [];
+  const pend = !!(d && d.switch && d.switch.pending);
+  const key = JSON.stringify([lang, resBusy, resPendingPath, pend, list]);
+  if (!force && key === resLastKey) return;
+  resLastKey = key;
+  tb.replaceChildren();
+  if (!list.length) {
+    const tr = node("tr"), td = node("td", "muted", t("res_empty")); td.colSpan = 5; tr.appendChild(td); tb.appendChild(tr); return;
+  }
+  list.forEach(item => {
+    const tr = node("tr");
+    const tdName = node("td");
+    const nm = node("span", item.has_run ? "res-link" : null, item.title || item.run);
+    if (item.title && item.title !== item.run) nm.title = item.run;
+    if (item.has_run) nm.onclick = () => { selected = item.run; userPicked = true; location.hash = "train"; };
+    tdName.appendChild(nm); tr.appendChild(tdName);
+
+    const tdMdl = node("td");
+    const mwrap = node("span", "res-mdl");
+    mwrap.appendChild(node("span", item.gguf ? null : "muted", item.gguf ? prettyModelName(item.gguf) : t("res_unknown_model")));
+    if (item.gguf && !item.model_exists) mwrap.appendChild(node("span", "badge amber", t("res_missing_model")));
+    if (item.active_live) mwrap.appendChild(node("span", "badge blue", t("res_live")));
+    tdMdl.appendChild(mwrap); tr.appendChild(tdMdl);
+
+    tr.appendChild(node("td", null, (item.pick || "–").replace(/^ckpt_/, "")));
+    tr.appendChild(node("td", "muted", item.time ? new Date(item.time * 1000).toLocaleString(locale()) : "–"));
+
+    const tdTog = node("td");
+    const sw = node("label", "switch res-sw" + (item.enabled ? " on" : ""));
+    const inp = document.createElement("input"); inp.type = "checkbox"; inp.checked = !!item.enabled;
+    const isSw = (resBusy || pend) && resPendingPath === item.path;
+    const blocked = !item.enabled && !item.can_enable;
+    inp.disabled = resBusy || pend || blocked;
+    if (blocked) sw.title = t(!item.gguf || !item.model_exists ? "res_cant_missing" : "res_cant_fnv");
+    const knob = node("span", "knob");
+    const st = node("span", "res-st", isSw ? t("res_switching") : t(item.enabled ? "res_on" : "res_off"));
+    inp.onchange = () => toggleResult(item, inp.checked);
+    sw.appendChild(inp); sw.appendChild(knob); sw.appendChild(st);
+    tdTog.appendChild(sw); tr.appendChild(tdTog);
+    tb.appendChild(tr);
+  });
+}
+async function toggleResult(item, nextOn) {
+  resBusy = true; resPendingPath = item.path; renderResults(true);
+  try {
+    const r = await getJSON("/api/train/results/toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: item.path, enabled: !!nextOn })
+    });
+    if (!r.ok) {
+      toast(t("fail", r.error || ""), true);
+    } else {
+      const label = item.title || item.run;
+      if (r.applied_live && r.pending) {
+        if (busy()) toast(t("pl_after"));
+        await loadResults(true);
+        for (let i = 0; i < 60 && resultsData && resultsData.switch && resultsData.switch.pending && !busy(); i++) {
+          await new Promise(rs => setTimeout(rs, 300));
+          await loadResults(true);
+        }
+      }
+      const swErr = (r.applied_live && resultsData && resultsData.switch) ? resultsData.switch.error : "";
+      if (!swErr) {
+        if (nextOn) {
+          if (r.applied_live) toast(r.replaced_title ? t("res_en_live_rep", label, r.replaced_title) : t("res_en_live", label));
+          else toast(r.replaced_title ? t("res_en_saved_rep", label, r.replaced_title) : t("res_en_saved", label));
+        } else {
+          toast(t("res_dis_ok", label));
+        }
+      }
+    }
+  } catch (e) { toast(t("not_sent", e), true); }
+  resBusy = false; resPendingPath = "";
+  await loadResults(true);
+  await loadModels(true);
 }
 
 /* ---------------- 语料 ---------------- */
@@ -5055,7 +5196,13 @@ async function loadModel(gguf, chk) {
 
 /* ---------------- 聊天页自定义微调开关 ---------------- */
 let plugBusy = false;
-const ptLabel = p => p.split("/").slice(-2).join(" · ").replace(/^kd-/, "").replace(/ckpt_/, "");
+function ptLabel(p) {
+  const m = mdata && mdata.posttrains ? mdata.posttrains.find(x => x.path === p) : null;
+  if (m && m.title) return m.title;
+  const r = resultsData && resultsData.results ? resultsData.results.find(x => x.path === p) : null;
+  if (r && r.title) return r.title;
+  return (p || "").split("/").slice(-2).join(" · ").replace(/^kd-/, "").replace(/ckpt_/, "");
+}
 function bestPt(z) {
   const want = mdata.fnv ? mdata.fnv[z || ""] : null;
   const n = want ? (mdata.posttrains || []).find(p => p.fnv === want) : null;
@@ -5179,8 +5326,10 @@ window.addEventListener("keydown", e => { if (askDone && e.key === "Escape") { e
 function setLang(next) {
   lang = next === "en" ? "en" : "zh";
   try { localStorage.setItem(LS_LANG, lang); } catch (_) {}
-  applyI18n(); applyTheme(getTheme()); authRender(); showTab(curTab() || "chat"); renderEngine(); renderRuns(); renderChat(); renderSessions(); renderProjBar(); if (diffOpen) renderDiffPane(); devNote();
+  applyI18n(); applyTheme(getTheme()); resetTrainName(false); authRender(); showTab(curTab() || "chat"); renderEngine(); renderRuns(); renderChat(); renderSessions(); renderProjBar(); if (diffOpen) renderDiffPane(); devNote();
   if (detail) renderDetail();
+  if (resultsData) renderResults(true);
+  if (!trainNameDirty) resetTrainName(false);
   if (dataCache) loadData();
   if (mdata) { renderPlug(); if (curTab() === "models") renderModels(); }
 }
@@ -5604,7 +5753,7 @@ $("cert-del").onclick = async () => {
 /* ---------------- 起 ---------------- */
 /* PWA: 注册 web/sw.js(缓存策略见该文件头)。只有 https 或 localhost 才让注册(isSecureContext); 局域网 http 打开时跳过, 页面照常用 */
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(e => console.warn("service worker 没注册上:", e));
-applyI18n(); applyTheme(getTheme());
+applyI18n(); applyTheme(getTheme()); resetTrainName(false);
 if ($("app-bar") && (window.__YOUNG_CLIENT__ || window.__DS4_CLIENT__) && (window.__YOUNG_CLIENT__ || window.__DS4_CLIENT__).platform === "macos") {
   $("app-bar").addEventListener("mousedown", e => {
     if (e.button !== 0 || e.target.closest("button, a, input, select, [role=button]")) return;

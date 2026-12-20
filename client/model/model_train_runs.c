@@ -183,7 +183,10 @@ static const char *run_status(const char *dir) {
 static void run_json(ds4_buf *b, const char *name, bool full) {
     char dir[TR_PATH + 64]; snprintf(dir, sizeof dir, "%s/%s", tr_ftd, name);
     char v[512], p[TR_PATH + 64];
+    tr_run_meta meta; tr_meta_read(dir, &meta);
     ds4_buf_puts(b, "{\"name\":"); ds4_json_escape(b, name);
+    ds4_buf_puts(b, ",\"title\":"); ds4_json_escape(b, meta.title[0] ? meta.title : name);
+    ds4_buf_puts(b, ",\"gguf\":"); ds4_json_escape(b, meta.gguf);
     /* 配置键照抄, epochs 改叫 epochs_cfg: 轮表数组也叫 epochs, 同名会撞 */
     const char *keys[] = { "data", "epochs", "layers", "lr", "batch", "epoch_tok", "init" }, *names[] = { "data", "epochs_cfg", "layers", "lr", "batch", "epoch_tok", "init" };
     for (size_t k = 0; k < sizeof keys / sizeof keys[0]; k++) { cfg_get(dir, keys[k], v, sizeof v); ds4_buf_printf(b, ",\"%s\":", names[k]); ds4_json_escape(b, v); }

@@ -35,6 +35,8 @@
 
 #define TR_PATH 1024
 #define TR_UPLOAD_MAX (512u * 1024u * 1024u)   /* 曾与 ds4-server 同为 64 MB; 云手机装 apk 走原始体, 淘宝闪购 85 MB(10-13)、微信 8.0.79 arm64 285 MB(10-14) ⇒ 512 MB(一次一个请求, 内存可控) */
+#define TR_MAX_SIDECARS 64
+#define TR_MODEL_MIN_BYTES (8ull << 30)
 
 typedef struct {
     char method[8];
@@ -117,7 +119,7 @@ bool tr_pick_read(char *g, size_t gn, char *z, size_t zn, char *extra[], int max
 /* model_train_job.c: 训练作业线程(一次一条) */
 typedef enum { TR_JOB_NONE, TR_JOB_STOP_MODEL, TR_JOB_TRAIN, TR_JOB_GATE, TR_JOB_RESTART } tr_job_phase;
 typedef struct { bool active; tr_job_phase phase; pid_t child; char run[256]; } tr_job_info;   /* run = 训练目录名(kd-…) */
-bool tr_job_train(const char *data_rel, const char *epochs, const char *layers, const char *lr, const char *extra, int model_port, char *err, size_t errn);
+bool tr_job_train(const char *title, const char *data_rel, const char *epochs, const char *layers, const char *lr, const char *extra, int model_port, char *err, size_t errn);
 bool tr_job_stop(char *err, size_t errn);      /* 杀正在跑的 ./ds4; 作业线程收到后照样把模型装回来 */
 void tr_job_status(tr_job_info *out);
 bool tr_job_owns(const char *run_dir_abs);     /* 这趟目录是正在跑的作业的(记录页判 running 用: 门阶段 train.out 不动, 只看文件时间会误判"没选轮") */
@@ -149,9 +151,14 @@ typedef struct {
     void (*status)(char *amp, size_t an, char *pt, size_t pn, char *cal, size_t cn, int *pending, char *err, size_t en);
 } tr_live_t;
 extern tr_live_t tr_live;
-/* model_plugins.c: ③/④ 发现、serve_pick.txt 读写与目录校验 */
+/* model_plugins.c: ②/③/④ 发现、侧车指纹、serve_pick.txt 读写与目录校验 */
 const char *tr_rel(const char *p);
 void tr_engram_of(const char *gguf_abs, char *out, size_t n);
+bool tr_is_sidecar_dir(const char *p);
+int tr_list_sidecars(const char *gguf_abs, char *out[], int max);
+void tr_sidecar_fnv(const char *dir_abs, char *out, size_t n);
+void tr_bare_fnv(char *out, size_t n);
+void tr_current_quad(char *g, size_t gn, char *z, size_t zn, char *pt, size_t pn, char *cal, size_t cn, int *pending, char *err, size_t en);
 void tr_read_fnv_file(const char *dir_abs, char *out, size_t n);
 void tr_emit_posttrains(ds4_buf *b);
 bool tr_best_bundled_pt(const char *gguf_abs, const char *prefix, const char *want_fnv, char *out_abs, size_t out_n);
@@ -160,5 +167,21 @@ void tr_pick_read_all(char *g, size_t gn, char *z, size_t zn, char *pt, size_t p
 bool tr_pick_write(const char *gguf_abs, const char *zch_abs, const char *pt_abs, const char *cal_abs, char *err, size_t errn);
 bool tr_validate_pt_dir(const char *rel_pt, const char *label, const char *want_fnv, bool need_weights,
                         char *out_abs, size_t out_n, char *err, size_t errn);
+
+/* model_train_results.c: 训练元信息(meta.json)、每基座单启用结果(active_results.json)与 /api/train/results* 路由 */
+typedef struct {
+    char title[256];
+    char gguf[TR_PATH];
+    char zchain[TR_PATH];
+    long created;
+} tr_run_meta;
+bool tr_valid_title(const char *s);
+bool tr_meta_write(const char *run_dir_abs, const char *title, const char *gguf_rel, const char *zch_rel, long created);
+void tr_meta_read(const char *run_dir_abs, tr_run_meta *out);
+bool tr_active_result_get(const char *gguf_rel, char *pt_rel, size_t n);
+bool tr_active_result_set(const char *gguf_rel, const char *pt_rel, char *prev_pt, size_t pn, char *err, size_t errn);
+bool tr_resolve_active_pt(const char *gguf_abs, bool z_auto, char *zch_abs, size_t zn, char *pt_abs, size_t pn);
+int tr_api_results(ds4_buf *out, int serving);
+int tr_api_result_toggle(const tr_req *rq, ds4_buf *out, int serving);
 
 #endif

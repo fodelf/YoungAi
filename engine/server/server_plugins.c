@@ -91,6 +91,9 @@ void server_plugins_apply(server *s, job *j) {
         if (g_gguf[0] == '/') snprintf(gabs, sizeof gabs, "%s", g_gguf); else snprintf(gabs, sizeof gabs, "%s/%s", tr_root, g_gguf);
         if (!tr_pick_write(gabs, sw->amp, sw->pt, sw->cal, perr, sizeof perr))   /* 切成了但没记下: 不回滚(服务已经在用新的), 只说清下次重起会回到老选择 */
             server_log(DS4_LOG_DEFAULT, "ds4-server: ★切换已生效, 但写 serve_pick.txt 失败(%s): 服务下次重起会回到原来的选择★", perr);
+        { const char *pt_rel = sw->pt[0] ? tr_rel(sw->pt) : "";
+          const char *save_pt = !strncmp(pt_rel, "gguf/v41/posttrain/", 19) ? pt_rel : "";
+          tr_active_result_set(tr_rel(gabs), save_pt, NULL, 0, NULL, 0); }
     } else server_log(DS4_LOG_DEFAULT, "ds4-server: 插件切换没成: %s", err);
     pthread_mutex_lock(&g_mu);
     if (rc == 0) { snprintf(g_amp, sizeof g_amp, "%s", sw->amp); snprintf(g_pt, sizeof g_pt, "%s", sw->pt); snprintf(g_cal, sizeof g_cal, "%s", sw->cal); }

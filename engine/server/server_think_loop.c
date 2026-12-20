@@ -38,12 +38,110 @@ bool think_loop_hit(const think_loop *d, int *period, int *span) {
     return false;
 }
 
-/* 引擎取下一个 token 之前问(ds4_force_fn): 已收到的本段 token + ahead 这几个草稿之后, 是不是已经陷进死环。
- * 是 ⇒ 思考段这一位强制 </think>, 正文这一位强制 EOS。ahead 里出现 </think> 或 EOS 就是本段已经结束, 不再管。
- * 命中时把周期/段长记在 g 上, v41_emit 收到那个强制 token 时落日志。
- * 正文也抓(2026-10-18): 10-13 r38 正文周期 4 刷了 80,891 位、10-17 不思考的鹈鹕正文三行一圈 99,280 token 到 curl 断开才停 ——
- * 思考段那套只喂 think token, 正文一直没人管。门槛同一套: 10-17 的离线账(cyclescan)本来就把正文段算在内, 正文里周期 ~250 的
- * 合法重复(工具调用模板)段长 ≤ 312, 被 3P 这条挡住, 误报 0。思考段以 think_loop_on 为开关(非思考请求没有思考段), 正文一律开。 */
+enum {
+    THINK_BUDGET_MIN_MAX = 1024, /* 冒烟/单测等极短 max_tokens 不做思考预算干预 */
+    THINK_RESERVE_TOOLS  = 8192, /* 工具轮(写完整 HTML/源码文件)至少预留 8K 输出额度, 防写半截截断成 unterminated tool call */
+    THINK_RESERVE_PLAIN  = 4096, /* 纯问答/数学轮至少预留 4K 正文回答额度 */
+    THINK_TOOL_SOFT_CAP  = 6144, /* 工具轮单步思考软界: 超过后见自然段落/代码块结束边界即收口 */
+    THINK_TOOL_HARD_CAP  = 8192, /* 工具轮单步思考硬界: 防在思考里反复重写整份草稿耗尽整轮额度 */
+    THINK_SOFT_WINDOW    = 512,  /* 通用软收口窗口: 距硬界最后 512 token 内遇自然边界提前收口 */
+};
+
+void v41_think_budget_init(v41_gen *g) {
+    g->think_tokens = 0;
+    g->think_soft_cap = 0;
+    g->think_hard_cap = 0;
+    g->think_budget_reason = 0;
+    g->think_in_fence = false;
+    g->think_line_start = true;
+    g->think_fence_ticks = 0;
+    if (!g->think_loop_on || g->max_tokens < THINK_BUDGET_MIN_MAX) return;
+    const bool has_tools = (g->j && g->j->req.kind == REQ_CHAT && g->j->req.has_tools);
+    int reserve = has_tools ? THINK_RESERVE_TOOLS : THINK_RESERVE_PLAIN;
+    const int max_res = has_tools ? (g->max_tokens / 2) : (g->max_tokens / 4);
+    if (reserve > max_res) reserve = max_res;
+    int hard = g->max_tokens - reserve;
+    if (has_tools && hard > THINK_TOOL_HARD_CAP) hard = THINK_TOOL_HARD_CAP;
+    if (hard < 1) hard = 1;
+    int soft = (has_tools && hard == THINK_TOOL_HARD_CAP)
+        ? THINK_TOOL_SOFT_CAP
+        : (hard > THINK_SOFT_WINDOW ? hard - THINK_SOFT_WINDOW : hard);
+    if (soft > hard) soft = hard;
+    g->think_soft_cap = soft;
+    g->think_hard_cap = hard;
+}
+
+void v41_think_budget_observe(v41_gen *g, int token, const char *piece, size_t piece_len) {
+    if (!g->thinking.inside || !g->think_loop_on || token == g->think_end) return;
+    g->think_tokens++;
+    for (size_t i = 0; i < piece_len; i++) {
+        const unsigned char c = (unsigned char)piece[i];
+        if (c == '\n') {
+            if (g->think_fence_ticks >= 3) g->think_in_fence = !g->think_in_fence;
+            g->think_line_start = true;
+            g->think_fence_ticks = 0;
+        } else if (g->think_line_start) {
+            if (c == ' ' || c == '\t' || c == '\r') continue;
+            if (c == '`') {
+                if (g->think_fence_ticks < 3) g->think_fence_ticks++;
+                if (g->think_fence_ticks >= 3) {
+                    g->think_in_fence = !g->think_in_fence;
+                    g->think_line_start = false;
+                    g->think_fence_ticks = 0;
+                }
+            } else {
+                g->think_line_start = false;
+                g->think_fence_ticks = 0;
+            }
+        }
+    }
+}
+
+static bool think_ends_with(const v41_gen *g, const char *suf, size_t n) {
+    return g->text.ptr && g->text.len >= n && memcmp(g->text.ptr + g->text.len - n, suf, n) == 0;
+}
+
+static bool think_at_clean_boundary(const v41_gen *g, int cur_think) {
+    if (g->think_in_fence || !g->text.ptr || g->text.len < 2) return false;
+    if (think_ends_with(g, "\n\n", 2) || think_ends_with(g, "\r\n\r\n", 4)) return true;
+    if (think_ends_with(g, "```\n", 4) || think_ends_with(g, "```\r\n", 5)) return true;
+    const int mid = g->think_soft_cap + (g->think_hard_cap - g->think_soft_cap) / 2;
+    if (cur_think >= mid) {
+        if (think_ends_with(g, ".\n", 2) || think_ends_with(g, "!\n", 2) ||
+            think_ends_with(g, "?\n", 2) || think_ends_with(g, "\xe3\x80\x82\n", 4) ||
+            think_ends_with(g, "\xef\xbc\x81\n", 4) || think_ends_with(g, "\xef\xbc\x9f\n", 4))
+            return true;
+    }
+    return false;
+}
+
+void v41_think_on_close(v41_gen *g) {
+    const char *kind = (g->j && g->j->req.kind == REQ_CHAT) ? "chat" : "completion";
+    if (g->loop_period) {
+        server_log(DS4_LOG_WARNING, "ds4-server: %s ctx=%s 思考段逐 token 复读(周期 %d, 段长 %d)已成死环, 第 %d 个生成 token 处强制收口",
+                   kind, g->ctx_span, g->loop_period, g->loop_span, g->completion);
+        if (g->s) trace_event(g->s, g->trace_id, "think loop: token-exact repeat period %d over %d tokens, forced </think> at generated token %d",
+                              g->loop_period, g->loop_span, g->completion);
+        g->loop_period = 0;
+    } else if (g->think_budget_reason) {
+        const char *mode = g->think_budget_reason == 1 ? "自然边界" : "硬上限";
+        server_log(DS4_LOG_WARNING, "ds4-server: %s ctx=%s 思考段达预算(%s, 已思考 %d / 界 %d..%d, 本趟总额 %d), 强制收口留足作答空间",
+                   kind, g->ctx_span, mode, g->think_tokens, g->think_soft_cap, g->think_hard_cap, g->max_tokens);
+        if (g->s) trace_event(g->s, g->trace_id, "think budget: %s close at think_tokens=%d (soft=%d hard=%d max=%d), forced </think>",
+                              g->think_budget_reason == 1 ? "soft-boundary" : "hard-cap",
+                              g->think_tokens, g->think_soft_cap, g->think_hard_cap, g->max_tokens);
+        g->think_budget_reason = 0;
+    }
+    memset(&g->loop, 0, sizeof g->loop);
+    g->think_in_fence = false;
+    g->think_line_start = true;
+    g->think_fence_ticks = 0;
+}
+
+/* 引擎取下一个 token 之前问(ds4_force_fn):
+ *   1) 思考段/正文出现逐 token 精确死环 ⇒ 思考段强制 </think>, 正文强制 EOS;
+ *   2) 思考段触发预算保护(为正文/工具调用保留作答空间, 并在工具轮避免反复推翻重草稿) ⇒ 软界见自然边界收口、硬界无条件 </think>。
+ * ahead 里已经出现 </think> 或 EOS 就是本段已自行结束, 不再干预。 */
 int32_t v41_think_loop_force(void *ud, const int32_t *ahead, uint32_t n) {
     v41_gen *g = ud;
     const bool inside = g->thinking.inside;
@@ -54,7 +152,20 @@ int32_t v41_think_loop_force(void *ud, const int32_t *ahead, uint32_t n) {
         think_loop_push(&d, ahead[i]);
     }
     int p = 0, span = 0;
-    if (!think_loop_hit(&d, &p, &span)) return -1;
-    g->loop_period = p; g->loop_span = span;
-    return inside ? g->think_end : g->eos;
+    if (think_loop_hit(&d, &p, &span)) {
+        g->loop_period = p; g->loop_span = span;
+        return inside ? g->think_end : g->eos;
+    }
+    if (inside && g->think_hard_cap > 0) {
+        const int cur_think = g->think_tokens + (int)n;
+        if (cur_think >= g->think_hard_cap) {
+            g->think_budget_reason = 2;
+            return g->think_end;
+        }
+        if (n == 0u && cur_think >= g->think_soft_cap && think_at_clean_boundary(g, cur_think)) {
+            g->think_budget_reason = 1;
+            return g->think_end;
+        }
+    }
+    return -1;
 }

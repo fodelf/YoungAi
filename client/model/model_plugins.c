@@ -2,10 +2,16 @@
 #include "model_internal.h"
 #include "young_gr_fnv.h"
 #include <dirent.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <time.h>
 
-#define MAX_POSTTRAINS 8   /* 聊天页下拉/开关关联列最近几份 ③ */
+static pthread_mutex_t g_active_mu = PTHREAD_MUTEX_INITIALIZER;
+
+#define MAX_POSTTRAINS 16   /* 聊天页下拉/开关关联列最近几份 ③ */
+/* 指纹扫层上限: 引擎按模型元数据的层数扫, ds4-train 不链引擎拿不到那个数。扫到 64(比 V4.x 的层数都大)结果一样 ——
+ * 侧车里没有超出真实层数的文件, 不存在的层号本来就跳过。真对不上时引擎热切前的试探装载还会再拒一次。 */
+#define FNV_SCAN_LAYERS 64
 
 const char *tr_rel(const char *p) {
     const size_t n = strlen(tr_root);
@@ -13,6 +19,60 @@ const char *tr_rel(const char *p) {
 }
 
 static bool is_dir(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
+
+bool tr_is_sidecar_dir(const char *p) {
+    DIR *d = opendir(p); if (!d) return false;
+    struct dirent *de; bool ok = false;
+    while (!ok && (de = readdir(d))) ok = !strncmp(de->d_name, "gr_L", 4) || !strcmp(de->d_name, "manifest.txt");
+    closedir(d);
+    return ok;
+}
+static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+/* GGUF 的配套侧车: 同目录、"<GGUF 去 .gguf>-" 前缀、里面有 gr_L*.bin / manifest.txt。回填 strdup 的绝对路径(按名排序), 调用方 free */
+int tr_list_sidecars(const char *gguf_abs, char *out[], int max) {
+    char dir[TR_PATH * 2 + 8], stem[512]; snprintf(dir, sizeof dir, "%s", gguf_abs);
+    char *sl = strrchr(dir, '/'); if (!sl) return 0;
+    *sl = 0;
+    const char *name = sl + 1; const size_t nl = strlen(name);
+    if (nl <= 5) return 0;
+    snprintf(stem, sizeof stem, "%.*s-", (int)(nl - 5), name);
+    int ns = 0;
+    DIR *d = opendir(dir); struct dirent *de;
+    while (d && ns < max && (de = readdir(d))) {
+        if (strncmp(de->d_name, stem, strlen(stem))) continue;
+        char p[TR_PATH * 2 + 600]; snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
+        if (is_dir(p) && tr_is_sidecar_dir(p)) out[ns++] = strdup(p);
+    }
+    if (d) closedir(d);
+    qsort(out, (size_t)ns, sizeof *out, cmp_str);
+    return ns;
+}
+
+/* 侧车目录的指纹("十六进制 文件数", 与 ③/④ 的 base.fnv 同写法)。整目录 40 MB 量级, 每 2.5 s 一轮重算不划算: 按目录修改时间缓存 */
+void tr_sidecar_fnv(const char *dir_abs, char *out, size_t n) {
+    static struct { char path[TR_PATH * 2 + 8]; time_t mt; char fnv[40]; } cache[TR_MAX_SIDECARS];
+    static int nc;
+    struct stat st; const time_t mt = stat(dir_abs, &st) == 0 ? st.st_mtime : 0;
+    for (int i = 0; i < nc; i++) if (!strcmp(cache[i].path, dir_abs) && cache[i].mt == mt) { snprintf(out, n, "%s", cache[i].fnv); return; }
+    unsigned cnt = 0; const uint64_t h = ds4_gr_dir_fnv(dir_abs, FNV_SCAN_LAYERS, &cnt);
+    snprintf(out, n, "%016llx %u", (unsigned long long)h, cnt);
+    const int k = nc < TR_MAX_SIDECARS ? nc++ : (int)(mt % TR_MAX_SIDECARS);
+    snprintf(cache[k].path, sizeof cache[k].path, "%s", dir_abs); cache[k].mt = mt; snprintf(cache[k].fnv, sizeof cache[k].fnv, "%s", out);
+}
+
+void tr_bare_fnv(char *out, size_t n) { snprintf(out, n, "%016llx 0", (unsigned long long)DS4_GR_FNV_SEED); }
+
+/* 正在用的 ①②③④: 本进程就是服务(钩子在)就问引擎 —— 热切过之后命令行上的 --zchain 已经不是真相; 否则扫 ds4-server 的命令行 */
+void tr_current_quad(char *g, size_t gn, char *z, size_t zn, char *pt, size_t pn, char *cal, size_t cn, int *pending, char *err, size_t en) {
+    if (pending) *pending = 0;
+    if (err && en) err[0] = 0;
+    if (!tr_live.status) { tr_server_model(g, gn, z, zn, pt, pn, cal, cn); return; }
+    if (tr_live.gguf[0] == '/') snprintf(g, gn, "%s", tr_live.gguf);
+    else snprintf(g, gn, "%s/%s", tr_root, tr_live.gguf);
+    int pend_tmp = 0; char err_tmp[256] = "";
+    tr_live.status(z, zn, pt, pn, cal, cn, pending ? pending : &pend_tmp, err ? err : err_tmp, err ? en : sizeof err_tmp);
+}
 
 /* GGUF 的 n-gram 目录: <GGUF 所在目录>/../deepseek-engram 存在就是它, 否则空串(Qwen4 用同目录 .engram4 PLE, 不挂 deepseek-engram) */
 void tr_engram_of(const char *gguf_abs, char *out, size_t n) {
@@ -92,8 +152,12 @@ static void emit_pt_list(ds4_buf *b, const char *key, const char *root_dir, bool
     ds4_buf_printf(b, ",\"%s\":[", key);
     for (int done = 0; done < nc; done++) {
         int k = -1; for (int i = 0; i < nc; i++) if (c[i].t >= 0 && (k < 0 || c[i].t > c[k].t)) k = i;
+        char rdir[TR_PATH + 300]; snprintf(rdir, sizeof rdir, "%s/%s", root_dir, c[k].run);
+        tr_run_meta meta; tr_meta_read(rdir, &meta);
         ds4_buf_puts(b, done ? ",{\"path\":" : "{\"path\":"); ds4_json_escape(b, tr_rel(c[k].path));
         ds4_buf_puts(b, ",\"run\":"); ds4_json_escape(b, c[k].run);
+        ds4_buf_puts(b, ",\"title\":"); ds4_json_escape(b, meta.title[0] ? meta.title : c[k].run);
+        ds4_buf_puts(b, ",\"gguf\":"); ds4_json_escape(b, meta.gguf);
         ds4_buf_puts(b, ",\"fnv\":"); ds4_json_escape(b, c[k].fnv);
         ds4_buf_printf(b, ",\"time\":%ld}", (long)c[k].t);
         c[k].t = -1;
@@ -200,4 +264,144 @@ bool tr_validate_pt_dir(const char *rel_pt, const char *label, const char *want_
     if (strcmp(want, want_fnv)) { snprintf(err, errn, "这份%s是对着另一份侧车训的(base.fnv 对不上), 挂上去引擎会拒", label); return false; }
     if (need_weights && !has_pt_weights(out_abs)) { snprintf(err, errn, "%s目录缺少 amp_L*.bin / gr_L*.bin", label); return false; }
     return true;
+}
+
+/* ---------------- 训练元信息(meta.json)与每基座模型单启用结果(active_results.json) ---------------- */
+static void ensure_dir_p(const char *dir) {
+    char tmp[TR_PATH + 320]; snprintf(tmp, sizeof tmp, "%s", dir);
+    const size_t rlen = strlen(tr_root);
+    char *s = (!strncmp(tmp, tr_root, rlen) && tmp[rlen] == '/') ? tmp + rlen + 1 : tmp + 1;
+    for (; *s; s++) if (*s == '/') { *s = 0; mkdir(tmp, 0755); *s = '/'; }
+    mkdir(tmp, 0755);
+}
+
+static bool atomic_write(const char *path, const char *data, size_t len, char *err, size_t errn) {
+    char tmp[TR_PATH + 384]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) { if (err && errn) snprintf(err, errn, "写不了 %s", tmp); return false; }
+    const bool ok = !len || fwrite(data, 1, len, f) == len;
+    fclose(f);
+    if (!ok) { remove(tmp); if (err && errn) snprintf(err, errn, "写入失败 %s", tmp); return false; }
+#ifdef _WIN32
+    remove(path);
+#endif
+    if (rename(tmp, path) != 0) { remove(tmp); if (err && errn) snprintf(err, errn, "改名失败 %s", path); return false; }
+    return true;
+}
+
+bool tr_valid_title(const char *s) {
+    if (!s) return false;
+    for (size_t n = 0; s[n]; n++) if ((unsigned char)s[n] < 0x20 || n >= 160) return false;
+    return true;
+}
+
+bool tr_meta_write(const char *run_dir_abs, const char *title, const char *gguf_rel, const char *zch_rel, long created) {
+    char p[TR_PATH + 340]; snprintf(p, sizeof p, "%s/meta.json", run_dir_abs);
+    ds4_buf b = {0};
+    ds4_buf_puts(&b, "{\"title\":"); ds4_json_escape(&b, title ? title : "");
+    ds4_buf_puts(&b, ",\"gguf\":"); ds4_json_escape(&b, gguf_rel ? gguf_rel : "");
+    ds4_buf_puts(&b, ",\"zchain\":"); ds4_json_escape(&b, zch_rel ? zch_rel : "");
+    ds4_buf_printf(&b, ",\"created\":%ld}\n", created);
+    const bool ok = atomic_write(p, b.ptr, b.len, NULL, 0);
+    ds4_buf_free(&b);
+    return ok;
+}
+
+void tr_meta_read(const char *run_dir_abs, tr_run_meta *out) {
+    memset(out, 0, sizeof *out);
+    char p[TR_PATH + 340]; snprintf(p, sizeof p, "%s/meta.json", run_dir_abs);
+    char *t = tr_slurp(p, NULL);
+    if (!t) return;
+    const char *q = t; json_ws(&q);
+    if (*q == '{') {
+        q++;
+        for (;;) {
+            json_ws(&q); if (*q == '}' || !*q) break;
+            char *k = NULL; if (!json_string(&q, &k)) break;
+            json_ws(&q); if (*q != ':') { free(k); break; }
+            q++; json_ws(&q);
+            if (!strcmp(k, "title") || !strcmp(k, "gguf") || !strcmp(k, "zchain")) {
+                char *v = NULL;
+                if (json_string(&q, &v)) {
+                    if (!strcmp(k, "title")) snprintf(out->title, sizeof out->title, "%s", v);
+                    else if (!strcmp(k, "gguf")) snprintf(out->gguf, sizeof out->gguf, "%s", v);
+                    else snprintf(out->zchain, sizeof out->zchain, "%s", v);
+                    free(v);
+                } else { free(k); break; }
+            } else if (!strcmp(k, "created")) {
+                double num = 0; if (json_number(&q, &num)) out->created = (long)num; else { free(k); break; }
+            } else if (!json_skip_value(&q)) { free(k); break; }
+            free(k); json_ws(&q); if (*q == ',') q++;
+        }
+    }
+    free(t);
+}
+
+typedef struct { char *k, *v; } kv_ent;
+static void kv_free(kv_ent *v, size_t n) { for (size_t i = 0; i < n; i++) { free(v[i].k); free(v[i].v); } free(v); }
+static void active_path(char *out, size_t n) { snprintf(out, n, "%s/active_results.json", tr_ftd); }
+
+static void active_load_locked(kv_ent **out, size_t *n) {
+    *out = NULL; *n = 0;
+    char p[TR_PATH + 48]; active_path(p, sizeof p);
+    char *t = tr_slurp(p, NULL); if (!t) return;
+    const char *q = t; json_ws(&q);
+    if (*q == '{') {
+        q++;
+        for (;;) {
+            json_ws(&q); if (*q == '}' || !*q) break;
+            char *k = NULL, *v = NULL; if (!json_string(&q, &k)) break;
+            json_ws(&q); if (*q != ':') { free(k); break; }
+            q++; json_ws(&q);
+            if (*q == '"') {
+                if (!json_string(&q, &v)) { free(k); break; }
+                if (k[0] && v[0]) {
+                    kv_ent *nv = realloc(*out, (*n + 1) * sizeof *nv);
+                    if (nv) { *out = nv; (*out)[*n].k = k; (*out)[*n].v = v; (*n)++; } else { free(k); free(v); }
+                } else { free(k); free(v); }
+            } else { free(k); if (!json_skip_value(&q)) break; }
+            json_ws(&q); if (*q == ',') q++;
+        }
+    }
+    free(t);
+}
+
+bool tr_active_result_get(const char *gguf_rel, char *pt_rel, size_t n) {
+    if (pt_rel && n) pt_rel[0] = 0;
+    if (!gguf_rel || !gguf_rel[0] || !pt_rel || !n) return false;
+    pthread_mutex_lock(&g_active_mu);
+    kv_ent *v = NULL; size_t cnt = 0; active_load_locked(&v, &cnt);
+    bool hit = false;
+    for (size_t i = 0; i < cnt; i++) if (!strcmp(v[i].k, gguf_rel)) { snprintf(pt_rel, n, "%s", v[i].v); hit = true; break; }
+    kv_free(v, cnt); pthread_mutex_unlock(&g_active_mu);
+    return hit;
+}
+
+bool tr_active_result_set(const char *gguf_rel, const char *pt_rel, char *prev_pt, size_t pn, char *err, size_t errn) {
+    if (prev_pt && pn) prev_pt[0] = 0;
+    if (!gguf_rel || !gguf_rel[0]) { if (err && errn) snprintf(err, errn, "缺少关联模型"); return false; }
+    pthread_mutex_lock(&g_active_mu);
+    kv_ent *v = NULL; size_t cnt = 0; active_load_locked(&v, &cnt);
+    size_t idx = cnt;
+    for (size_t i = 0; i < cnt; i++) if (!strcmp(v[i].k, gguf_rel)) { idx = i; if (prev_pt && pn) snprintf(prev_pt, pn, "%s", v[i].v); break; }
+    if (pt_rel && pt_rel[0]) {
+        if (idx < cnt) { free(v[idx].v); v[idx].v = strdup(pt_rel); }
+        else {
+            kv_ent *nv = realloc(v, (cnt + 1) * sizeof *nv);
+            if (!nv) { kv_free(v, cnt); pthread_mutex_unlock(&g_active_mu); if (err && errn) snprintf(err, errn, "内存不够"); return false; }
+            v = nv; v[cnt].k = strdup(gguf_rel); v[cnt].v = strdup(pt_rel); cnt++;
+        }
+    } else if (idx < cnt) {
+        free(v[idx].k); free(v[idx].v);
+        if (idx + 1 < cnt) memmove(&v[idx], &v[idx + 1], (cnt - idx - 1) * sizeof *v);
+        cnt--;
+    }
+    ensure_dir_p(tr_ftd);
+    ds4_buf b = {0}; ds4_buf_putc(&b, '{');
+    for (size_t i = 0; i < cnt; i++) { if (i) ds4_buf_putc(&b, ','); ds4_json_escape(&b, v[i].k); ds4_buf_putc(&b, ':'); ds4_json_escape(&b, v[i].v); }
+    ds4_buf_puts(&b, "}\n");
+    char p[TR_PATH + 48]; active_path(p, sizeof p);
+    const bool ok = atomic_write(p, b.ptr, b.len, err, errn);
+    ds4_buf_free(&b); kv_free(v, cnt); pthread_mutex_unlock(&g_active_mu);
+    return ok;
 }

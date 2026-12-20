@@ -41,6 +41,14 @@ static void mock_status(char *a, size_t an, char *p, size_t pn, char *c, size_t 
     if (c && cn) snprintf(c, cn, "%s", l_cal);
     *pend = 0; if (err && en) err[0] = 0;
 }
+static int tr_call(const char *method, const char *path, const char *body, int serving, ds4_buf *out) {
+    tr_req r; memset(&r, 0, sizeof r);
+    snprintf(r.method, sizeof r.method, "%s", method); snprintf(r.path, sizeof r.path, "%s", path);
+    r.body = body; r.body_len = body ? strlen(body) : 0;
+    out->len = 0; if (out->ptr) out->ptr[0] = 0;
+    const char *ct = NULL;
+    return tr_api(&r, out, &ct, serving, 18000);
+}
 static int plug_post(const char *body, ds4_buf *out) {
     tr_req r; memset(&r, 0, sizeof r);
     snprintf(r.method, sizeof r.method, "POST"); snprintf(r.path, sizeof r.path, "/api/models/plugins");
@@ -328,6 +336,71 @@ int studio_models_test(const char *base) {
         CHECKM(del("{\"gguf\":\"gguf/hub-qwen4/model/Qwen4-35B-A3B-1bit.gguf\",\"force\":true,\"clean_hub\":true}", 0, &out) == 200,
                "force + clean_hub delete removes picked hub model: %s", out.ptr ? out.ptr : "");
         CHECKM(!exists(hg) && !exists(hpt) && !exists(hpk), "force + clean_hub cleared gguf, partdownload, and serve_pick.txt");
+    }
+
+    /* 后训练结果列表、训练名称(meta.json)与"一个基座模型只能启用一个后训练结果"互斥 */
+    {
+        tr_live_t live_save = tr_live;
+        char qg[4600], scb[4600], p[4800], b1[4600], b2[4600], q1[4600], q2[4600], bad[4600];
+        snprintf(qg, sizeof qg, "%s/gguf/m/qwen.gguf", d); CHECKM(sparse(qg), "qwen sparse");
+        snprintf(scb, sizeof scb, "%s/gguf/m/beta-grrb", d); mk_dir_p(scb);
+        snprintf(p, sizeof p, "%s/gr_L00.bin", scb); write_str(p, "grtest");
+        unsigned cntb = 0; char fnvb[40], bare[40];
+        snprintf(fnvb, sizeof fnvb, "%016llx %u\n", (unsigned long long)ds4_gr_dir_fnv(scb, 64, &cntb), cntb);
+        tr_bare_fnv(bare, sizeof bare); strcat(bare, "\n");
+        const struct { char *dir; const char *run, *title, *gg, *zc, *fnv; } rs[] = {
+            { b1, "kd-b1", "训练-20261220200001", "gguf/m/beta.gguf", "gguf/m/beta-grrb", fnvb },
+            { b2, "kd-b2", "训练-20261220200002", "gguf/m/beta.gguf", "gguf/m/beta-grrb", fnvb },
+            { q1, "kd-q1", "训练-20261220200003", "gguf/m/qwen.gguf", "", bare },
+            { q2, "kd-q2", "训练-20261220200004", "gguf/m/qwen.gguf", "", bare },
+            { bad, "kd-bad", "训练-缺失模型", "gguf/m/missing.gguf", "", bare },
+        };
+        for (int i = 0; i < 5; i++) {
+            snprintf(rs[i].dir, 4600, "%s/gguf/v41/posttrain/%s", d, rs[i].run);
+            snprintf(p, sizeof p, "%s/ckpt_e01", rs[i].dir); mk_dir_p(p);
+            snprintf(p, sizeof p, "%s/pick.txt", rs[i].dir); write_str(p, "ckpt_e01\n");
+            snprintf(p, sizeof p, "%s/ckpt_e01/base.fnv", rs[i].dir); write_str(p, rs[i].fnv);
+            snprintf(p, sizeof p, "%s/ptrain.cfg", rs[i].dir); write_str(p, "data=quant/data/posttrain/a.jsonl\nepochs=1\n");
+            CHECKM(tr_meta_write(rs[i].dir, rs[i].title, rs[i].gg, rs[i].zc, 1797769900 + i), "meta_write %s", rs[i].run);
+        }
+        tr_run_meta rm; tr_meta_read(b1, &rm);
+        CHECKM(!strcmp(rm.title, "训练-20261220200001") && !strcmp(rm.gguf, "gguf/m/beta.gguf"), "meta_read roundtrip");
+        CHECKM(tr_valid_title("训练-20261220203143") && !tr_valid_title("bad\nname"), "tr_valid_title");
+        CHECKM(tr_call("GET", "/api/train/runs", NULL, 0, &out) == 200 && out.ptr && strstr(out.ptr, "\"title\":\"训练-20261220200001\""), "runs exposes title");
+        CHECKM(tr_call("POST", "/api/train/start", "{\"data\":\"quant/data/posttrain/a.jsonl\",\"title\":\"x\\ny\"}", 0, &out) == 400, "start rejects bad title");
+
+        char err[256] = "", rg[512], rz[512], rp[512], rc_[512], act_z[TR_PATH * 2 + 8] = "none", act_p[TR_PATH * 2 + 8] = "";
+        CHECKM(tr_pick_write(b, scb, NULL, NULL, err, sizeof err), "pick beta bare");
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-b1/ckpt_e01\",\"enabled\":true}", 0, &out) == 200 && strstr(out.ptr, "\"ok\":true"), "enable b1: %s", out.ptr);
+        tr_pick_read_all(rg, sizeof rg, rz, sizeof rz, rp, sizeof rp, rc_, sizeof rc_);
+        CHECKM(strstr(rp, "kd-b1/ckpt_e01"), "serve_pick updated to b1: %s", rp);
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-b2/ckpt_e01\",\"enabled\":true}", 0, &out) == 200 && strstr(out.ptr, "\"replaced_title\":\"训练-20261220200001\""), "enable b2 replaces b1: %s", out.ptr);
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-q1/ckpt_e01\",\"enabled\":true}", 0, &out) == 200 && strstr(out.ptr, "\"replaced\":\"\""), "enable q1 independent of beta: %s", out.ptr);
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-q2/ckpt_e01\",\"enabled\":true}", 0, &out) == 200 && strstr(out.ptr, "\"replaced_title\":\"训练-20261220200003\""), "enable q2 replaces q1: %s", out.ptr);
+        CHECKM(tr_resolve_active_pt(b, true, act_z, sizeof act_z, act_p, sizeof act_p) && strstr(act_p, "kd-b2/ckpt_e01"), "resolve_active_pt beta -> b2");
+        CHECKM(tr_resolve_active_pt(qg, true, act_z, sizeof act_z, act_p, sizeof act_p) && strstr(act_p, "kd-q2/ckpt_e01") && !strcmp(act_z, "none"), "resolve_active_pt qwen -> q2");
+        CHECKM(tr_call("GET", "/api/train/results", NULL, 0, &out) == 200 && out.ptr, "GET /api/train/results ok");
+        const char *pb1 = strstr(out.ptr, "\"run\":\"kd-b1\""), *pb2 = strstr(out.ptr, "\"run\":\"kd-b2\"");
+        const char *pq1 = strstr(out.ptr, "\"run\":\"kd-q1\""), *pq2 = strstr(out.ptr, "\"run\":\"kd-q2\"");
+        CHECKM(pb1 && pb2 && pq1 && pq2, "all 4 results listed");
+        CHECKM(strstr(pb1, "\"enabled\":false") < strstr(pb1, "\"has_run\":") && strstr(pb2, "\"enabled\":true") < strstr(pb2, "\"has_run\":"), "beta has only b2 enabled");
+        CHECKM(strstr(pq1, "\"enabled\":false") < strstr(pq1, "\"has_run\":") && strstr(pq2, "\"enabled\":true") < strstr(pq2, "\"has_run\":"), "qwen has only q2 enabled");
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-bad/ckpt_e01\",\"enabled\":true}", 0, &out) == 400, "missing model cannot enable");
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/../etc\",\"enabled\":true}", 0, &out) == 400, "dotdot path rejected");
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-b2/ckpt_e01\",\"enabled\":false}", 0, &out) == 200, "disable b2 ok");
+        tr_pick_read_all(rg, sizeof rg, rz, sizeof rz, rp, sizeof rp, rc_, sizeof rc_);
+        CHECKM(!rp[0], "serve_pick posttrain cleared on disable: %s", rp);
+
+        /* 运行态热切: 同模型走 tr_live.request, 另一模型只落盘 active_results.json 不打扰运行中模型 */
+        snprintf(l_amp, sizeof l_amp, "%s", scb); snprintf(l_pt, sizeof l_pt, "%s/ckpt_e01", b1); l_cal[0] = 0; m_pt[0] = 0;
+        tr_live.gguf = "gguf/m/beta.gguf"; tr_live.request = mock_req; tr_live.status = mock_status;
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-b2/ckpt_e01\",\"enabled\":true}", 1, &out) == 200 && strstr(out.ptr, "\"applied_live\":true") && strstr(out.ptr, "\"replaced_title\":\"训练-20261220200001\"") && strstr(m_pt, "kd-b2/ckpt_e01"), "live switch b1 -> b2: %s", out.ptr);
+        m_pt[0] = 0;
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-q1/ckpt_e01\",\"enabled\":true}", 1, &out) == 200 && strstr(out.ptr, "\"applied_live\":false") && !m_pt[0], "other model toggle while live does not touch live engine");
+        snprintf(l_pt, sizeof l_pt, "%s/ckpt_e01", b2);
+        CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-b2/ckpt_e01\",\"enabled\":false}", 1, &out) == 200 && strstr(out.ptr, "\"applied_live\":true") && !m_pt[0], "live disable b2 clears posttrain");
+        tr_live = live_save;
+        unlink(qg);
     }
     unlink(ln); unlink(b); unlink(pick);
     ds4_buf_free(&out);

@@ -15,7 +15,8 @@
 
 bool tr_proxy_path(const char *path) {
     return !strncmp(path, "/v1/", 4) || !strcmp(path, "/monitor") || !strcmp(path, "/monitor.html") || !strcmp(path, "/metrics")
-        || !strcmp(path, "/api/models/plugins") || !strcmp(path, "/api/models/list");
+        || !strcmp(path, "/api/models/plugins") || !strcmp(path, "/api/models/list")
+        || !strcmp(path, "/api/train/results") || !strcmp(path, "/api/train/results/toggle");
 }
 
 typedef struct { int cfd, port; char *raw; size_t n; } proxy_job;

@@ -119,7 +119,7 @@ TTS_LINK := $(TTS_OBJS) $(OBJ)/common/young_gguf.o $(OBJ)/common/young_quantfmt.
 MODEL_SRCS := client/model/model_api.c client/model/model_train_runs.c client/model/model_proc.c \
               client/model/model_catalog.c client/model/model_plugins.c client/model/model_child.c \
               client/model/model_serve.c client/model/model_train_job.c client/model/model_train_pick.c \
-              client/model/model_hw.c
+              client/model/model_train_results.c client/model/model_hw.c
 MODEL_OBJS := $(patsubst %.c,$(OBJ)/%.o,$(MODEL_SRCS))
 MODEL_CLIENT_OBJS := $(OBJ)/client/model/model_llm.o
 
@@ -467,7 +467,7 @@ $(OBJ)/client/model/%.o: client/model/%.c client/model/model_internal.h common/y
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 $(OBJ)/client/model/model_llm.o: client/assistant/asst_internal.h
-$(OBJ)/client/model/model_catalog.o $(OBJ)/client/model/model_plugins.o: common/young_gr_fnv.h
+$(OBJ)/client/model/model_plugins.o: common/young_gr_fnv.h
 
 $(OBJ)/client/assistant/%.o: client/assistant/%.c client/assistant/asst_internal.h client/assistant/asst_project.h client/assistant/asst_verify.h common/young_json.h common/young_paths.h client/modules/office/young_office.h client/modules/video/young_video.h
 	@mkdir -p $(dir $@)
@@ -561,7 +561,7 @@ endif
 # ----------------------------------------------------------------------------
 # 跨平台纯 C 内嵌 WebView 桌面客户端 (client/desktop/)
 # ----------------------------------------------------------------------------
-DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.6.5)
+DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.6.6)
 CLIENT_VER_FLAG := -DDS4_CLIENT_VERSION=\"$(DS4_CLIENT_VERSION)\"
 CLIENT_COMMON_SRCS := client/desktop/client_main.c client/desktop/client_backend.c client/desktop/client_backend_os.c \
                       client/desktop/client_runtime.c client/desktop/client_splash.c client/desktop/client_update.c \

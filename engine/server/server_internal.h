@@ -372,6 +372,8 @@ typedef struct {
     think_loop loop;          /* 死环检测(server_think_loop.c): 喂当前段真吐的 token, 思考段收口时清零, 正文从零起算 */
     bool think_loop_on;       /* 思考段检测只在提示以思考开场时开(非思考请求没有思考段); 正文检测一律开 */
     int think_end, loop_period, loop_span;   /* </think> 的 id; 强制收口/结束时记下的周期/段长, v41_emit 收到那个 token 时落日志 */
+    int think_tokens, think_soft_cap, think_hard_cap, think_budget_reason;   /* 思考段预算: 已吐数 / 软硬收口界 / 原因(1=软边界,2=硬上限) */
+    bool think_in_fence, think_line_start; uint8_t think_fence_ticks;        /* 思考段围栏跟踪: 软收口避开半截 ``` 代码块 */
 } v41_gen;
 void v41_live_store(server *s, const job *j, const v41_gen *g);   /* 生成完(释放 g 之前)记下这条的文本 + id(server_v41_live.c) */
 /* 每多少个 token 探一次对端: 一次 poll 约 1 µs, 一步解码 40 ms ⇒ 开销在噪声里; 最坏多算 16 个 token。 */
@@ -380,7 +382,10 @@ bool v41_gen_begin(server *s, job *j, v41_gen *g);   /* false = 请求不合法,
 int v41_emit(int token, void *ud);                    /* 引擎逐 token 回调; 非 0 = 停 */
 int v41_progress_cb(void *ud, const char *event, int current, int total);   /* 预填块间: 心跳 + 探客户端; 非 0 = 中止 */
 int v41_syntax_greedy(void *ud, const int32_t *ahead, uint32_t n);   /* 引擎取 token 前问: 下一位是工具语法 ⇒ 取 argmax(ds4_greedy_fn) */
-int32_t v41_think_loop_force(void *ud, const int32_t *ahead, uint32_t n);   /* 引擎取 token 前问: 思考段已成死环 ⇒ 返回 </think>(ds4_force_fn) */
+int32_t v41_think_loop_force(void *ud, const int32_t *ahead, uint32_t n);   /* 引擎取 token 前问: 死环或思考预算到界 ⇒ 强制 </think>/EOS */
+void v41_think_budget_init(v41_gen *g);
+void v41_think_budget_observe(v41_gen *g, int token, const char *piece, size_t piece_len);
+void v41_think_on_close(v41_gen *g);
 void v41_gen_end(v41_gen *g, int rc);                 /* rc = 引擎返回码(非 0 且没出过 token = 预填失败) */
 /* V4.1 并发调度器(server_sched_v41.c, batch.md §3.2): --batch N ≥ 2 时 worker 线程整个交给它 */
 void v41_sched_run(server *s);

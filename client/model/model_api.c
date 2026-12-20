@@ -95,16 +95,20 @@ static int api_status(ds4_buf *out, int serving, int port) {
 
 /* 发车: 参数白名单 → 作业线程(model_train_job.c: 先停模型子进程, 训完再装回来) */
 static int api_launch(const tr_req *rq, ds4_buf *out, int serving, int port) {
-    char err[256] = "", a1[TR_PATH], a2[64], a3[64], a4[64], a5[512];
+    char err[256] = "", a1[TR_PATH], a2[64], a3[64], a4[64], a5[512], title[256] = "";
     struct stat st; char abs[TR_PATH + 64];
     bool ok = false;
     if (serving) return reply(out, false, "这是模型子进程; 发车要从主进程 ds4-train 的页面操作", 409);
     tr_body_get(rq, "data", a1, sizeof a1); tr_body_get(rq, "epochs", a2, sizeof a2); tr_body_get(rq, "layers", a3, sizeof a3);
     tr_body_get(rq, "lr", a4, sizeof a4); tr_body_get(rq, "extra", a5, sizeof a5);
+    if (!tr_body_get(rq, "title", title, sizeof title) || !title[0]) tr_body_get(rq, "name", title, sizeof title);
+    char *ts = title; while (*ts == ' ' || *ts == '\t') ts++;
+    size_t tl = strlen(ts); while (tl && (ts[tl - 1] == ' ' || ts[tl - 1] == '\t')) ts[--tl] = 0;
     snprintf(abs, sizeof abs, "%.900s/%.100s", tr_root, a1);
     if (!a1[0] || !tr_clean(a1, "._/-") || strstr(a1, "..") || stat(abs, &st)) snprintf(err, sizeof err, "料路径不合法或不存在: %s", a1);
     else if (!tr_clean(a2, "") || !tr_clean(a3, "-") || !tr_clean(a4, ".-") || !tr_clean(a5, "=,._-/")) snprintf(err, sizeof err, "参数只许字母数字与 . - / = ,");
-    else ok = tr_job_train(a1, a2[0] ? a2 : "3", a3[0] ? a3 : "0-39", a4[0] ? a4 : "2e-4", a5, TR_MODEL_PORT(port), err, sizeof err);
+    else if (!tr_valid_title(ts)) snprintf(err, sizeof err, "训练名称不合法或过长");
+    else ok = tr_job_train(ts, a1, a2[0] ? a2 : "3", a3[0] ? a3 : "0-39", a4[0] ? a4 : "2e-4", a5, TR_MODEL_PORT(port), err, sizeof err);
     ds4_buf_printf(out, "{\"ok\":%s,\"error\":", ok ? "true" : "false"); ds4_json_escape(out, err); ds4_buf_putc(out, '}');
     return ok ? 200 : strstr(err, "在跑") || strstr(err, "正在") ? 409 : 400;
 }
@@ -224,6 +228,7 @@ int tr_api(const tr_req *rq, ds4_buf *out, const char **ctype, int serving, int 
     if (!strcmp(rq->path, "/api/train/status")) return api_status(out, serving, port);
     { const int mc = tr_models_api(rq, out, serving, port); if (mc >= 0) return mc; }
     if (!strcmp(rq->path, "/api/train/runs")) { tr_json_runs(out); return 200; }
+    if (!strcmp(rq->path, "/api/train/results")) return tr_api_results(out, serving);
     if (!strcmp(rq->path, "/api/train/run")) {
         char name[256]; tr_query_get(rq->query, "name", name, sizeof name);
         if (!tr_json_run(out, name)) { ds4_buf_puts(out, "{\"error\":\"没有这趟\"}"); return 404; }
@@ -253,6 +258,7 @@ int tr_api(const tr_req *rq, ds4_buf *out, const char **ctype, int serving, int 
     if (!post) { ds4_buf_puts(out, "{\"error\":\"没有这个路径(或要 POST)\"}"); return 404; }
     char err[256] = "";
     if (!strcmp(rq->path, "/api/train/start")) return api_launch(rq, out, serving, port);
+    if (!strcmp(rq->path, "/api/train/results/toggle")) return tr_api_result_toggle(rq, out, serving);
     if (!strcmp(rq->path, "/api/train/stop")) { if (serving) return reply(out, false, "要从主进程 ds4-train 的页面操作", 409); return reply(out, tr_job_stop(err, sizeof err), err, 409); }
     if (!strcmp(rq->path, "/api/train/upload")) return api_upload(rq, out);
     if (!strcmp(rq->path, "/api/train/serve")) {   /* 大厅 → 起模型子进程(按 gguf/serve_pick.txt) */

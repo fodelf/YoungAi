@@ -146,6 +146,7 @@ void qwen4_validate_and_load(const ds4_model *m);
 void weights_bind_qwen4(ds4_weights *w, const ds4_model *m);
 bool qwen4_ple_resolve_path(char *out, size_t cap);
 void qwen4_auto_sidecars(const char *model_path, bool has_explicit_zchain);
+uint32_t qwen4_effective_ctx_for_mem(uint32_t ctx, uint32_t np, int n_predict);
 uint32_t qwen4_clamp_ctx_for_mem(uint32_t ctx, uint32_t np, int n_predict);
 uint32_t qwen4_clamp_chunk_for_mem(const ds4_model *m, uint32_t ck, uint32_t ctx);
 void qwen4_maybe_release_prefill_scratch(void);
