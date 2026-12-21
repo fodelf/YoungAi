@@ -56,11 +56,20 @@ Big models shouldn't require a data center. YoungAi brings frontier intelligence
 | **DeepSeek-V4.1-Flash-1214** | `510.3 GB → 225.7 GB`<br>(`2.26×` smaller, incl. vision & lookup table) | Code Agreement: **`84.84%`** (`84.45%` w/ cal)<br>English (WT2): **`82.23%`** · `PPL 2.43`<br>Benign Helpful: **`96.88%`** (`31/32`)<br>Safety Red-Lines: **`100%`** (`24/24`)<br>`1M` context · Native Vision · `<think>` | **DGX Spark**: `46.6 / 1,184 tok/s`<br>**A100-80GB**: `42.0 / 1,760 tok/s`<br>**NVIDIA L4**: `4.0 / 48.9 tok/s`<br>**Tesla T4**: `2.8 / 13.0 tok/s` | **Discrete GPU + RAM + SSD**: `RTX 5090 / A100 / L4` (`24–80 GB` VRAM + `64 GB` RAM + NVMe SSD)<br>**Unified Memory**: `128 GB` (DGX Spark / Mac, full resident) | [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF)<br>[ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)<br>[Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) |
 | **Qwen4-35B-A3B-1bit** | `103.4 GiB → 21.24 GiB`<br>(`+ 0.83 GiB` dynamic vision · `4.87×` smaller) | Thinking (`<think>`): **`95.15%`** GSM8K · **`89.40%`** MATH-500 · **`88.88%`** CRUXEval-O<br>BF16 Agreement: **`82.88%`** (`96.09%` Code)<br>Benign Helpful: **`93.75%`** (`30/32`) · Safety **`100%`** (`24/24`) | **DGX Spark**: `110.7 / 2,490.3 tok/s`<br>**NVIDIA L4**: `92.84 / 2,761.5 tok/s`<br>**Apple M4 (16 GB)**: `34.35 / 141.5 tok/s` (`0 swaps`)<br>**Apple M1 Pro (16 GB)**: `18.4 / 116.9 tok/s` | **Apple Silicon Mac**: `16 GB+` Unified Memory<br>**Discrete GPU + RAM**: `RTX 4090 / 5090 / L4` (`12–24 GB` VRAM + `16–32 GB` RAM)<br>**High-RAM**: `32 GB+` (Spark / Mac) for higher speed | [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)<br>[ModelScope](https://modelscope.cn/models/wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF)<br>[Technical Details](docs/QWEN4_TECHNICAL.md) |
 
-<div align="center">
-  <img src="docs/img/pelican-local-1214.png" width="760" alt="Local Pelican SVG Animation Showcase" />
-  <br />
-  <sub><em>A complete 2D SVG animation of a pelican riding a bicycle — generated 100% offline with DeepSeek-V4.1-Flash-1214 (46.6 tok/s on DGX Spark, zero runtime errors).</em></sub>
-</div>
+<table>
+  <tr>
+    <td align="center" valign="top" width="50%">
+      <img src="docs/img/studio-workbench-en.png" width="100%" alt="YoungAi Desktop Workbench" />
+      <br />
+      <sub><em><b>YoungAi Desktop Workbench</b> — Local Assistant &amp; Coding Agent with live Git diff, sandboxed tools, Memory, Skills, and on-device Fine-Tuning.</em></sub>
+    </td>
+    <td align="center" valign="top" width="50%">
+      <img src="docs/img/pelican-local-1214.png" width="100%" alt="Local Pelican SVG Animation Showcase" />
+      <br />
+      <sub><em><b>100% Offline Pelican Showcase</b> — Complete 2D SVG animation generated locally with DeepSeek-V4.1-Flash-1214 (46.6 tok/s on DGX Spark, zero runtime errors).</em></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 

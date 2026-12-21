@@ -56,11 +56,20 @@
 | **DeepSeek-V4.1-Flash-1214** | `510.3 GB → 225.7 GB`<br>（缩小 `2.26×`，含视觉与查找表） | 编程一致率：**`84.84%`**（开校准 **`84.45%`**）<br>英文 WikiText-2：**`82.23%`** · `PPL 2.43`<br>良性有效作答：**`96.88%`**（`31/32`）<br>硬安全红线：**`100%`**（`24/24`）<br>`1M` 上下文 · 原生视觉 · `<think>` | **DGX Spark**：`46.6 / 1,184 tok/s`<br>**A100-80GB**：`42.0 / 1,760 tok/s`<br>**NVIDIA L4**：`4.0 / 48.9 tok/s`<br>**Tesla T4**：`2.8 / 13.0 tok/s` | **独显 + 内存 + SSD**：`RTX 5090 / A100 / L4`（`24–80 GB` 显存 + `64 GB` 内存 + NVMe SSD）<br>**统一内存**：`128 GB`（DGX Spark / Mac，整模型常驻） | [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF)<br>[ModelScope 魔搭](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)<br>[技术细节文档](docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md) |
 | **Qwen4-35B-A3B-1bit** | `103.4 GiB → 21.24 GiB`<br>（含视觉 `+ 0.83 GiB`，缩小 `4.87×`） | 深度思考：**`95.15%`** GSM8K · **`89.40%`** MATH-500 · **`88.88%`** CRUXEval-O<br>原件一致率：**`82.88%`**（编程 **`96.09%`**）<br>良性作答：**`93.75%`**（`30/32`）· 红线 **`100%`**（`24/24`） | **DGX Spark**：`110.7 / 2,490.3 tok/s`<br>**NVIDIA L4**：`92.84 / 2,761.5 tok/s`<br>**Apple M4 (16 GB)**：`34.35 / 141.5 tok/s`（零 swap）<br>**Apple M1 Pro (16 GB)**：`18.4 / 116.9 tok/s` | **Apple Silicon Mac**：`16 GB+` 统一内存<br>**独显 + 内存**：`RTX 4090 / 5090 / L4`（`12–24 GB` 显存 + `16–32 GB` 内存）<br>**大内存加速**：`32 GB+`（Spark / Mac） | [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)<br>[ModelScope 魔搭](https://modelscope.cn/models/wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF)<br>[技术细节文档](docs/QWEN4_TECHNICAL.zh-CN.md) |
 
-<div align="center">
-  <img src="docs/img/pelican-local-1214.png" width="760" alt="DGX Spark 本地生成效果展示" />
-  <br />
-  <sub><em>用 DeepSeek-V4.1-Flash-1214 全程离线生成的「鹈鹕骑自行车」2D SVG 动画（DGX Spark 实测 46.6 tok/s，单文件 HTML 零报错通过浏览器审计）。</em></sub>
-</div>
+<table>
+  <tr>
+    <td align="center" valign="top" width="50%">
+      <img src="docs/img/studio-workbench.png" width="100%" alt="YoungAi 本地桌面工作台" />
+      <br />
+      <sub><em><b>YoungAi 本地工作台</b> — 集成本地个人助理、代码 Agent（实时 Git Diff 与沙盒工具）、记忆、技能、模型管理与本地微调。</em></sub>
+    </td>
+    <td align="center" valign="top" width="50%">
+      <img src="docs/img/pelican-local-1214.png" width="100%" alt="DGX Spark 本地生成效果展示" />
+      <br />
+      <sub><em><b>全离线「鹈鹕骑自行车」实测</b> — DeepSeek-V4.1-Flash-1214 本地生成的 2D SVG 动画（DGX Spark 实测 46.6 tok/s，单文件 HTML 零报错）。</em></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
