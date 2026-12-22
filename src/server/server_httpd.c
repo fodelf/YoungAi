@@ -367,7 +367,7 @@ void *client_main(void *arg) {
     if (!enqueue(s, &j)) {
         pthread_mutex_unlock(&j.mu);
         http_error(fd, s->enable_cors, 503, "server shutting down");
-        mon_end(s, j.mon, "error", 0, -1, -1);
+        mon_end_err(s, j.mon, "error", 0, -1, -1, "server shutting down");
         pthread_cond_destroy(&j.cv);
         pthread_mutex_destroy(&j.mu);
         request_free(&j.req);
@@ -376,7 +376,7 @@ void *client_main(void *arg) {
     while (!j.done) pthread_cond_wait(&j.cv, &j.mu);
     pthread_mutex_unlock(&j.mu);
     /* worker 没走到收尾的失败路(请求不合法 / 预填准入拒绝)在这里补记 error; 正常路 worker 已收, 这次是空操作 */
-    mon_end(s, j.mon, "error", 0, -1, -1);
+    mon_end_err(s, j.mon, "error", 0, -1, -1, "request failed before worker completion");
 
     pthread_cond_destroy(&j.cv);
     pthread_mutex_destroy(&j.mu);

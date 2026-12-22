@@ -41,27 +41,52 @@ long server_mem_available_mb(void) {
     if (avail_bytes == UINT64_MAX) return -1;   /* 读不到 = 不拦(Apple 路没有 /proc) */
     return (long)(avail_bytes >> 20);           /* 仍是截断 MB, 给 diag/监控/启动闸的旧口径 */
 }
+bool server_v41_admission_bytes_ok(uint64_t avail_bytes, uint64_t peak_bytes) {
+    if (avail_bytes == UINT64_MAX) return true;   /* 读不到 /proc = 不判 */
+    const uint64_t need_bytes = peak_bytes > UINT64_MAX / 2ull ? UINT64_MAX : 2ull * peak_bytes;
+    const uint64_t floor_bytes = (uint64_t)SERVER_V41_MEM_FLOOR_MB * 1024ull * 1024ull;
+    const bool enough_full = avail_bytes >= need_bytes;
+    const bool enough_floor = avail_bytes >= peak_bytes && avail_bytes - peak_bytes >= floor_bytes;
+    return enough_full || enough_floor;
+}
+static void server_v41_mem_refusal_text(uint64_t avail_bytes, uint64_t peak_bytes, char *err, size_t errn) {
+    const uint64_t need_bytes = peak_bytes > UINT64_MAX / 2ull ? UINT64_MAX : 2ull * peak_bytes;
+    const uint64_t after_peak = avail_bytes >= peak_bytes ? avail_bytes - peak_bytes : 0;
+    snprintf(err, errn, "server memory insufficient: prefill peak %llu MiB, MemAvailable %llu MiB; admission needs 2x peak (%llu MiB) or prefill must leave floor %u MiB (watchdog %u + backend %u), post-peak %llu MiB",
+             (unsigned long long)(peak_bytes >> 20), (unsigned long long)(avail_bytes >> 20),
+             (unsigned long long)(need_bytes >> 20), SERVER_V41_MEM_FLOOR_MB,
+             SERVER_V41_MEM_FLOOR_MB - SERVER_V41_BACKEND_RESERVE_MB,
+             SERVER_V41_BACKEND_RESERVE_MB, (unsigned long long)(after_peak >> 20));
+}
 bool server_v41_mem_admit(server *s, job *j, char *err, size_t errn) {
     const uint64_t avail_bytes = ds4_runtime_mem_available_bytes();
     const uint64_t peak_bytes = ds4_v41_req_prefill_bytes(j->req.prompt.len) + ds4_v41_images_bytes(j->req.images);
-    if (avail_bytes != UINT64_MAX) {
-        const uint64_t need_bytes = 2ull * peak_bytes;
-        const uint64_t floor_bytes = (uint64_t)SERVER_V41_MEM_FLOOR_MB * 1024ull * 1024ull;
-        const bool enough_full = avail_bytes >= need_bytes;
-        const bool enough_floor = avail_bytes >= peak_bytes && avail_bytes - peak_bytes >= floor_bytes;
-        if (!enough_full && !enough_floor) {
-            server_mem_diag();   /* ★先落归属读数★: 拒绝的原因不能只剩一个公式, 必须指出哪个进程占着内存 */
-            const uint64_t after_peak = avail_bytes >= peak_bytes ? avail_bytes - peak_bytes : 0;
-            snprintf(err, errn, "server memory insufficient: prefill peak %llu MiB, MemAvailable %llu MiB; admission needs 2x peak (%llu MiB) or prefill must leave floor %u MiB (watchdog %u + backend %u), post-peak %llu MiB",
-                     (unsigned long long)(peak_bytes >> 20), (unsigned long long)(avail_bytes >> 20),
-                     (unsigned long long)(need_bytes >> 20), SERVER_V41_MEM_FLOOR_MB,
-                     SERVER_V41_MEM_FLOOR_MB - SERVER_V41_BACKEND_RESERVE_MB,
-                     SERVER_V41_BACKEND_RESERVE_MB, (unsigned long long)(after_peak >> 20));
-            return false;
-        }
+    if (!server_v41_admission_bytes_ok(avail_bytes, peak_bytes)) {
+        server_mem_diag();   /* ★先落归属读数★: 拒绝的原因不能只剩一个公式, 必须指出哪个进程占着内存 */
+        if (err && errn) server_v41_mem_refusal_text(avail_bytes, peak_bytes, err, errn);
+        return false;
     }
+    if (err && errn) err[0] = '\0';
     (void)s;   /* 准入是纯内存判据, 不依赖 server 状态 */
     return true;
+}
+bool server_v41_admission_retry_impl(uint64_t peak_bytes, uint64_t (*mem_available_bytes)(void), void (*offload_resident_kv)(void), char *err, size_t errn) {
+    uint64_t avail_bytes = mem_available_bytes();
+    if (server_v41_admission_bytes_ok(avail_bytes, peak_bytes)) { if (err && errn) err[0] = '\0'; return true; }
+    /* ★内存不够时先写盘再重判★: 常驻检查点是进程级大占用, 释放它们比直接 503 更不浪费上下文;
+     * 单请求路原来只在换会话时离载, 同会话/续写的巨提示撞准入时两槽还占着显存, 请求只能 503。 */
+    if (offload_resident_kv) offload_resident_kv();
+    avail_bytes = mem_available_bytes();
+    if (server_v41_admission_bytes_ok(avail_bytes, peak_bytes)) { if (err && errn) err[0] = '\0'; return true; }
+    if (err && errn) server_v41_mem_refusal_text(avail_bytes, peak_bytes, err, errn);
+    return false;
+}
+bool server_v41_mem_admit_retry(server *s, job *j, char *err, size_t errn) {
+    const uint64_t peak_bytes = ds4_v41_req_prefill_bytes(j->req.prompt.len) + ds4_v41_images_bytes(j->req.images);
+    const bool ok = server_v41_admission_retry_impl(peak_bytes, ds4_runtime_mem_available_bytes, ds4_engine_v41_kv_offload, err, errn);
+    if (!ok) server_mem_diag();   /* 最终仍不够: 落归属读数, 报的是离载后真实余量 */
+    (void)s;
+    return ok;
 }
 
 /* ★内存准入失败时的归属诊断(2026-11-24)★: 只看公式看不出谁占着内存。

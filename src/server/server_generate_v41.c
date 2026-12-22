@@ -431,25 +431,27 @@ bool v41_gen_begin(server *s, job *j, v41_gen *g) {
 void v41_gen_end(v41_gen *g, int rc) {
     server *s = g->s; job *j = g->j;
     if (rc != 0 && !g->started) {   /* 预填没走完 */
+        const char *detail = g->client_gone ? "client disconnected" : (g->err[0] ? g->err : "V4.1 prefill failed");
         if (g->client_gone) {   /* 我们自己叫停的, 不是故障: 对端已经没了, 连错误响应都不用写 */
             trace_event(s, g->trace_id, "prefill aborted: client disconnected");
         } else {
-            trace_event(s, g->trace_id, "prefill failed: V4.1 forward failed");
-            send_prefill_failure_response(s, j, &g->progress, g->ctx_span, g->req_flags, "V4.1 prefill failed");
+            trace_event(s, g->trace_id, "prefill failed: %s", detail);
+            send_prefill_failure_response(s, j, &g->progress, g->ctx_span, g->req_flags, detail);
         }
-        mon_end(s, j->mon, g->client_gone ? "disconnect" : "error", 0, -1, -1);
+        mon_end_err(s, j->mon, g->client_gone ? "disconnect" : "error", 0, -1, -1, detail);
         free(g->ids); ds4_buf_free(&g->text);
         return;
     }
     if (!g->started) {   /* max_tokens == 0: 预填成了但一个 token 都不要 */
         v41_prefill_done(g);
-        if (!v41_stream_begin(g)) { mon_end(s, j->mon, "disconnect", 0, -1, -1); free(g->ids); ds4_buf_free(&g->text); return; }
+        if (!v41_stream_begin(g)) { mon_end_err(s, j->mon, "disconnect", 0, -1, -1, "client stream failed"); free(g->ids); ds4_buf_free(&g->text); return; }
     }
     if (rc != 0 && strcmp(g->finish, "error") != 0) { g->finish = "error"; snprintf(g->err, sizeof(g->err), "V4.1 decode failed"); }
     const char *final_finish = v41_finish(g);
     /* 监控: 客户端挂断单独算一类(Strata 的 disconnect), 别混进 error; 草稿两项只在真投机过时报 */
-    mon_end(s, j->mon, g->client_gone ? "disconnect" : final_finish, g->completion,
-            g->spec_rounds > 0 ? g->spec_offered : -1, g->spec_rounds > 0 ? g->spec_accepted : -1);
+    const char *detail = g->client_gone ? "client disconnected" : (!strcmp(final_finish, "error") ? (g->err[0] ? g->err : "V4.1 generation failed") : NULL);
+    mon_end_err(s, j->mon, g->client_gone ? "disconnect" : final_finish, g->completion,
+            g->spec_rounds > 0 ? g->spec_offered : -1, g->spec_rounds > 0 ? g->spec_accepted : -1, detail);
     trace_token_ids(s, g->trace_id, j->req.prompt.v, j->req.prompt.len, g->ids, g->n_ids);
     { const double *ls; const int nl = ds4_engine_v41_logit_sums(&ls);   /* 精确门(kv_reuse_gate.sh)比逐步 logits 用; 只有惩罚路的请求有 */
       if (nl > 0 && s->trace) { ds4_buf lb = {0}; for (int i = 0; i < nl; i++) ds4_buf_printf(&lb, " %.17g", ls[i]); trace_event(s, g->trace_id, "logit sums:%s", lb.ptr); ds4_buf_free(&lb); } }   /* 提示 + 生成的 id 全落 trace(只在 --trace 开时) */
@@ -469,11 +471,11 @@ void generate_job_v41(server *s, job *j) {
      * ⇒ 两槽留着 —— 本条冷预填后覆盖同一会话的槽(CK_PROMPT/CK_END), 不许把同会话的当前份当废料丢掉. */
     if (!cont && !same) ds4_engine_v41_kv_offload();
     char err[256] = "";
-    if (!server_v41_mem_admit(s, j, err, sizeof err)) {
-        server_log(DS4_LOG_DEFAULT, "ds4-server: %s ctx=0..%d prefill admission refused: %s",
+    if (!server_v41_mem_admit_retry(s, j, err, sizeof err)) {
+        server_log(DS4_LOG_DEFAULT, "ds4-server: %s ctx=0..%d prefill admission refused after KV offload retry: %s",
                    j->req.kind == REQ_CHAT ? "chat" : "completion", j->req.prompt.len, err);
         http_error(j->fd, s->enable_cors, 503, err);
-        mon_end(s, j->mon, "error", 0, -1, -1);
+        mon_end_err(s, j->mon, "error", 0, -1, -1, err);
         return;   /* 不进引擎: 不分配请求态, 也不碰 2500 MB 看门狗 */
     }
     if (!v41_gen_begin(s, j, &g)) return;

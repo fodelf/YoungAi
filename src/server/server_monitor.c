@@ -205,6 +205,10 @@ void mon_token(server *s, uint64_t id, int generated) {
 }
 
 void mon_end(server *s, uint64_t id, const char *finish, int generated, int drafts_offered, int drafts_accepted) {
+    mon_end_err(s, id, finish, generated, drafts_offered, drafts_accepted, NULL);
+}
+
+void mon_end_err(server *s, uint64_t id, const char *finish, int generated, int drafts_offered, int drafts_accepted, const char *error) {
     struct server_monitor *m = s->mon;
     if (!m || !id) return;
     pthread_mutex_lock(&m->mu);
@@ -219,6 +223,7 @@ void mon_end(server *s, uint64_t id, const char *finish, int generated, int draf
         d.prompt_ms = L->t_read > 0.0 ? ((L->t_first > 0.0 ? L->t_first : now) - L->t_read) * 1e3 : MON_NA;
         d.decode_ms = L->t_first > 0.0 ? (now - L->t_first) * 1e3 : MON_NA;
         snprintf(d.finish, sizeof d.finish, "%s", finish ? finish : "error");
+        snprintf(d.error, sizeof d.error, "%s", error ? error : "");
         d.api = L->api; d.stream = L->stream;
         d.prompt_tokens = L->prompt_tokens; d.reused = L->cached;
         d.output_tokens = generated > 0 ? generated : L->generated;
@@ -287,6 +292,7 @@ static void done_json(buf *b, const mon_done *d) {
     jkey(b, "time"); jnum(b, d->time, 3);
     ds4_buf_putc(b, ','); jkey(b, "duration_s"); jnum(b, d->duration_s, 1);
     ds4_buf_putc(b, ','); jkey(b, "finish"); json_escape(b, d->finish);
+    ds4_buf_putc(b, ','); jkey(b, "error"); jstr_or_null(b, d->error);
     ds4_buf_putc(b, ','); jkey(b, "api"); json_escape(b, api_name(d->api));
     ds4_buf_putc(b, ','); jkey(b, "stream"); ds4_buf_puts(b, d->stream ? "true" : "false");
     ds4_buf_putc(b, ','); jkey(b, "prompt_tokens"); ds4_buf_printf(b, "%d", d->prompt_tokens);

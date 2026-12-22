@@ -56,23 +56,33 @@ static bool sched_prefill(server *s, v41_lane *P, int *nl, int n_dec, double *t_
         /* 真实字节口径(2026-12-12): 与单 worker 的 server_v41_mem_admit 同一条公式 ——
          * 2×peak 或“预填后仍 ≥ 看门狗2500+后端512 地板”任一满足。MB 截断会把 6301 MB 判死,
          * 这里按 kB×1024 比, 6301/6297/6281/6316 对 3159 MB 峰值都够 floor(3024 MB)。 */
-        const uint64_t avail_bytes = ds4_runtime_mem_available_bytes();
+        uint64_t avail_bytes = ds4_runtime_mem_available_bytes();
         const uint64_t peak_bytes = ds4_v41_req_prefill_bytes(g->prompt_tokens) + ds4_v41_images_bytes(j->req.images);
-        const uint64_t need_bytes = 2ull * peak_bytes;
-        const uint64_t floor_bytes = (uint64_t)SERVER_V41_MEM_FLOOR_MB * 1024ull * 1024ull;
-        const bool insufficient = avail_bytes != UINT64_MAX &&
-                                  avail_bytes < need_bytes &&
-                                  !(avail_bytes >= peak_bytes && avail_bytes - peak_bytes >= floor_bytes);
+        const bool insufficient = !server_v41_admission_bytes_ok(avail_bytes, peak_bytes);
         if (insufficient) {
             if (n_dec > 0) return false;   /* 等解码道退出腾内存 */
-            server_mem_diag();   /* 同上: 归属读数先落, 不只报公式 */
-            const uint64_t after_peak = avail_bytes >= peak_bytes ? avail_bytes - peak_bytes : 0;
-            server_log(DS4_LOG_DEFAULT, "ds4-server: %s ctx=%s 预填峰值 %llu MiB(2×=%llu MiB), 余量 %llu MiB, 预填后只剩 %llu MiB < 地板 %u MiB, 装不下",
-                       j->req.kind == REQ_CHAT ? "chat" : "completion", g->ctx_span,
-                       (unsigned long long)(peak_bytes >> 20), (unsigned long long)(need_bytes >> 20),
-                       (unsigned long long)(avail_bytes >> 20), (unsigned long long)(after_peak >> 20), SERVER_V41_MEM_FLOOR_MB);
-            lane_finish(P, 1); (*nl)--;   /* rc≠0 且没出过 token = 预填失败响应 */
-            return true;
+            ds4_engine_v41_kv_offload();   /* 同单请求路: 先离载常驻检查点再重判 */
+            avail_bytes = ds4_runtime_mem_available_bytes();
+            if (server_v41_admission_bytes_ok(avail_bytes, peak_bytes)) {
+                server_log(DS4_LOG_DEFAULT, "ds4-server: %s ctx=%s KV 检查点离载后余量 %llu MiB 够准入(峰值 %llu MiB)",
+                           j->req.kind == REQ_CHAT ? "chat" : "completion", g->ctx_span,
+                           (unsigned long long)(avail_bytes >> 20), (unsigned long long)(peak_bytes >> 20));
+            } else {
+                char err[256] = "";
+                (void)server_v41_mem_admit_retry(s, j, err, sizeof err);
+                if (!err[0]) snprintf(err, sizeof err, "server memory insufficient: prefill peak %llu MiB, MemAvailable %llu MiB",
+                                      (unsigned long long)(peak_bytes >> 20), (unsigned long long)(avail_bytes >> 20));
+                snprintf(g->err, sizeof g->err, "%s", err);
+                g->finish = "error";
+                const uint64_t need_bytes = peak_bytes > UINT64_MAX / 2ull ? UINT64_MAX : 2ull * peak_bytes;
+                const uint64_t after_peak = avail_bytes >= peak_bytes ? avail_bytes - peak_bytes : 0;
+                server_log(DS4_LOG_DEFAULT, "ds4-server: %s ctx=%s 预填峰值 %llu MiB(2×=%llu MiB), 离载后余量 %llu MiB, 预填后只剩 %llu MiB < 地板 %u MiB, 装不下",
+                           j->req.kind == REQ_CHAT ? "chat" : "completion", g->ctx_span,
+                           (unsigned long long)(peak_bytes >> 20), (unsigned long long)(need_bytes >> 20),
+                           (unsigned long long)(avail_bytes >> 20), (unsigned long long)(after_peak >> 20), SERVER_V41_MEM_FLOOR_MB);
+                lane_finish(P, 1); (*nl)--;   /* rc≠0 且没出过 token = 预填失败响应 */
+                return true;
+            }
         }
         P->r = ds4_v41_req_open(s->engine, j->req.prompt.v, j->req.prompt.len, g->max_tokens, &g->sp);
         if (!P->r) { lane_finish(P, 1); (*nl)--; return true; }

@@ -104,6 +104,22 @@ void test_monitor_request_lifecycle_reaches_metrics(void) {
     monitor_test_server_free(s);
 }
 
+void test_monitor_error_details_in_metrics(void) {
+    server *s = monitor_test_server();
+    request r;
+    request_init(&r, REQ_CHAT, 8);
+    r.api = API_OPENAI;
+    r.prompt.len = 4;
+    const uint64_t id = mon_begin(s, &r, "/v1/chat/completions");
+    mon_end_err(s, id, "error", 0, -1, -1, "server memory insufficient: prefill peak 3745 MiB, MemAvailable 5429 MiB");
+    char *j = metrics_json(s, false);
+    TEST_ASSERT(strstr(j, "\"finish\":\"error\"") != NULL);
+    TEST_ASSERT(strstr(j, "\"error\":\"server memory insufficient: prefill peak 3745 MiB, MemAvailable 5429 MiB\"") != NULL);
+    free(j);
+    request_free(&r);
+    monitor_test_server_free(s);
+}
+
 void test_monitor_recent_requests_default_twelve_or_all(void) {
     server *s = monitor_test_server();
     request r;

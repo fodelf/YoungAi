@@ -451,6 +451,15 @@
   #ask .abtn { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; } #ask .abtn button { min-width: 84px; }
   #ask button.danger { background: var(--err); border-color: transparent; color: #fff; font-weight: 600; }
   [data-shell=app] #ask .abtn button { flex: 1; padding: 10px; }
+  .errbtn { background: rgba(239,68,68,.10); border: 1px solid rgba(239,68,68,.45); color: #fca5a5; cursor: pointer; font: inherit; font-size: 11.5px; padding: 1px 8px; border-radius: 6px; }
+  .errbtn:hover { background: rgba(239,68,68,.18); border-color: #ef4444; }
+  .mon-req-row { cursor: pointer; } .mon-req-row:hover { background: var(--hover); } .mon-req-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* 监控请求/错误详情框 */
+  #errbox { position: fixed; inset: 0; z-index: 115; background: rgba(5,8,15,.72); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 16px; }
+  #errbox.on { display: flex; }
+  #errbox .ebox { width: 100%; max-width: 720px; max-height: 85vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  #errbox .ehead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; } #errbox .ehead b { font-size: 16px; } #errbox .ehead .spacer { flex: 1; }
+  #errbox .emsg { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); background: rgba(239,68,68,.08); border: 1px solid rgba(239,68,68,.35); border-radius: 9px; padding: 10px; margin-bottom: 10px; }
   /* ---------- 滚动条: 深色细条。标准属性给 Chrome / Firefox, ::-webkit- 给 Safari(Chrome 121+ 见到标准属性就不看 ::-webkit-, 两套不打架) ---------- */
   * { scrollbar-width: thin; scrollbar-color: #2b3b5e transparent; }
   ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
@@ -1039,6 +1048,8 @@
 </form></div>
 <!-- 确认框(脚本见 ask) -->
 <div id="ask"><div class="abox" role="alertdialog" aria-modal="true"><div class="amsg" id="ask-msg"></div><div class="abtn"><button class="ghost" id="ask-no" data-i18n="ask_no">取消</button><button class="primary" id="ask-yes"></button></div></div></div>
+<!-- 监控请求/错误详情(脚本见 showMonDetails) -->
+<div id="errbox"><div class="ebox" role="dialog" aria-modal="true"><div class="ehead"><b data-i18n="err_title">错误详情</b><span class="spacer"></span><button class="ghost" id="errbox-close">×</button></div><div class="emsg" id="errbox-msg"></div><dl class="facts" id="errbox-meta"></dl></div></div>
 <!-- 设置弹窗(侧栏最底下 / "更多"页里的"设置"打开; 脚本见 "设置弹窗" 段) -->
 <div id="settings"><div class="sbox" role="dialog" aria-modal="true">
   <div class="shead"><b data-i18n="set_t">设置</b><span class="muted" data-i18n="set_sub"></span><button class="ghost" id="set-close" data-i18n-title="close">×</button></div>
@@ -1138,6 +1149,10 @@ const I18N = {
     mo_f_gpu: "GPU", mo_f_cpu: "CPU", mo_f_img: "图像输入", mo_f_pcie: "PCIe", mo_pcie_rx: "Gen{0} x{1} · 到 GPU {2} MB/s",
     mo_req: "最近请求", mo_th_time: "时间", mo_th_st: "状态", mo_th_api: "接口", mo_th_prompt: "提示", mo_th_reused: "复用", mo_th_out: "输出", mo_th_drafts: "草稿", mo_th_first: "首 token", mo_th_dur: "用时",
     mo_none: "还没有请求", mo_stream: " · 流式", mo_fin_stop: "完成", mo_fin_tool_calls: "工具调用", mo_fin_length: "到上限", mo_fin_cancel: "已停", mo_fin_disconnect: "客户端断开", mo_fin_error: "错误",
+    err_click: "点击查看这条请求的全部详情", err_title: "请求详情", err_close: "关闭", err_no_detail: "没有记录错误信息",
+    err_time: "时间", err_api: "接口", err_prompt: "提示 / 复用 / 输出", err_duration: "用时 / 首 token",
+    req_click: "点击查看这条请求的全部详情", req_finish: "状态", req_stream: "流式", req_prompt: "提示 token", req_reused: "复用", req_new_read: "新读提示", req_output: "输出 token",
+    req_decode_speed: "解码速度", req_first_token: "首 token", req_duration: "用时", req_prefill: "预填耗时", req_decode_time: "解码耗时", req_drafts: "草稿(接受/出过)", req_error: "错误信息",
     mo_all: "显示全部({0})", mo_fewer: "只看最近 12 条",
     mo_totals: "自 {0}: {1} 条请求 · 读提示 {2} token{3}(复用 {4}) · 生成 {5} token{6}{7}", mo_tot_speed: " · {0} t/s", mo_tot_drafts: " · 草稿接受 {0}%",
     mo_cc: "磁盘 KV 缓存", mo_cc_budget: "占用预算", mo_cc_mem: "{0} / {1} GB", mo_cc_sum: "{0} / {1} 条请求复用了提示前缀", mo_cc_parked: "盘上检查点", mo_cc_pr: "存盘 / 装回", mo_cc_evicted: " · 逐出 {0}",
@@ -1314,6 +1329,10 @@ const I18N = {
     mo_f_gpu: "GPU", mo_f_cpu: "CPU", mo_f_img: "Images", mo_f_pcie: "PCIe", mo_pcie_rx: "Gen{0} x{1} · to GPU {2} MB/s",
     mo_req: "Recent requests", mo_th_time: "Time", mo_th_st: "Status", mo_th_api: "API", mo_th_prompt: "Prompt", mo_th_reused: "Reused", mo_th_out: "Output", mo_th_drafts: "Drafts", mo_th_first: "First token", mo_th_dur: "Duration",
     mo_none: "No requests yet", mo_stream: " · stream", mo_fin_stop: "Done", mo_fin_tool_calls: "Tool call", mo_fin_length: "Max tokens", mo_fin_cancel: "Stopped", mo_fin_disconnect: "Disconnected", mo_fin_error: "Error",
+    err_click: "Click to see all details of this request", err_title: "Request details", err_close: "Close", err_no_detail: "No error message recorded",
+    err_time: "Time", err_api: "API", err_prompt: "Prompt / reused / output", err_duration: "Duration / first token",
+    req_click: "Click to see all details of this request", req_finish: "Status", req_stream: "Streaming", req_prompt: "Prompt tokens", req_reused: "Reused", req_new_read: "Newly read", req_output: "Output tokens",
+    req_decode_speed: "Decode speed", req_first_token: "First token", req_duration: "Duration", req_prefill: "Prefill time", req_decode_time: "Decode time", req_drafts: "Drafts (accepted/offered)", req_error: "Error message",
     mo_all: "Show all ({0})", mo_fewer: "Show fewer",
     mo_totals: "Since {0}: {1} requests · {2} prompt tokens read{3} ({4} reused) · {5} written{6}{7}", mo_tot_speed: " at {0} t/s", mo_tot_drafts: " · drafts accepted {0}%",
     mo_cc: "Disk KV cache", mo_cc_budget: "Budget used", mo_cc_mem: "{0} / {1} GB", mo_cc_sum: "{0} of {1} requests reused part of their prompt", mo_cc_parked: "Checkpoints on disk", mo_cc_pr: "Parked / restored", mo_cc_evicted: " · {0} evicted",
@@ -3152,6 +3171,33 @@ async function monPoll() {
   if (monAbort === ac) monAbort = null;
   if (curTab() === "monitor" && monLive()) monT = setTimeout(monPoll, 1000);
 }
+function monFinishText(r) {
+  const map = { stop: "mo_fin_stop", tool_calls: "mo_fin_tool_calls", length: "mo_fin_length", cancel: "mo_fin_cancel", disconnect: "mo_fin_disconnect", error: "mo_fin_error" };
+  return map[r.finish] ? t(map[r.finish]) : (r.finish || "–");
+}
+function showMonDetails(r) {
+  const msg = $("errbox-msg");
+  if (r.error) { msg.style.display = ""; msg.textContent = r.error; } else { msg.style.display = "none"; msg.textContent = ""; }
+  monFacts($("errbox-meta"), [
+    [t("err_time"), new Date(r.time * 1000).toLocaleString(locale())],
+    [t("req_finish"), monFinishText(r)],
+    [t("err_api"), r.api || "–"],
+    [t("req_stream"), r.stream ? t("mo_stream") : t("mo_off")],
+    [t("req_prompt"), mfmt(r.prompt_tokens)],
+    [t("req_reused"), mfmt(r.reused)],
+    [t("req_new_read"), mfmt(r.prompt_read)],
+    [t("req_output"), mfmt(r.output_tokens)],
+    [t("req_decode_speed"), r.decode_tok_s == null ? "–" : `${mfmt(r.decode_tok_s, 1)} t/s`],
+    [t("req_first_token"), r.first_token_s == null ? "–" : `${mfmt(r.first_token_s, 3)} s`],
+    [t("req_duration"), `${mfmt(r.duration_s, 1)} s`],
+    [t("req_prefill"), r.prompt_ms == null ? "–" : `${mfmt(r.prompt_ms, 1)} ms`],
+    [t("req_decode_time"), r.decode_ms == null ? "–" : `${mfmt(r.decode_ms, 1)} ms`],
+    [t("req_drafts"), r.drafts_offered == null ? "–" : `${mfmt(r.drafts_accepted)} / ${mfmt(r.drafts_offered)}`],
+  ]);
+  $("errbox").classList.add("on");
+}
+$("errbox-close").onclick = () => $("errbox").classList.remove("on");
+$("errbox").onclick = e => { if (e.target === $("errbox")) $("errbox").classList.remove("on"); };
 $("mon-all").onclick = () => { monAll = !monAll; if (monLast) monRender(monLast); };
 const mfmt = (v, d = 0) => v == null || Number.isNaN(v) ? "–" : Number(v).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
 const mgb = (b, d = 1) => b == null ? "–" : mfmt(b / 1073741824, d);   /* 内存按二进制 GB(内存条、free、nvidia-smi 都这么标) */
@@ -3242,11 +3288,18 @@ function monRender(m) {
   const body = $("mon-reqs"), fin = { stop: ["green", "mo_fin_stop"], tool_calls: ["green", "mo_fin_tool_calls"], length: ["", "mo_fin_length"], cancel: ["amber", "mo_fin_cancel"], disconnect: ["amber", "mo_fin_disconnect"], error: ["red", "mo_fin_error"] };
   const rows = reqs.map(r => {
     const [cls, key] = fin[r.finish] || ["", null], tr = node("tr"), tdS = node("td");
-    tdS.appendChild(node("span", "badge" + (cls ? " " + cls : ""), key ? t(key) : (r.finish || "–")));
+    if (r.finish === "error") {
+      const b = node("button", "errbtn", t("mo_fin_error"));
+      b.title = t("err_click"); b.onclick = ev => { ev.stopPropagation(); showMonDetails(r); };
+      tdS.appendChild(b);
+    } else tdS.appendChild(node("span", "badge" + (cls ? " " + cls : ""), key ? t(key) : (r.finish || "–")));
     tr.append(node("td", null, new Date(r.time * 1000).toLocaleTimeString(locale())), tdS, node("td", "muted", `${r.api || ""}${r.stream ? t("mo_stream") : ""}`),
       node("td", "num", mfmt(r.prompt_tokens)), node("td", "num", mfmt(r.reused)), node("td", "num", mfmt(r.output_tokens)), node("td", "num", mfmt(r.decode_tok_s, 1)),
       node("td", "num", r.drafts_offered == null ? "–" : `${mfmt(r.drafts_accepted)}/${mfmt(r.drafts_offered)}`),
       node("td", "num", r.first_token_s == null ? "–" : `${mfmt(r.first_token_s, 2)} s`), node("td", "num", `${mfmt(r.duration_s, 1)} s`));
+    tr.classList.add("mon-req-row"); tr.tabIndex = 0; tr.title = t("req_click");
+    tr.onclick = () => showMonDetails(r);
+    tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showMonDetails(r); } };
     return tr;
   });
   if (!rows.length) { const tr = node("tr"), td = node("td", "muted", t("mo_none")); td.colSpan = 10; tr.appendChild(td); rows.push(tr); }
@@ -3679,6 +3732,7 @@ $("ask-yes").onclick = () => askDone && askDone(true);
 $("ask-no").onclick = () => askDone && askDone(false);
 $("ask").onclick = e => { if (e.target === $("ask") && askDone) askDone(false); };
 window.addEventListener("keydown", e => { if (askDone && e.key === "Escape") { e.stopImmediatePropagation(); askDone(false); } }, true);
+window.addEventListener("keydown", e => { if (e.key === "Escape" && $("errbox").classList.contains("on")) { e.stopImmediatePropagation(); $("errbox").classList.remove("on"); } }, true);
 
 /* 切语言: 静态文字走 applyI18n, 动态区域按当前数据重画一遍(不等下一轮 poll) */
 $("lang").onclick = () => {

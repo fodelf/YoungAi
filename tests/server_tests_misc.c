@@ -341,6 +341,58 @@ void test_tool_marker_state_ignores_orphan_end(void) {
     TEST_ASSERT(saw_end);
 }
 
+typedef struct {
+    uint64_t avail_bytes;
+    uint64_t after_offload_bytes;
+    int offload_calls;
+} v41_admission_retry_fake;
+static v41_admission_retry_fake g_retry_fake;
+static uint64_t retry_fake_avail(void) { return g_retry_fake.avail_bytes; }
+static void retry_fake_offload(void) {
+    g_retry_fake.offload_calls++;
+    g_retry_fake.avail_bytes = g_retry_fake.after_offload_bytes;
+}
+void test_v41_admission_retry_offloads_then_admits(void) {
+    const uint64_t mib = 1024ull * 1024ull;
+    char err[256] = "";
+    g_retry_fake = (v41_admission_retry_fake){.avail_bytes = 5500 * mib, .after_offload_bytes = 7000 * mib};
+    TEST_ASSERT(server_v41_admission_retry_impl(3000 * mib, retry_fake_avail, retry_fake_offload, err, sizeof err));
+    TEST_ASSERT(g_retry_fake.offload_calls == 1);
+    TEST_ASSERT(!err[0]);
+}
+void test_v41_admission_retry_offloads_once_and_still_refuses(void) {
+    const uint64_t mib = 1024ull * 1024ull;
+    char err[256] = "";
+    g_retry_fake = (v41_admission_retry_fake){.avail_bytes = 5500 * mib, .after_offload_bytes = 6000 * mib};
+    TEST_ASSERT(!server_v41_admission_retry_impl(4000 * mib, retry_fake_avail, retry_fake_offload, err, sizeof err));
+    TEST_ASSERT(g_retry_fake.offload_calls == 1);
+    TEST_ASSERT(strstr(err, "server memory insufficient") != NULL);
+    TEST_ASSERT(strstr(err, "MemAvailable 6000 MiB") != NULL);
+}
+void test_v41_admission_retry_skips_offload_when_admitted(void) {
+    const uint64_t mib = 1024ull * 1024ull;
+    char err[256] = "nonempty";
+    g_retry_fake = (v41_admission_retry_fake){.avail_bytes = 7000 * mib, .after_offload_bytes = 0};
+    TEST_ASSERT(server_v41_admission_retry_impl(3000 * mib, retry_fake_avail, retry_fake_offload, err, sizeof err));
+    TEST_ASSERT(g_retry_fake.offload_calls == 0);
+    TEST_ASSERT(!err[0]);
+}
+void test_v41_admission_retry_uses_floor_after_offload(void) {
+    const uint64_t mib = 1024ull * 1024ull;
+    char err[256] = "";
+    g_retry_fake = (v41_admission_retry_fake){.avail_bytes = 7000 * mib, .after_offload_bytes = 7100 * mib};
+    TEST_ASSERT(server_v41_admission_retry_impl(4000 * mib, retry_fake_avail, retry_fake_offload, err, sizeof err));
+    TEST_ASSERT(g_retry_fake.offload_calls == 1);
+    TEST_ASSERT(!err[0]);
+}
+void test_v41_admission_retry_does_not_offload_without_proc(void) {
+    char err[256] = "";
+    g_retry_fake = (v41_admission_retry_fake){.avail_bytes = UINT64_MAX, .after_offload_bytes = 0};
+    TEST_ASSERT(server_v41_admission_retry_impl(8ull << 30, retry_fake_avail, retry_fake_offload, err, sizeof err));
+    TEST_ASSERT(g_retry_fake.offload_calls == 0);
+    TEST_ASSERT(!err[0]);
+}
+
 void test_canonical_rewrite_rebuilds_when_live_tail_changes(void) {
     /* Regression for the first canonical-KV rewrite attempt: replacing a small
      * live suffix looks tempting because the raw SWA ring may still contain the

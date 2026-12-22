@@ -117,7 +117,10 @@ bool http_error(int fd, bool enable_cors, int code, const char *msg);
 #define SERVER_V41_MEM_FLOOR_MB 3024         /* 外部看门狗 2500 MB + 后端 512 MB */
 long server_mem_available_mb(void);
 uint64_t ds4_runtime_mem_available_bytes(void);   /* /proc MemAvailable kB×1024; UINT64_MAX = 不判 */
+bool server_v41_admission_bytes_ok(uint64_t avail_bytes, uint64_t peak_bytes);
 bool server_v41_mem_admit(server *s, job *j, char *err, size_t errn);
+bool server_v41_mem_admit_retry(server *s, job *j, char *err, size_t errn);
+bool server_v41_admission_retry_impl(uint64_t peak_bytes, uint64_t (*mem_available_bytes)(void), void (*offload_resident_kv)(void), char *err, size_t errn);
 /* 内存不够时落一张归属读数(server_buf.c): 主机 /proc/meminfo + 主机进程 VmHWM/VmRSS 前几名 +
  * GPU compute-app 显存(NVML; GB10 统一内存的真占用不在 ps RSS 里)。只在准入失败那一次调用。 */
 void server_mem_diag(void);
@@ -138,6 +141,7 @@ void mon_set_cached(server *s, uint64_t id, int cached);
 void mon_first_token(server *s, uint64_t id);
 void mon_token(server *s, uint64_t id, int generated);
 void mon_end(server *s, uint64_t id, const char *finish, int generated, int drafts_offered, int drafts_accepted);
+void mon_end_err(server *s, uint64_t id, const char *finish, int generated, int drafts_offered, int drafts_accepted, const char *error);
 /* 磁盘 KV 缓存事件(event = "parked" 存盘 / "restored" 命中装回); parked/bytes = 事后的条目数与总字节; evicted = 这次存盘挤掉几条 */
 void mon_kv_event(server *s, const char *event, int tokens, int parked, uint64_t bytes, int evicted);
 void mon_metrics_json(server *s, buf *b, bool all_requests);

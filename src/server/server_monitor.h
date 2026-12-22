@@ -41,7 +41,7 @@ typedef struct {
 
 typedef struct {
     double time, duration_s, first_token_s, prompt_ms, decode_ms;   /* first_token_s/prompt_ms/decode_ms: MON_NA = 没到那一步 */
-    char finish[16];
+    char finish[16], error[256];       /* error 只对 finish=error 有值; 监控页点 Error 看它 */
     api_style api; bool stream;
     int prompt_tokens, reused, output_tokens, prompt_read;
     int drafts_offered, drafts_accepted;   /* -1 = 引擎没报(非投机路) */

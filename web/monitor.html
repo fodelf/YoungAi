@@ -86,6 +86,17 @@
   button:hover { border-color: var(--accent); }
   .tag { font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: var(--panel-2); color: var(--dim); }
   .tag.ok { color: var(--ok); } .tag.warn { color: var(--warn); } .tag.err { color: var(--err); }
+  .errbtn { background: rgba(248,81,73,.12); border: 1px solid rgba(248,81,73,.55); color: var(--err); cursor: pointer; font: inherit; font-size: 11.5px; padding: 1px 7px; border-radius: 5px; }
+  .errbtn:hover { background: rgba(248,81,73,.22); border-color: var(--err); }
+  .req-row { cursor: pointer; }
+  .req-row:hover { background: var(--panel-2); }
+  .req-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  dialog.errbox { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; width: min(720px, 92vw); }
+  dialog.errbox::backdrop { background: rgba(0,0,0,.55); }
+  .errbox-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .errbox-title { font-size: 12.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .6px; }
+  .errbox-msg { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); background: rgba(248,81,73,.08); border: 1px solid rgba(248,81,73,.35); border-radius: 7px; padding: 10px; margin: 8px 0; }
+  .errbox-meta { margin-top: 10px; }
   .totals { font-size: 12.5px; color: var(--dim); margin: 10px 0 0; }
   dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0 0; font-size: 13px; }
   dl.facts dt { color: var(--dim); } dl.facts dd { margin: 0; overflow-wrap: anywhere; }
@@ -170,6 +181,12 @@
   </section>
 </main>
 
+<dialog id="err-dialog" class="errbox">
+  <div class="errbox-head"><span class="errbox-title" data-i18n="err_title">请求详情</span><button id="err-close" data-i18n="err_close">关闭</button></div>
+  <div id="err-msg" class="errbox-msg"></div>
+  <dl class="facts" id="err-meta"></dl>
+</dialog>
+
 <script>
 "use strict";
 /* ---------- 语言 ---------- */
@@ -194,6 +211,10 @@ const I18N = {
     req_title: "最近请求", th_time: "时间", th_status: "状态", th_api: "接口", th_prompt: "提示", th_reused: "复用", th_output: "输出", th_drafts: "草稿",
     th_drafts_title: "解码期接受的草稿位 / 出过的草稿位(投机解码)", th_first: "首 token", th_duration: "用时",
     no_requests: "还没有请求", stream: " · 流式", fin_stop: "完成", fin_tool_calls: "工具调用", fin_length: "到上限", fin_cancel: "已停", fin_disconnect: "客户端断开", fin_error: "错误",
+    err_click: "点击查看这条请求的全部详情", err_title: "请求详情", err_close: "关闭", err_no_detail: "没有记录错误信息",
+    err_time: "时间", err_api: "接口", err_prompt: "提示 / 复用 / 输出", err_duration: "用时 / 首 token", err_message: "错误信息",
+    req_click: "点击查看这条请求的全部详情", req_finish: "状态", req_api: "接口", req_stream: "流式", req_prompt: "提示 token", req_reused: "复用", req_new_read: "新读提示", req_output: "输出 token",
+    req_decode_speed: "解码速度", req_first_token: "首 token", req_duration: "用时", req_prefill: "预填耗时", req_decode_time: "解码耗时", req_drafts: "草稿(接受/出过)", req_error: "错误信息",
     show_all: "显示全部({0})", show_fewer: "只看最近 12 条",
     totals: "自 {0}: {1} 条请求 · 读提示 {2} token{3}(复用 {4}) · 生成 {5} token{6}{7}", totals_speed: " · {0} t/s", totals_drafts: " · 草稿接受 {0}%",
     cc_title: "磁盘 KV 缓存", cc_parked: "盘上检查点", cc_budget: "占用预算", cc_n: "{0} 条", cc_mem: "{0} / {1} GB", cc_mem_only: "{0} GB",
@@ -223,6 +244,10 @@ const I18N = {
     req_title: "Recent requests", th_time: "Time", th_status: "Status", th_api: "API", th_prompt: "Prompt", th_reused: "Reused", th_output: "Output", th_drafts: "Drafts",
     th_drafts_title: "speculative decoding: draft tokens accepted / offered while generating", th_first: "First token", th_duration: "Duration",
     no_requests: "No requests yet", stream: " · stream", fin_stop: "Done", fin_tool_calls: "Tool call", fin_length: "Max tokens", fin_cancel: "Stopped", fin_disconnect: "Disconnected", fin_error: "Error",
+    err_click: "Click to see all details of this request", err_title: "Request details", err_close: "Close", err_no_detail: "No error message recorded",
+    err_time: "Time", err_api: "API", err_prompt: "Prompt / reused / output", err_duration: "Duration / first token", err_message: "Error message",
+    req_click: "Click to see all details of this request", req_finish: "Status", req_api: "API", req_stream: "Streaming", req_prompt: "Prompt tokens", req_reused: "Reused", req_new_read: "Newly read", req_output: "Output tokens",
+    req_decode_speed: "Decode speed", req_first_token: "First token", req_duration: "Duration", req_prefill: "Prefill time", req_decode_time: "Decode time", req_drafts: "Drafts (accepted/offered)", req_error: "Error message",
     show_all: "Show all ({0})", show_fewer: "Show fewer",
     totals: "Since {0}: {1} requests · {2} prompt tokens read{3} ({4} reused) · {5} written{6}{7}", totals_speed: " at {0} t/s", totals_drafts: " · drafts accepted {0}%",
     cc_title: "Disk KV cache", cc_parked: "Checkpoints on disk", cc_budget: "Budget used", cc_n: "{0}", cc_mem: "{0} / {1} GB", cc_mem_only: "{0} GB",
@@ -435,11 +460,21 @@ function render(m) {
     const [cls, key] = badge[r.finish] || ["", null];
     const tr = node("tr");
     tr.append(node("td", null, new Date(r.time * 1000).toLocaleTimeString(locale())));
-    const tdS = node("td"); tdS.append(node("span", `tag ${cls}`, key ? t(key) : (r.finish || "–"))); tr.append(tdS);
+    const tdS = node("td");
+    if (r.finish === "error") {
+      const btn = node("button", "errbtn", t("fin_error"));
+      btn.title = t("err_click");
+      btn.addEventListener("click", ev => { ev.stopPropagation(); showDetails(r); });
+      tdS.append(btn);
+    } else tdS.append(node("span", `tag ${cls}`, key ? t(key) : (r.finish || "–")));
+    tr.append(tdS);
     tr.append(node("td", "muted", `${r.api || ""}${r.stream ? t("stream") : ""}`));
     tr.append(node("td", "num", fmt(r.prompt_tokens)), node("td", "num", fmt(r.reused)), node("td", "num", fmt(r.output_tokens)), node("td", "num", fmt(r.decode_tok_s, 1)));
     tr.append(node("td", "num", r.drafts_offered == null ? "–" : `${fmt(r.drafts_accepted)}/${fmt(r.drafts_offered)}`));
     tr.append(node("td", "num", r.first_token_s == null ? "–" : `${fmt(r.first_token_s, 2)} s`), node("td", "num", `${fmt(r.duration_s, 1)} s`));
+    tr.classList.add("req-row"); tr.tabIndex = 0; tr.title = t("req_click");
+    tr.addEventListener("click", () => showDetails(r));
+    tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showDetails(r); } });
     body.append(tr);
   }
   const kept = m.requests_kept == null ? reqs.length : m.requests_kept;
@@ -487,6 +522,33 @@ function renderCache(c) {
   ]);
   text("cc-note", c.enabled ? t("cc_note_on") : t("cc_note_off"));
 }
+function finishText(r) {
+  const map = { stop: "fin_stop", tool_calls: "fin_tool_calls", length: "fin_length", cancel: "fin_cancel", disconnect: "fin_disconnect", error: "fin_error" };
+  return map[r.finish] ? t(map[r.finish]) : (r.finish || "–");
+}
+function showDetails(r) {
+  const d = $("err-dialog"), msg = $("err-msg");
+  if (r.error) { msg.hidden = false; msg.textContent = r.error; } else { msg.hidden = true; msg.textContent = ""; }
+  facts($("err-meta"), [
+    [t("err_time"), new Date(r.time * 1000).toLocaleString(locale())],
+    [t("req_finish"), finishText(r)],
+    [t("err_api"), r.api || "–"],
+    [t("req_stream"), r.stream ? t("on") : t("off")],
+    [t("req_prompt"), fmt(r.prompt_tokens)],
+    [t("req_reused"), fmt(r.reused)],
+    [t("req_new_read"), fmt(r.prompt_read)],
+    [t("req_output"), fmt(r.output_tokens)],
+    [t("req_decode_speed"), r.decode_tok_s == null ? "–" : `${fmt(r.decode_tok_s, 1)} t/s`],
+    [t("req_first_token"), r.first_token_s == null ? "–" : `${fmt(r.first_token_s, 3)} s`],
+    [t("req_duration"), `${fmt(r.duration_s, 1)} s`],
+    [t("req_prefill"), r.prompt_ms == null ? "–" : `${fmt(r.prompt_ms, 1)} ms`],
+    [t("req_decode_time"), r.decode_ms == null ? "–" : `${fmt(r.decode_ms, 1)} ms`],
+    [t("req_drafts"), r.drafts_offered == null ? "–" : `${fmt(r.drafts_accepted)} / ${fmt(r.drafts_offered)}`],
+  ]);
+  if (d.open) d.close(); if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+}
+$("err-close").addEventListener("click", () => $("err-dialog").close());
+$("err-dialog").addEventListener("click", e => { if (e.target === $("err-dialog")) $("err-dialog").close(); });
 $("req-all").addEventListener("click", () => { showAll = !showAll; if (lastMetrics) render(lastMetrics); });
 $("lang").addEventListener("click", () => {
   lang = lang === "zh" ? "en" : "zh";
