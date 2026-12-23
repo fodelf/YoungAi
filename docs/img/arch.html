@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- README 首图的源文件。改图 = 改这里, 再跑 docs/img/render_arch.sh 出 arch.png / arch-en.png。
+<!-- 官网架构图源文件。改图 = 改这里, 再跑 docs/img/render_arch.sh 出 arch.png / arch-en.png。
      中英文写在同一份里(.zh / .en 两个 span), 免得两份图的内容对不上。 -->
 <html lang="zh">
 <head>
@@ -8,136 +8,141 @@
 <style>
   :root {
     --bg: #f6f7f9; --ink: #1d2330; --sub: #5b6475; --line: #d9dde5;
-    --p: #2f6fde; --p-soft: #e8f0fd; --p-line: #b9cff5;
+    --p: #2b55e6; --p-soft: #eaf0ff; --p-line: #b9cff8;
     --t: #c2410c; --t-soft: #fdf0e7; --t-line: #f2c6a6;
-    --g: #0f8a5f; --g-soft: #e6f5ee;
+    --g: #0f8a5f; --g-soft: #e6f5ee; --g-line: #a7dec4;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html.en .zh, html:not(.en) .en { display: none; }
   body {
     width: 1600px; background: var(--bg); color: var(--ink);
-    font: 17px/1.45 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
-    padding: 40px 44px 36px;
+    font: 16.5px/1.45 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+    padding: 36px 44px 36px;
   }
-  header { display: flex; align-items: baseline; gap: 20px; margin-bottom: 22px; }
-  header h1 { font-size: 34px; letter-spacing: -0.5px; }
-  header p { color: var(--sub); font-size: 18px; }
+  header { display: flex; align-items: baseline; gap: 20px; margin-bottom: 20px; }
+  header h1 { font-size: 32px; letter-spacing: -0.5px; }
+  header p { color: var(--sub); font-size: 17.5px; }
 
-  .band { border-radius: 18px; padding: 22px 24px 24px; margin-bottom: 18px; background: #fff;
+  .band { border-radius: 18px; padding: 20px 22px 22px; margin-bottom: 16px; background: #fff;
           border: 1.5px solid var(--line); }
-  .band > h2 { font-size: 15px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 14px; }
+  .band > h2 { font-size: 14px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 14px; }
   .prod > h2 { color: var(--p); } .tech > h2 { color: var(--t); }
 
-  .box { border-radius: 12px; padding: 12px 14px; border: 1.5px solid var(--line); background: #fff; }
-  .box h3 { font-size: 18px; margin-bottom: 4px; }
-  .box .s { color: var(--sub); font-size: 15px; }
+  .box { border-radius: 12px; padding: 11px 14px; border: 1.5px solid var(--line); background: #fff; }
+  .box h3 { font-size: 17px; margin-bottom: 4px; }
+  .box .s { color: var(--sub); font-size: 14.5px; }
   .prod .box { border-color: var(--p-line); }
   .prod .box.hl { background: var(--p-soft); }
   .tech .box { border-color: var(--t-line); }
   .tech .box.hl { background: var(--t-soft); }
-  code { font: 14.5px ui-monospace, Menlo, monospace; background: rgba(0,0,0,.05); padding: 0 4px; border-radius: 4px; }
+  code { font: 14px ui-monospace, Menlo, monospace; background: rgba(0,0,0,.055); padding: 0 4px; border-radius: 4px; }
 
   /* 产品层: 入口 | 工作台 */
-  .prod-grid { display: grid; grid-template-columns: 300px 40px 1fr; align-items: stretch; }
+  .prod-grid { display: grid; grid-template-columns: 330px 36px 1fr; align-items: stretch; }
   .entries { display: grid; gap: 10px; }
-  .arrow { display: flex; align-items: center; justify-content: center; color: var(--sub); font-size: 26px; }
-  .studio { border: 2px solid var(--p); border-radius: 14px; padding: 14px 16px; }
-  .studio-top { display: flex; align-items: baseline; gap: 14px; margin-bottom: 12px; }
-  .studio-top h3 { font-size: 20px; }
-  .tabs { display: flex; gap: 8px; }
-  .tabs span { background: var(--p); color: #fff; border-radius: 999px; padding: 2px 12px; font-size: 15px; font-weight: 600; }
-  .flow { display: grid; grid-template-columns: 1fr 28px 1.25fr 28px 1fr; align-items: stretch; margin-bottom: 12px; }
-  .flow .arrow { font-size: 22px; }
-  .flow .box h3 { color: var(--p); }
-  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .studio { display: flex; flex-direction: column; }
-  .studio .flow { flex: 1; }
+  .arrow { display: flex; align-items: center; justify-content: center; color: var(--sub); font-size: 24px; }
+  .studio { border: 2px solid var(--p); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .studio-top { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .studio-top h3 { font-size: 19px; margin-right: 4px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tabs span { background: var(--p); color: #fff; border-radius: 999px; padding: 2px 11px; font-size: 13.5px; font-weight: 600; }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; flex: 1; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 0.85; }
 
   /* 技术层 */
-  .tech-grid { display: grid; grid-template-columns: 1fr 470px; gap: 18px; }
+  .tech-grid { display: grid; grid-template-columns: 1fr 500px; gap: 18px; }
   .main-proc { border: 2px solid var(--t); border-radius: 14px; padding: 14px 16px; }
-  .main-proc > h3 { font-size: 20px; margin-bottom: 10px; }
-  .main-proc > h3 small { font-weight: 400; color: var(--sub); font-size: 15px; margin-left: 8px; }
-  .mods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
-  .fork { color: var(--t); font-size: 15px; font-weight: 600; margin: 0 0 8px 2px; }
-  .children { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; }
-  .engine { margin-top: 14px; text-align: center; padding: 10px; border-radius: 12px;
-            background: var(--ink); color: #fff; font-size: 16px; }
-  .engine b { font-size: 17px; }
+  .main-proc > h3 { font-size: 19px; margin-bottom: 10px; }
+  .main-proc > h3 small { font-weight: 400; color: var(--sub); font-size: 14.5px; margin-left: 8px; }
+  .mods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+  .fork { color: var(--t); font-size: 14.5px; font-weight: 600; margin: 0 0 8px 2px; }
+  .children { display: grid; grid-template-columns: 1.45fr 1fr; gap: 10px; }
+  .engine { margin-top: 12px; text-align: center; padding: 10px 14px; border-radius: 12px;
+            background: var(--ink); color: #fff; font-size: 14.5px; white-space: nowrap; }
+  .engine b { font-size: 15px; }
 
-  .stack { display: grid; gap: 8px; }
-  .stack h3.title { font-size: 20px; margin-bottom: 2px; }
-  .layer { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center;
-           border-radius: 10px; padding: 10px 12px; border: 1.5px solid var(--t-line); }
-  .layer .n { font-size: 22px; font-weight: 700; color: var(--t); text-align: center; }
-  .layer .sz { font-weight: 700; font-size: 17px; white-space: nowrap; }
-  .layer h4 { font-size: 17px; }
-  .layer .s { color: var(--sub); font-size: 14.5px; }
+  .stack { display: grid; gap: 8px; align-content: start; }
+  .stack h3.title { font-size: 19px; margin-bottom: 2px; }
+  .layer { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center;
+           border-radius: 10px; padding: 9px 12px; border: 1.5px solid var(--t-line); }
+  .layer .n { font-size: 20px; font-weight: 700; color: var(--t); text-align: center; }
+  .layer .sz { font-weight: 700; font-size: 15px; white-space: nowrap; text-align: right; }
+  .layer h4 { font-size: 16px; }
+  .layer .s { color: var(--sub); font-size: 14px; }
   .l3 { background: #fff; border-style: dashed; }
   .l2 { background: var(--t-soft); }
-  .l1 { background: #f9dcc7; padding: 18px 12px; }
-  .ssd { border: 1.5px dashed var(--line); border-radius: 10px; padding: 8px 12px; color: var(--sub); font-size: 14.5px; }
-  .hw { border-radius: 10px; padding: 10px 12px; background: var(--g-soft); color: var(--g); font-weight: 600; text-align: center; }
+  .l1 { background: #f9dcc7; padding: 12px; }
+  .tier { border: 1.5px solid var(--g-line); background: var(--g-soft); border-radius: 10px; padding: 10px 12px; }
+  .tier h4 { color: var(--g); font-size: 15.5px; margin-bottom: 3px; }
+  .tier .s { color: #1b5e43; font-size: 14px; }
 
   .nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
-  .num { background: #fff; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 14px; }
-  .num b { display: block; font-size: 26px; letter-spacing: -0.5px; }
-  .num span { color: var(--sub); font-size: 14.5px; }
+  .num { background: #fff; border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 14px; }
+  .num b { display: block; font-size: 25px; letter-spacing: -0.5px; color: var(--ink); }
+  .num span { color: var(--sub); font-size: 14px; }
 </style>
 <script>if (location.search.indexOf("en") >= 0) document.documentElement.className = "en";</script>
 </head>
 <body>
 
 <header>
-  <h1><span class="zh">YoungAi 产品架构 · 技术架构</span><span class="en">YoungAi — product and system architecture</span></h1>
-  <p><span class="zh">DeepSeek V4.1 Flash，一台 DGX Spark，数据不出机器</span><span class="en">DeepSeek V4.1 Flash on one DGX Spark. Nothing leaves the box.</span></p>
+  <h1><span class="zh">YoungAi 产品架构 · 技术架构</span><span class="en">YoungAi — Product &amp; System Architecture</span></h1>
+  <p><span class="zh">消费级设备部署本地旗舰大模型：16 GB MacBook 到 128 GB 桌面工作站，数据全程不出本机</span>
+     <span class="en">Frontier LLMs on consumer hardware: from 16 GB MacBooks to 128 GB workstations, 100% local</span></p>
 </header>
 
 <!-- ───────── 产品层 ───────── -->
 <section class="band prod">
-  <h2><span class="zh">产品 · 你用到的</span><span class="en">Product · what you use</span></h2>
+  <h2><span class="zh">产品层 · 多端入口与本地 AI 工作台</span><span class="en">Product · Native Clients &amp; Local AI Workbench</span></h2>
   <div class="prod-grid">
     <div class="entries">
-      <div class="box"><h3><span class="zh">电脑浏览器</span><span class="en">Desktop browser</span></h3>
-        <div class="s"><span class="zh">打开 <code>http://主机:8000/</code></span><span class="en">open <code>http://&lt;host&gt;:8000/</code></span></div></div>
-      <div class="box"><h3><span class="zh">手机 App（PWA）</span><span class="en">Phone app (PWA)</span></h3>
-        <div class="s"><span class="zh">添加到主屏幕；定位、剪贴板、分享进出都走手机</span><span class="en">add to home screen; location, clipboard and sharing come from the phone</span></div></div>
-      <div class="box"><h3><span class="zh">从互联网访问</span><span class="en">From the internet</span></h3>
-        <div class="s"><span class="zh">设置里填云服务器 → frp 穿透 + HTTPS 证书，登录后才能用</span><span class="en">settings: a cloud server → frp tunnel + HTTPS, login required</span></div></div>
-      <div class="box"><h3><span class="zh">API 客户端</span><span class="en">API clients</span></h3>
-        <div class="s">OpenAI · Anthropic · Responses<span class="zh">，API 密钥</span><span class="en">, API keys</span></div></div>
+      <div class="box hl"><h3><span class="zh">原生桌面客户端（YoungAi）</span><span class="en">Native Desktop App (YoungAi)</span></h3>
+        <div class="s"><span class="zh">macOS <code>.dmg</code> · Windows <code>.exe</code> · Linux <code>.deb</code>，原生 WebView 零环境开箱即用，支持应用内自更新</span>
+                       <span class="en">macOS <code>.dmg</code> · Windows <code>.exe</code> · Linux <code>.deb</code>, native WebView, zero Python setup, in-place self-update</span></div></div>
+      <div class="box hl"><h3><span class="zh">Skydive 实时桌面操控（macOS）</span><span class="en">Skydive Live Desktop Control (macOS)</span></h3>
+        <div class="s"><span class="zh"><code>⌥ Space</code> 全局悬浮条 · <code>⌘D</code> 免提中英语音 · 实时看屏 + 控件树 + 透明标注浮层 · 双击 Esc 急停</span>
+                       <span class="en"><code>⌥ Space</code> global mini-bar · <code>⌘D</code> hands-free voice · live screen + AX tree + overlay HUD · double-Esc stop</span></div></div>
+      <div class="box"><h3><span class="zh">手机 PWA + 外网穿透</span><span class="en">Mobile PWA + Remote Tunnel</span></h3>
+        <div class="s"><span class="zh">添加到主屏幕；设置里一键 frp 穿透 + HTTPS 证书，定位 / 分享 / 推送走手机</span>
+                       <span class="en">Add to Home Screen; built-in frp tunnel + HTTPS cert in Settings; phone location, share &amp; Web Push</span></div></div>
+      <div class="box"><h3><span class="zh">本地开放 API</span><span class="en">Local Open API</span></h3>
+        <div class="s"><span class="zh">OpenAI / Anthropic / Responses / ASR，<code>sk-young-…</code> 密钥无缝接入外部客户端</span>
+                       <span class="en">OpenAI / Anthropic / Responses / ASR with <code>sk-young-…</code> keys for external clients</span></div></div>
     </div>
     <div class="arrow">▶</div>
     <div class="studio">
       <div class="studio-top">
-        <h3><span class="zh">工作台：一个网页</span><span class="en">The Studio: one web page</span></h3>
+        <h3><span class="zh">YoungAi Studio 工作台</span><span class="en">YoungAi Studio Workbench</span></h3>
         <div class="tabs">
-          <span><span class="zh">助理</span><span class="en">Assistant</span></span>
+          <span><span class="zh">助理 / 代码</span><span class="en">Assistant &amp; Code</span></span>
+          <span><span class="zh">云手机</span><span class="en">Cloud Phone</span></span>
+          <span><span class="zh">任务</span><span class="en">Tasks</span></span>
+          <span><span class="zh">记忆</span><span class="en">Memory</span></span>
+          <span><span class="zh">技能</span><span class="en">Skills</span></span>
+          <span><span class="zh">连接器</span><span class="en">Connectors</span></span>
           <span><span class="zh">模型</span><span class="en">Models</span></span>
-          <span><span class="zh">语料</span><span class="en">Data</span></span>
           <span><span class="zh">训练</span><span class="en">Train</span></span>
           <span><span class="zh">监控</span><span class="en">Monitor</span></span>
         </div>
       </div>
-      <div class="flow">
-        <div class="box hl"><h3><span class="zh">进</span><span class="en">In</span></h3>
-          <div class="s"><span class="zh">一句话 · 附件 · 别的 app 分享进来的内容，外加一行设备事实（时间、上次定位）</span><span class="en">a sentence, an attachment, something shared from another app — plus one line of device facts (time, last location)</span></div></div>
-        <div class="arrow">→</div>
-        <div class="box hl"><h3><span class="zh">干：模型 ⇄ 20 个工具</span><span class="en">Work: the model ⇄ 20 tools</span></h3>
-          <div class="s"><span class="zh">搜网页、读网页、找附近、读写文件、在沙盒里 <code>run</code> 命令、记住你说过的事；越出工作区先弹卡片问你</span><span class="en">web search, page reading, nearby places, files, <code>run</code> in a sandbox, memory of what you told it; anything outside the workspace asks you first</span></div></div>
-        <div class="arrow">→</div>
-        <div class="box hl"><h3><span class="zh">出</span><span class="en">Out</span></h3>
-          <div class="s"><span class="zh">交付卡（下载 / 分享到钉钉、微信）· 导航 · 拨号 · 打开抖音、美团、饿了么、支付宝……</span><span class="en">a file card (download / share to any app) · navigation · a call · opening Douyin, Meituan, Alipay, …</span></div></div>
+      <div class="row3">
+        <div class="box hl"><h3><span class="zh">代码 Agent（项目模式）</span><span class="en">Coding Agent (Projects)</span></h3>
+          <div class="s"><span class="zh">挂载本地 Git 仓库 · 实时分支与 Diff 视图 · 锚点编辑 · 沙盒构建测试 · 三档权限模式</span>
+                         <span class="en">Mount local Git repos · live branch &amp; Diff pane · anchored edits · sandboxed test runs · 3 permission modes</span></div></div>
+        <div class="box hl"><h3><span class="zh">全能个人助理（30+ 工具）</span><span class="en">Personal Assistant (30+ tools)</span></h3>
+          <div class="s"><span class="zh">上网调研 · 零依赖 Word / PDF / PPT / Excel · HTML 动画出配音 MP4 · SAM 改图 · 记忆 / 技能 / 定时任务</span>
+                         <span class="en">Web research · native Word / PDF / PPT / Excel · narrated MP4 animations · SAM image edit · memory, skills &amp; tasks</span></div></div>
+        <div class="box hl"><h3><span class="zh">只读数据库连接器</span><span class="en">Read-Only DB Connectors</span></h3>
+          <div class="s"><span class="zh">纯 C 线协议直连 MongoDB / PostgreSQL / MySQL / Redis / SQLite，代码级只读守门 + 交互图表渲染</span>
+                         <span class="en">Pure-C protocols for MongoDB / PostgreSQL / MySQL / Redis / SQLite; code-enforced read-only + HTML charts</span></div></div>
       </div>
       <div class="row2">
-        <div class="box"><h3><span class="zh">领域下拉：金融 · 编程 · 法律 · 医疗 · 科研</span><span class="en">Domain drop-down: finance · code · law · medicine · science</span></h3>
-          <div class="s"><span class="zh">换的是 ② 侧车，不到 1 秒，不重装模型</span><span class="en">swaps sidecar ②, under a second, no model reload</span></div></div>
-        <div class="box"><h3><span class="zh">后训练：拖进 <code>.jsonl</code> → 开始训练</span><span class="en">Post-training: drop a <code>.jsonl</code> → Start</span></h3>
-          <div class="s"><span class="zh">自动挑最好的一轮存成 ③；聊天页打开"后训练"开关才挂上</span><span class="en">keeps the best epoch as ③; the chat's Post-train switch mounts it</span></div></div>
-        <div class="box"><h3><span class="zh">模型：下载 → 加载</span><span class="en">Models: download → load</span></h3>
-          <div class="s"><span class="zh">约 317 GB 断点续传；加载约 2 分钟，先答对一句自测才算装好</span><span class="en">~317 GB, resumable; loading takes ~2 minutes and must pass a test question</span></div></div>
-        <div class="box"><h3><span class="zh">监控</span><span class="en">Monitor</span></h3>
-          <div class="s"><span class="zh">实时速度、上下文、内存；<code>/metrics</code> 给 JSON 或 Prometheus</span><span class="en">live speed, context and memory; <code>/metrics</code> as JSON or Prometheus</span></div></div>
+        <div class="box"><h3><span class="zh">模型与中英语音按需管理</span><span class="en">On-Demand Model &amp; Voice Manager</span></h3>
+          <div class="s"><span class="zh">一键断点续传下载 Qwen4 / DeepSeek-V4.1 与 Moonshine 中英 ASR（零重启热切），国内镜像自动加速</span>
+                         <span class="en">Resumable 1-click downloads for Qwen4 / DeepSeek-V4.1 &amp; Moonshine ZH/EN ASR (zero-restart hot-switch)</span></div></div>
+        <div class="box"><h3><span class="zh">私有数据微调 · 监控 · 实验云手机</span><span class="en">Fine-Tuning · Monitor · Cloud Phone</span></h3>
+          <div class="s"><span class="zh">选基座拖 <code>.jsonl</code> 本地训适配器并按模型管理；实时吞吐/显存监控；Linux 可选隔离 Android 13 容器</span>
+                         <span class="en">Pick a base model &amp; drop <code>.jsonl</code> to fine-tune locally; live throughput/memory monitor; optional Linux Android 13 container</span></div></div>
       </div>
     </div>
   </div>
@@ -145,60 +150,76 @@
 
 <!-- ───────── 技术层 ───────── -->
 <section class="band tech">
-  <h2><span class="zh">技术 · 机器里跑的</span><span class="en">System · what runs on the machine</span></h2>
+  <h2><span class="zh">技术层 · 纯 C 原生引擎与分层调度</span><span class="en">System · Pure-C Native Engine &amp; Tiered Scheduling</span></h2>
   <div class="tech-grid">
     <div>
       <div class="main-proc">
-        <h3><code>ds4-train</code> <span class="zh">主进程</span><span class="en">main process</span>
-          <small><span class="zh">:8000，永远不退；页面和助理一直在</span><span class="en">:8000, never exits; the page and the assistant stay up</span></small></h3>
+        <h3><code>young</code> + <code>young-studio</code> <span class="zh">原生壳与工作台主进程</span><span class="en">Native Shell &amp; Studio Host</span>
+          <small><span class="zh">桌面生命周期托管 · :8000 常驻</span><span class="en">desktop lifecycle host · :8000 persistent</span></small></h3>
         <div class="mods">
-          <div class="box"><h3><span class="zh">登录 · 转发</span><span class="en">Login · proxy</span></h3>
-            <div class="s"><span class="zh">口令 / API 密钥，<code>/v1/*</code> 转给模型子进程</span><span class="en">password / API keys; <code>/v1/*</code> forwarded to the model</span></div></div>
-          <div class="box hl"><h3><span class="zh">助理循环</span><span class="en">Assistant loop</span></h3>
-            <div class="s"><span class="zh">守门 → 每次工具调用 fork 子进程，先上内核沙盒（Linux Landlock + seccomp / macOS Seatbelt），锁不上就拒</span><span class="en">guard → each tool call forks a child that locks itself first (Landlock + seccomp / Seatbelt), or is refused</span></div></div>
-          <div class="box"><h3><span class="zh">联网</span><span class="en">Web</span></h3>
-            <div class="s"><span class="zh">火狐 WebDriver BiDi 开网页、取正文</span><span class="en">Firefox over WebDriver BiDi opens pages and extracts text</span></div></div>
-          <div class="box"><h3><span class="zh">训练作业 · 穿透</span><span class="en">Training job · tunnel</span></h3>
-            <div class="s"><span class="zh">停模型 → 训 → 选轮 → 装回；frpc + SSH 通道</span><span class="en">stop model → train → pick epoch → reload; frpc over SSH</span></div></div>
+          <div class="box"><h3><span class="zh">桌面壳与 HUD</span><span class="en">Shell &amp; HUD</span></h3>
+            <div class="s"><span class="zh">WKWebView / WebView2 / WebKitGTK；macOS 托管 TCC 与 <code>young-skydive-hud</code> 浮层</span>
+                           <span class="en">WKWebView / WebView2 / WebKitGTK; macOS TCC host &amp; <code>young-skydive-hud</code> overlay</span></div></div>
+          <div class="box hl"><h3><span class="zh">内核沙盒与守门</span><span class="en">Kernel Sandbox</span></h3>
+            <div class="s"><span class="zh">每次工具调用独立子进程：Linux Landlock+seccomp / macOS Seatbelt；凭据硬拒、越界审批、污点追踪</span>
+                           <span class="en">Fresh child per tool call: Linux Landlock+seccomp / macOS Seatbelt; secret block, approvals &amp; taint</span></div></div>
+          <div class="box"><h3><span class="zh">联网与数据库</span><span class="en">Web &amp; DB</span></h3>
+            <div class="s"><span class="zh">无头 Firefox BiDi 网页与渲染；5 种数据库纯 C 只读协议；<code>audit.jsonl</code> 全量审计</span>
+                           <span class="en">Headless Firefox BiDi web &amp; render; 5 pure-C read-only DB protocols; full <code>audit.jsonl</code> audit</span></div></div>
+          <div class="box"><h3><span class="zh">编排与远程访问</span><span class="en">Orchestration</span></h3>
+            <div class="s"><span class="zh">模型/ASR 下载与切换、后训练任务编排、frpc + TLS 穿透、Linux <code>young-phone</code> 云手机</span>
+                           <span class="en">Model/ASR downloads, post-training jobs, frpc + TLS tunnel, Linux <code>young-phone</code> container</span></div></div>
         </div>
-        <div class="fork"><span class="zh">↓ fork 出两个子进程（训练时先停模型子进程，训完再拉起）</span><span class="en">↓ forks two children (training stops the model process first and restarts it after)</span></div>
+        <div class="fork"><span class="zh">↓ 托管本地推理与训练子进程（按需启停与切换模型，工作台与会话不断线）</span>
+                          <span class="en">↓ manages local inference &amp; training children (hot-swappable models without dropping sessions)</span></div>
         <div class="children">
-          <div class="box hl"><h3><code>ds4-server</code> <span class="zh">模型子进程</span><span class="en">model process</span> <span class="s">127.0.0.1:8001</span></h3>
-            <div class="s"><span class="zh">1M 上下文 · DSML 工具调用 · KV 前缀复用（多轮只读新增那段）· 投机解码 · GPU 采样核</span><span class="en">1M context · DSML tool calls · KV prefix reuse (each round reads only what is new) · speculative decoding · GPU sampler</span></div></div>
-          <div class="box hl"><h3><code>ds4 --ptrain</code> <span class="zh">训练子进程</span><span class="en">trainer</span></h3>
-            <div class="s"><span class="zh">穿过引擎自己的前向做反向传播，训秩 64 低秩层</span><span class="en">backprop through the engine's own forward pass into rank-64 layers</span></div></div>
+          <div class="box hl"><h3><code>young-server</code> <span class="zh">原生推理子进程</span><span class="en">Inference Server</span> <span class="s">127.0.0.1:8001</span></h3>
+            <div class="s"><span class="zh">Qwen4 &amp; DeepSeek-V4.1 双架构 · 1M 上下文 · KV 前缀复用 · 原生 MTP 投机解码 · 动态视觉塔 · Moonshine 中英 GPU ASR</span>
+                           <span class="en">Qwen4 &amp; DeepSeek-V4.1 · 1M context · KV prefix reuse · native MTP speculative decode · dynamic ViT · Moonshine ZH/EN GPU ASR</span></div></div>
+          <div class="box hl"><h3><code>young-cli --ptrain</code> <span class="zh">本地微调子进程</span><span class="en">Local Trainer</span></h3>
+            <div class="s"><span class="zh">直接穿过量化引擎前向反向传播，训练轻量低秩适配器，不改动只读量化基座</span>
+                           <span class="en">Backprop directly through the quantized engine to train lightweight adapters without touching base weights</span></div></div>
         </div>
       </div>
-      <div class="engine"><b><span class="zh">推理引擎：</span><span class="en">Engine:</span></b> <span class="zh">纯 C99 + CUDA（DGX Spark）/ Metal（Mac）· 权重 mmap 加载不拷贝 · 数值计算零 Python · 一个 Makefile</span><span class="en">plain C99 + CUDA (DGX Spark) / Metal (Mac) · weights mmap-loaded, never copied · no Python in the math · one Makefile</span></div>
+      <div class="engine"><b><span class="zh">纯 C99 原生引擎：</span><span class="en">Pure-C99 Engine:</span></b>
+        <span class="zh">CUDA（RTX / A100 / L4 / Spark）· Metal（Apple Silicon）· mmap 零拷贝 · 零 Python 依赖</span>
+        <span class="en">CUDA (RTX / A100 / L4 / Spark) · Metal (Apple Silicon) · zero-copy mmap · zero Python</span></div>
     </div>
 
     <div class="stack">
-      <h3 class="title"><span class="zh">模型文件：三层叠加，下层不改</span><span class="en">Model files: three layers, lower ones untouched</span></h3>
+      <h3 class="title"><span class="zh">模块化 1-bit 模型栈：底座只读，能力热叠加</span><span class="en">Modular 1-Bit Stack: Immutable Base + Hot Adapters</span></h3>
       <div class="layer l3"><div class="n">③</div>
-        <div><h4><span class="zh">后训练</span><span class="en">Post-train</span></h4><div class="s"><span class="zh">你的数据训出来的低秩层，开关挂卸</span><span class="en">trained on your data, switched on or off</span></div></div>
-        <div class="sz">~100 MB</div></div>
+        <div><h4><span class="zh">过度拒答校准 · 私有后训练 · 动态视觉</span><span class="en">Over-Refusal Cal · User Adapter · Dynamic ViT</span></h4>
+             <div class="s"><span class="zh">默认开启校准（100% 守红线、可随时关）；视觉空闲 0 MiB 驻留</span>
+                            <span class="en">Calibration on by default (100% safety, toggleable); 0 MiB idle vision</span></div></div>
+        <div class="sz">2.5–52 MB<br>+ 0.8–0.9 GB</div></div>
       <div class="layer l2"><div class="n">②</div>
-        <div><h4><span class="zh">领域侧车 × 5</span><span class="en">Domain sidecar × 5</span></h4><div class="s"><span class="zh">增益 + 路由偏置，对着原模型解出来</span><span class="en">gains + router bias, solved against the original</span></div></div>
-        <div class="sz">~40 MB</div></div>
+        <div><h4><span class="zh">反修还原侧车（A 增益偏置 + B 全脑蒸馏）</span><span class="en">Restore Sidecars (Gain/Bias + KL Distill)</span></h4>
+             <div class="s"><span class="zh">加载期低秩叠合，无损还原编程、推理与长文质量</span>
+                            <span class="en">Runtime low-rank overlay restoring code, math &amp; long-context fidelity</span></div></div>
+        <div class="sz">105 MB /<br>495 MB</div></div>
       <div class="layer l1"><div class="n">①</div>
-        <div><h4><span class="zh">基座：单独就是完整模型</span><span class="en">Base: a complete model on its own</span></h4><div class="s"><span class="zh">官方 510 GB → 每 8 个权重一起向量量化，约 1.6 bit/权重，不用训练数据</span><span class="en">510 GB released → 8-weight vector quantization, ~1.6 bits/weight, no training data</span></div></div>
-        <div class="sz">113.6 GB</div></div>
-      <div class="ssd"><span class="zh">SSD：n-gram 记忆表 203 GB，按需读，每 token 约 6 KB</span><span class="en">SSD: the model's 203 GB n-gram tables, read on demand, ~6 KB per token</span></div>
-      <div class="hw">DGX Spark · <span class="zh">128 GB 统一内存</span><span class="en">128 GB unified memory</span></div>
+        <div><h4><span class="zh">平权 1-bit 向量量化基座 + 紧凑字典表</span><span class="en">1-Bit VQ Base + Compact Engram / PLE Tables</span></h4>
+             <div class="s"><span class="zh"><b>Qwen4-35B-A3B</b>：103.4 → <b>21.24 GiB</b>（4.87×）<br><b>DeepSeek-V4.1-1214</b>：510.3 → <b>225.7 GB</b>（2.26×）</span>
+                            <span class="en"><b>Qwen4-35B-A3B</b>: 103.4 → <b>21.24 GiB</b> (4.87×)<br><b>DeepSeek-V4.1-1214</b>: 510.3 → <b>225.7 GB</b> (2.26×)</span></div></div>
+        <div class="sz">21.2 GiB /<br>225.7 GB</div></div>
+      <div class="tier">
+        <h4><span class="zh">Strata 三维动态分层调度（显存 + 内存 + NVMe SSD）</span><span class="en">Strata 3-Level Auto Tiering (VRAM + RAM + NVMe SSD)</span></h4>
+        <div class="s"><span class="zh">16 GB MacBook（Metal 零 swap + F_NOCACHE 字典直读） · 家用 RTX（12–24 GB 显存协同内存/SSD） · 128 GB 主机全常驻</span>
+                       <span class="en">16 GB MacBook (Metal 0-swap + F_NOCACHE SSD) · Home RTX (12–24 GB VRAM + RAM/SSD) · 128 GB full residency</span></div>
+      </div>
     </div>
   </div>
 </section>
 
 <div class="nums">
-  <div class="num"><b>1,055 t/s</b><span><span class="zh">读 12.5k token 提示</span><span class="en">reading a 12.5k-token prompt</span></span></div>
-  <div class="num"><b>45.5 t/s</b><span><span class="zh">写，真实 14k token Agent 请求</span><span class="en">writing, real 14k-token agent request</span></span></div>
-  <div class="num"><b>0.89 GB</b><span><span class="zh">1M token 满载的 KV 缓存</span><span class="en">KV cache at 1M tokens</span></span></div>
-  <div class="num"><b>+2.8–3.7 pt</b><span><span class="zh">挂侧车后与原模型的一致率</span><span class="en">agreement with the original, per domain</span></span></div>
-  <div class="num"><b>0 B</b><span><span class="zh">上云的数据</span><span class="en">sent to the cloud</span></span></div>
+  <div class="num"><b>16 GB MacBook</b><span><span class="zh">零 swap 跑 Qwen4-35B（M4 34.3 t/s）</span><span class="en">0-swap Qwen4-35B (34.3 t/s on M4)</span></span></div>
+  <div class="num"><b>110.7 t/s</b><span><span class="zh">Qwen4-35B 生成（Spark / L4 92.8 t/s）</span><span class="en">Qwen4-35B decode (Spark; L4 92.8 t/s)</span></span></div>
+  <div class="num"><b>46.6 t/s</b><span><span class="zh">DeepSeek-V4.1-1214 生成（A100 42.0 t/s）</span><span class="en">DeepSeek-V4.1-1214 decode (A100 42.0 t/s)</span></span></div>
+  <div class="num"><b>1M · 0.89 GB</b><span><span class="zh">DeepSeek-V4.1 满载 KV 缓存</span><span class="en">DeepSeek-V4.1 full 1M KV cache</span></span></div>
+  <div class="num"><b>0 B</b><span><span class="zh">上云数据 · 100% 本地私有运行</span><span class="en">sent to cloud · 100% local &amp; private</span></span></div>
 </div>
 
-<!-- render_arch.sh 先 --dump-dom 读这个高度, 再按它截图; 不量的话固定窗口高会截掉底或留一大片空。
-     要等 fonts.ready: 解析时就量, 等宽字体还没排好, 英文版实测量矮 75px, 底下一排数字被截掉 -->
 <script>document.fonts.ready.then(() => { document.body.dataset.h = Math.ceil(document.body.getBoundingClientRect().height); });</script>
 </body>
 </html>

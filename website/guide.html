@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-zh="使用指南 · YoungAi" data-en="User guide · YoungAi">使用指南 · YoungAi</title>
-<meta name="description" content="YoungAi user guide: install, the Studio tabs, every assistant tool, tasks and notifications, skills, phone app, training and API. 使用指南。">
+<title data-zh="使用指南 · YoungAi" data-en="User Guide · YoungAi">使用指南 · YoungAi</title>
+<meta name="description" content="YoungAi user guide: consumer hardware setup, native desktop client, Coding Agent, Skydive live desktop control, bilingual Moonshine voice, DB connectors, tools, on-device fine-tuning, mobile PWA, and API.">
 <link rel="icon" href="img/logo.jpg">
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/site.js"></script>
@@ -17,7 +17,9 @@
     <nav class="nav-links">
       <a class="opt" href="./"><span lang="zh-CN">首页</span><span lang="en">Home</span></a>
       <a class="on" href="guide.html"><span lang="zh-CN">使用指南</span><span lang="en">Guide</span></a>
+      <a class="opt" href="https://github.com/fodelf/YoungAi/releases"><span lang="zh-CN">下载客户端</span><span lang="en">Releases</span></a>
       <a href="https://github.com/fodelf/YoungAi">GitHub</a>
+      <button class="theme-btn" type="button" aria-label="Toggle theme"></button>
       <button class="lang-btn" type="button">EN</button>
     </nav>
   </div>
@@ -27,444 +29,484 @@
   <aside class="toc">
     <b><span lang="zh-CN">目录</span><span lang="en">Contents</span></b>
     <nav>
-      <a href="#install"><span lang="zh-CN">安装与启动</span><span lang="en">Install &amp; start</span></a>
+      <a href="#install"><span lang="zh-CN">安装与硬件建议</span><span lang="en">Install &amp; hardware</span></a>
       <a href="#studio"><span lang="zh-CN">工作台地图</span><span lang="en">Studio map</span></a>
-      <a href="#chat"><span lang="zh-CN">和助理对话</span><span lang="en">Talking to it</span></a>
-      <a href="#voice"><span lang="zh-CN">语音输入</span><span lang="en">Voice input</span></a>
+      <a href="#coding"><span lang="zh-CN">代码 Agent 与对话</span><span lang="en">Coding &amp; chat</span></a>
+      <a href="#skydive"><span lang="zh-CN">Skydive 桌面操控</span><span lang="en">Skydive control</span></a>
+      <a href="#voice"><span lang="zh-CN">本地双语语音</span><span lang="en">Local voice (ASR)</span></a>
       <a href="#tools"><span lang="zh-CN">工具逐个看</span><span lang="en">Every tool</span></a>
+      <a href="#connectors"><span lang="zh-CN">数据库连接器</span><span lang="en">DB connectors</span></a>
       <a href="#tasks"><span lang="zh-CN">任务与通知</span><span lang="en">Tasks &amp; push</span></a>
       <a href="#skills"><span lang="zh-CN">技能</span><span lang="en">Skills</span></a>
       <a href="#memory"><span lang="zh-CN">记忆与文件</span><span lang="en">Memory &amp; files</span></a>
-      <a href="#safety"><span lang="zh-CN">审批与活动</span><span lang="en">Approvals &amp; activity</span></a>
-      <a href="#mobile"><span lang="zh-CN">手机与外网</span><span lang="en">Phone &amp; internet</span></a>
-      <a href="#train"><span lang="zh-CN">用自己的数据训练</span><span lang="en">Train on your data</span></a>
+      <a href="#safety"><span lang="zh-CN">安全、审批与活动</span><span lang="en">Safety &amp; activity</span></a>
+      <a href="#mobile"><span lang="zh-CN">手机 PWA 与外网</span><span lang="en">Mobile &amp; tunnel</span></a>
+      <a href="#train"><span lang="zh-CN">本地私有数据微调</span><span lang="en">Local fine-tuning</span></a>
       <a href="#api">API</a>
-      <a href="#danger"><span lang="zh-CN">危险模式</span><span lang="en">Danger mode</span></a>
-      <a href="#faq"><span lang="zh-CN">出错时看这里</span><span lang="en">When things go wrong</span></a>
+      <a href="#danger"><span lang="zh-CN">危险模式（云手机）</span><span lang="en">Cloud phone</span></a>
+      <a href="#faq"><span lang="zh-CN">出错时看这里</span><span lang="en">Troubleshooting</span></a>
     </nav>
   </aside>
 
   <article>
     <h1 lang="zh-CN">使用指南</h1>
-    <h1 lang="en">User guide</h1>
-    <p class="lede" lang="zh-CN">写给第一次用的人：先说怎么做，再说为什么；每一节都写了出错会怎样。所有界面名字和工作台上的一致。</p>
-    <p class="lede" lang="en">Written for a first-time user: what to do first, why second, and what happens when it goes wrong. Every UI name matches the Studio.</p>
+    <h1 lang="en">User Guide</h1>
+    <p class="lede" lang="zh-CN">写给第一次在消费级电脑部署本地大模型的人：涵盖原生桌面客户端、Qwen4 / DeepSeek-V4.1 模型选择、代码 Agent、Skydive 实时桌面操控、中英本地语音与所有工作台功能。所有界面名称与工作台一致。</p>
+    <p class="lede" lang="en">Everything you need to run flagship LLMs locally on consumer hardware: native desktop app setup, Qwen4 &amp; DeepSeek-V4.1 model selection, Coding Agent, Skydive live desktop control, bilingual local voice, and the full Studio workbench.</p>
 
-    <!-- ============ 安装 ============ -->
+    <!-- ============ 安装与硬件 ============ -->
     <section id="install">
-      <h2><span lang="zh-CN">安装与启动</span><span lang="en">Install and start</span></h2>
-      <h3><span lang="zh-CN">要什么</span><span lang="en">What you need</span></h3>
+      <h2><span lang="zh-CN">安装与硬件建议</span><span lang="en">Install &amp; hardware guide</span></h2>
+
+      <h3><span lang="zh-CN">你的设备适合哪个模型</span><span lang="en">Which model fits your machine</span></h3>
       <div class="table-wrap"><table>
-        <tr><th><span lang="zh-CN">项</span><span lang="en">Item</span></th><th><span lang="zh-CN">要求</span><span lang="en">Requirement</span></th></tr>
-        <tr><td><span lang="zh-CN">机器</span><span lang="en">Machine</span></td><td><span lang="zh-CN">NVIDIA DGX Spark（128 GB 统一内存），或 128 GB 的 Apple Silicon Mac。Spark 是我们做端到端验证的机器；Mac 整模型的速度来自一位贡献者的 M5 Max。</span><span lang="en">An NVIDIA DGX Spark (128 GB unified memory), or an Apple Silicon Mac with 128 GB. We test end to end on the Spark; the Mac's full-model speeds come from a contributor's M5 Max.</span></td></tr>
-        <tr><td><span lang="zh-CN">系统</span><span lang="en">OS</span></td><td><span lang="zh-CN">Linux aarch64 + CUDA 13 运行库</span><span lang="en">Linux aarch64 with the CUDA 13 runtime</span></td></tr>
-        <tr><td><span lang="zh-CN">硬盘</span><span lang="en">Disk</span></td><td><span lang="zh-CN">SSD 空闲约 320 GB（模型约 317 GB）</span><span lang="en">~320 GB free SSD (the model is ~317 GB)</span></td></tr>
-        <tr><td><span lang="zh-CN">火狐</span><span lang="en">Firefox</span></td><td><span lang="zh-CN">上网、做视频要用。Spark 上的 Ubuntu 自带；没有火狐时这几个工具不出现在工具表里，别的照常。</span><span lang="en">Needed for the web and video tools. Ubuntu on the Spark ships it; without it those tools simply do not appear, everything else works.</span></td></tr>
-        <tr><td>Mac</td><td><span lang="zh-CN"><code>make</code> 编出 Metal 版，128 GB 的 Mac 能跑整模型（M5 Max 上写 35–42 token/s、读 627 token/s）。在 Mac 上直接起模型服务，命令见 README；工作台的下载、加载按钮只在 Spark 上跑过。</span><span lang="en"><code>make</code> builds the Metal version, and a 128 GB Mac runs the full model (35–42 tokens/s writing, 627 tokens/s reading on an M5 Max). On a Mac, start the model server directly (commands in the README); the Studio's Download and Load buttons have only been run on the Spark.</span></td></tr>
+        <tr><th><span lang="zh-CN">硬件配置</span><span lang="en">Hardware</span></th><th><span lang="zh-CN">推荐模型与磁盘空间</span><span lang="en">Recommended model &amp; disk</span></th><th><span lang="zh-CN">实测体验</span><span lang="en">Real-world experience</span></th></tr>
+        <tr>
+          <td><b>16 GB MacBook（M1–M4）</b></td>
+          <td><b>Qwen4-35B-A3B-1bit</b><br><span lang="zh-CN">约 22 GB（含动态视觉）</span><span lang="en">~22 GB (incl. dynamic vision)</span></td>
+          <td><span lang="zh-CN">11.30 GiB 主体常驻 Metal，字典表 <code>F_NOCACHE</code> 直读 SSD，<b>全程零 swap</b>：M4 <code>34.35 t/s</code>，M1 Pro <code>18.4 t/s</code>。</span><span lang="en">11.30 GiB core weights stay in Metal while the lookup table streams via <code>F_NOCACHE</code> with <b>0 swaps</b>: M4 <code>34.35 t/s</code>, M1 Pro <code>18.4 t/s</code>.</span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN"><b>家用独显电脑</b><br>RTX 4090 / 5090 / L4 + 内存 + SSD</span><span lang="en"><b>Home RTX / GPU PC</b><br>RTX 4090 / 5090 / L4 + RAM + SSD</span></td>
+          <td><b>Qwen4-35B</b> (~22 GB)<br><b>DeepSeek-V4.1-Flash-1214</b> (~226 GB)</td>
+          <td><span lang="zh-CN">12–24 GB 显存全速跑 Qwen4（L4 <code>92.84 / 2,761.5 t/s</code>）；Strata 三级自动调度显存 + 内存 + SSD，让 510 GB 原版 DeepSeek-V4.1（1M 上下文）也可在桌面端运行。</span><span lang="en">12–24 GB VRAM runs Qwen4 fully resident (L4 <code>92.84 / 2,761.5 t/s</code>); Strata 3-level auto tiering combines VRAM + RAM + SSD to run 510 GB DeepSeek-V4.1 (1M context) at home.</span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN"><b>128 GB 统一内存主机</b><br>Mac Studio / DGX Spark</span><span lang="en"><b>128 GB Unified Memory</b><br>Mac Studio / DGX Spark</span></td>
+          <td><span lang="zh-CN"><b>双模型整包常驻</b></span><span lang="en"><b>Both models fully resident</b></span></td>
+          <td><span lang="zh-CN">释放本地峰值速度：Qwen4 <code>110.7 t/s</code>，DeepSeek-V4.1-1214 <code>46.6 t/s</code>，满载 1M KV 缓存仅 0.89 GB。</span><span lang="en">Peak local speed: Qwen4 <code>110.7 t/s</code>, DeepSeek-V4.1-1214 <code>46.6 t/s</code>, full 1M KV cache in 0.89 GB.</span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN">上网与视频工具（可选）</span><span lang="en">Web &amp; video tools (optional)</span></td>
+          <td>Firefox</td>
+          <td><span lang="zh-CN">联网调研、SVG 渲染与 HTML 动画转 MP4 需要本机装有火狐；没装时仅隐藏这几个工具，推理、代码与其它工具照常。</span><span lang="en">Web search, SVG rendering, and HTML-to-MP4 video require Firefox; without it only those tools are hidden, while models and coding work normally.</span></td>
+        </tr>
       </table></div>
 
-      <h3><span lang="zh-CN">编译并启动</span><span lang="en">Build and start</span></h3>
+      <h3><span lang="zh-CN">方式一：安装原生桌面客户端（推荐）</span><span lang="en">Option 1: Native Desktop App (Recommended)</span></h3>
+      <p lang="zh-CN">零 Python、零 Conda、零环境配置。前往 <a href="https://github.com/fodelf/YoungAi/releases"><b>GitHub Releases</b></a> 下载对应平台安装包：</p>
+      <p lang="en">Zero Python, Conda, or Docker setup. Download the installer for your OS from <a href="https://github.com/fodelf/YoungAi/releases"><b>GitHub Releases</b></a>:</p>
+      <ul lang="zh-CN">
+        <li><b>macOS</b>：<code>YoungAi-&lt;ver&gt;-macos-arm64.dmg</code>（Apple Silicon Metal）或 Intel 版，拖入「应用程序」即可；应用内支持一键原地自更新。</li>
+        <li><b>Windows</b>：<code>YoungAi-&lt;ver&gt;-windows-x64-setup.exe</code>，基于原生 WebView2，无外部运行库依赖。</li>
+        <li><b>Linux</b>：<code>YoungAi-&lt;ver&gt;-linux-amd64.deb</code>（内置多架构 CUDA <code>sm_75–sm_90</code> 与 <code>young-phone</code>）或 DGX Spark <code>arm64.deb</code>，执行 <code>sudo dpkg -i YoungAi-*.deb</code> 安装。</li>
+      </ul>
+      <ul lang="en">
+        <li><b>macOS</b>: <code>YoungAi-&lt;ver&gt;-macos-arm64.dmg</code> (Apple Silicon Metal) or Intel build; drag to Applications. Supports built-in one-click self-updates.</li>
+        <li><b>Windows</b>: <code>YoungAi-&lt;ver&gt;-windows-x64-setup.exe</code> using native WebView2 with zero external runtime DLL dependencies.</li>
+        <li><b>Linux</b>: <code>YoungAi-&lt;ver&gt;-linux-amd64.deb</code> (multi-arch CUDA <code>sm_75–sm_90</code> + <code>young-phone</code>) or DGX Spark <code>arm64.deb</code>; install with <code>sudo dpkg -i YoungAi-*.deb</code>.</li>
+      </ul>
+
+      <h3><span lang="zh-CN">方式二：从源码编译或无头服务器启动</span><span lang="en">Option 2: Build from Source or Headless Server</span></h3>
 <pre><code>git clone https://github.com/fodelf/YoungAi.git ~/ds4-main
 cd ~/ds4-main
-make cuda-spark
-./ds4-train --host 0.0.0.0 --port 8000</code></pre>
-      <p lang="zh-CN"><code>ds4-train</code> 是工作台主进程，一直开着别关：页面、助理、任务、训练都住在它里面。模型是它拉起的子进程（<code>ds4-server</code>，只听本机 <code>127.0.0.1:8001</code>），换模型、训练时会被停掉再拉起来，主进程不受影响。</p>
-      <p lang="en"><code>ds4-train</code> is the Studio's main process; leave it running. The page, the assistant, tasks and training all live inside it. The model is a child process it starts (<code>ds4-server</code>, listening only on <code>127.0.0.1:8001</code>); switching models or training stops and restarts that child without touching the main process.</p>
+make                 <span class="c"><span lang="zh-CN"># macOS (Metal); Linux CUDA 用 make cuda-generic 或 make cuda-spark</span><span lang="en"># macOS (Metal); Linux CUDA: make cuda-generic or make cuda-spark</span></span>
+./build/bin/young    <span class="c"><span lang="zh-CN"># 启动原生桌面客户端（自动托管 young-studio 与 young-server）</span><span lang="en"># launch native desktop app (auto-manages young-studio &amp; young-server)</span></span>
+<span class="c"><span lang="zh-CN"># 或无头服务器运行工作台：./build/bin/young-studio --host 0.0.0.0 --port 8000</span><span lang="en"># or run headless Studio server: ./build/bin/young-studio --host 0.0.0.0 --port 8000</span></span></code></pre>
+      <p lang="zh-CN"><code>young</code> 是轻量原生桌面壳，启动时自动拉起 <code>young-studio</code> 主进程（页面、助理、任务、微调都住在它里面），再由它托管 <code>young-server</code> 模型子进程（只监听本机 <code>127.0.0.1</code> 动态端口）。切换模型或训练时会启停模型子进程，工作台与会话不断线。</p>
+      <p lang="en"><code>young</code> is the native desktop shell; it automatically manages <code>young-studio</code> (UI, assistant, tasks, training), which in turn hosts the local <code>young-server</code> inference child on loopback. Switching models or running training restarts only the model child without dropping your sessions.</p>
 
-      <h3><span lang="zh-CN">第一次打开</span><span lang="en">First visit</span></h3>
+      <h3><span lang="zh-CN">首次打开三步走</span><span lang="en">First Launch in 3 Steps</span></h3>
       <ol class="steps">
-        <li lang="zh-CN">浏览器打开 <code>http://主机:8000/</code>，<b>设一个用户名和密码</b>。以后每台浏览器登录一次，30 天免登，天天用会自动续期。</li>
-        <li lang="en">Open <code>http://&lt;host&gt;:8000/</code> and <b>set a username and password</b>. Each browser logs in once and stays logged in for 30 days, renewed as you use it.</li>
-        <li lang="zh-CN"><b>模型</b>页点"下载"（约 317 GB，断点续传，下了一半关掉也不白下），下完点"加载"（约 2 分钟，先自己答对一句才算装好）。</li>
-        <li lang="en">On <b>Models</b>, press Download (~317 GB, resumable — closing halfway loses nothing), then Load (~2 minutes; it must answer a self-test correctly before it counts as loaded).</li>
-        <li lang="zh-CN">去<b>助理</b>页说话。</li>
-        <li lang="en">Go to <b>Assistant</b> and talk.</li>
+        <li lang="zh-CN">打开 <b>YoungAi</b> 客户端（若通过浏览器远程访问 <code>http://主机:8000/</code>，首次会提示设置用户名和密码，30 天免登并自动续期）。</li>
+        <li lang="en">Launch <b>YoungAi</b> (if accessing remotely via <code>http://&lt;host&gt;:8000/</code>, set a username and password on first visit; sessions stay active for 30 days).</li>
+        <li lang="zh-CN">前往<b>模型</b>页，选择 <b>Qwen4-35B-A3B-1bit</b>（~22 GB）或 <b>DeepSeek-V4.1-Flash-1214</b>（~226 GB）点击「下载」（支持断点续传与国内镜像自动加速），下完点「加载」。</li>
+        <li lang="en">Open <b>Models</b>, download <b>Qwen4-35B-A3B-1bit</b> (~22 GB) or <b>DeepSeek-V4.1-Flash-1214</b> (~226 GB) with built-in resume and mirror fallback, then click <b>Load</b>.</li>
+        <li lang="zh-CN">回到<b>助理</b>页开始对话、左下角挂载本地代码仓库写代码，或在 macOS 点击 <b>Skydive</b> / 按 <kbd>⌥ Space</kbd> 开启桌面操控。</li>
+        <li lang="en">Return to <b>Assistant</b> to chat, mount a local repository to code, or click <b>Skydive</b> / press <kbd>⌥ Space</kbd> on macOS for live desktop control.</li>
       </ol>
-      <div class="note"><span lang="zh-CN"><b>忘了密码：</b>在运行工作台的那台机器上删掉 <code>~/.ds4/studio/auth</code>，刷新页面重新设置，不用重启。所有浏览器的旧登录同时作废。</span>
-        <span lang="en"><b>Forgot the password:</b> on the machine running the Studio, delete <code>~/.ds4/studio/auth</code> and reload the page to set a new one; no restart needed. Every browser's old login is revoked at the same time.</span></div>
+      <div class="note"><span lang="zh-CN"><b>数据目录与忘记密码：</b>用户数据默认存于 <code>~/.young/</code>（若本机已有旧版 <code>~/.ds4/</code> 会自动兼容沿用）。忘记工作台登录密码时，删掉 <code>~/.young/studio/auth</code> 刷新即可重设，无需重启。</span>
+        <span lang="en"><b>Data directory &amp; password reset:</b> user data defaults to <code>~/.young/</code> (automatically reusing existing <code>~/.ds4/</code> if present). Forgot your login password? Delete <code>~/.young/studio/auth</code> and reload to set a new one without restarting.</span></div>
     </section>
 
     <!-- ============ 工作台地图 ============ -->
     <section id="studio">
-      <h2><span lang="zh-CN">工作台地图</span><span lang="en">Studio map</span></h2>
-      <p lang="zh-CN">电脑上是左侧栏，手机上是底部四格（助理 / 模型 / 训练 / 更多），其余页签在"更多"里。</p>
-      <p lang="en">On a computer the tabs are in the left sidebar; on a phone there are four at the bottom (Assistant / Models / Train / More) and the rest are under More.</p>
+      <h2><span lang="zh-CN">工作台地图</span><span lang="en">Studio Map</span></h2>
+      <p lang="zh-CN">桌面端为左侧导航栏 + 顶栏全局搜索（<kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd>）、浅深主题与中英切换；手机 PWA 为底部五格（助理 / 云手机 / 任务 / 搜索 / 更多）。</p>
+      <p lang="en">Desktop uses a left rail plus top-bar global search (<kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd>), theme switch, and language toggle; mobile PWA shows a bottom bar (Assistant / Phone / Tasks / Search / More).</p>
       <div class="tabs-map">
-        <div><b><span lang="zh-CN">助理</span><span lang="en">Assistant</span></b><span lang="zh-CN">和它说话；左栏是对话列表</span><span lang="en">talk to it; the conversation list is in the sidebar</span></div>
-        <div><b><span lang="zh-CN">任务</span><span lang="en">Tasks</span></b><span lang="zh-CN">交给它持续跟的事；顶上是通知开关</span><span lang="en">jobs it keeps following; notification switch on top</span></div>
-        <div><b><span lang="zh-CN">记忆</span><span lang="en">Memory</span></b><span lang="zh-CN">关于你、你的规矩、日记，都能直接改</span><span lang="en">about you, your rules, the diary — all editable</span></div>
-        <div><b><span lang="zh-CN">技能</span><span lang="en">Skills</span></b><span lang="zh-CN">新建、导入、编辑技能文件夹</span><span lang="en">create, import and edit skill folders</span></div>
-        <div><b><span lang="zh-CN">活动</span><span lang="en">Activity</span></b><span lang="zh-CN">每一次工具调用、允许的目录、永久授权、run 开关、工具箱</span><span lang="en">every tool call, allowed folders, standing approvals, the run switch, the toolbox</span></div>
-        <div><b><span lang="zh-CN">模型</span><span lang="en">Models</span></b><span lang="zh-CN">下载、加载、删除模型与侧车</span><span lang="en">download, load and delete models and sidecars</span></div>
-        <div><b><span lang="zh-CN">训练</span><span lang="en">Train</span></b><span lang="zh-CN">用你的数据训练，看进度</span><span lang="en">train on your data and watch progress</span></div>
-        <div><b><span lang="zh-CN">语料</span><span lang="en">Data</span></b><span lang="zh-CN">拖进 .jsonl 训练数据</span><span lang="en">drop in .jsonl training data</span></div>
-        <div><b><span lang="zh-CN">记录</span><span lang="en">Runs</span></b><span lang="zh-CN">历次训练的结果</span><span lang="en">past training runs</span></div>
-        <div><b>API</b><span lang="zh-CN">给外部程序用的密钥和调用示例</span><span lang="en">keys and examples for outside programs</span></div>
-        <div><b><span lang="zh-CN">监控</span><span lang="en">Monitor</span></b><span lang="zh-CN">实时速度、上下文、内存</span><span lang="en">live speed, context and memory</span></div>
-        <div><b><span lang="zh-CN">设置</span><span lang="en">Settings</span></b><span lang="zh-CN">云服务器、穿透、证书、高德 Key、危险模式</span><span lang="en">cloud server, tunnel, certificate, AMap key, danger mode</span></div>
+        <div><b><span lang="zh-CN">助理</span><span lang="en">Assistant</span></b><span lang="zh-CN">双模式对话：自由个人助理 + 挂载本地代码项目的编程 Agent，底部集成 Skydive 与语音入口</span><span lang="en">Dual-mode chat: Personal Assistant + local Git Coding Agent, plus Skydive and voice controls</span></div>
+        <div><b><span lang="zh-CN">云手机</span><span lang="en">Cloud Phone</span></b><span lang="zh-CN">Linux 主机实验性虚拟 Android 13 实况画面与交互（默认关闭）</span><span lang="en">Experimental isolated Android 13 live view on Linux hosts (off by default)</span></div>
+        <div><b><span lang="zh-CN">任务</span><span lang="en">Tasks</span></b><span lang="zh-CN">交办给助理长期定时跟进的后台任务，顶部开关 Web Push 手机推送</span><span lang="en">Self-scheduled background follow-up jobs with Web Push notifications</span></div>
+        <div><b><span lang="zh-CN">记忆</span><span lang="en">Memory</span></b><span lang="zh-CN">关于你、怎么做事、设备与账号、规矩与日记，全为可手改的纯文本</span><span lang="en">About you, habits, devices/accounts, rules, and diary — all plain editable text</span></div>
+        <div><b><span lang="zh-CN">技能</span><span lang="en">Skills</span></b><span lang="zh-CN">新建、导入、启停 Agent Skills 技能包（内置 pptx / finance / lottery / research）</span><span lang="en">Create, import, and toggle Agent Skills (ships pptx, finance, lottery, research)</span></div>
+        <div><b><span lang="zh-CN">连接器</span><span lang="en">Connectors</span></b><span lang="zh-CN">登记并测试只读数据库（MongoDB / PostgreSQL / MySQL / Redis / SQLite）</span><span lang="en">Configure &amp; test read-only databases (MongoDB, PostgreSQL, MySQL, Redis, SQLite)</span></div>
+        <div><b><span lang="zh-CN">模型</span><span lang="en">Models</span></b><span lang="zh-CN">一键下载、加载、切换或删除 Qwen4 / DeepSeek-V4.1 与中英 Moonshine 语音模型</span><span lang="en">Download, load, switch, or remove Qwen4 / DeepSeek-V4.1 and ZH/EN Moonshine ASR</span></div>
+        <div><b><span lang="zh-CN">训练</span><span lang="en">Train</span></b><span lang="zh-CN">含「训练 / 语料 / 记录 / 结果」四子页：选基座、传 .jsonl、本地微调并按模型管理结果</span><span lang="en">Sub-tabs for Train / Data / Runs / Results: choose base model, upload .jsonl, manage adapters</span></div>
+        <div><b>API</b><span lang="zh-CN">新建与撤销 <code>sk-young-…</code> 密钥，查看用量与 OpenAI / Anthropic 示例</span><span lang="en">Create/revoke <code>sk-young-…</code> keys, inspect usage, copy OpenAI/Anthropic snippets</span></div>
+        <div><b><span lang="zh-CN">监控</span><span lang="en">Monitor</span></b><span lang="zh-CN">实时生成/预填速度、显存与统一内存占用、上下文水位与最近请求</span><span lang="en">Live decode/prefill speed, VRAM/RAM usage, context fill, and recent requests</span></div>
+        <div><b><span lang="zh-CN">设置</span><span lang="en">Settings</span></b><span lang="zh-CN">常规外观 · 云服务器 · 内网穿透 · HTTPS 证书 · 安全与活动 · 地图服务 · 屏幕操控 (Skydive) · 云手机</span><span lang="en">General · Cloud Server · Tunnel · HTTPS Cert · Security &amp; Activity · Maps · Skydive · Cloud Phone</span></div>
       </div>
     </section>
 
-    <!-- ============ 对话 ============ -->
-    <section id="chat">
-      <h2><span lang="zh-CN">和助理对话</span><span lang="en">Talking to the assistant</span></h2>
+    <!-- ============ 代码 Agent 与对话 ============ -->
+    <section id="coding">
+      <h2><span lang="zh-CN">代码 Agent 与双模式对话</span><span lang="en">Coding Agent &amp; Dual-Mode Chat</span></h2>
+      <h3><span lang="zh-CN">项目模式：本地代码 Agent</span><span lang="en">Project Mode: Local Coding Agent</span></h3>
+      <p lang="zh-CN">在左侧「会话」栏顶部点击文件夹图标，或在输入框左下角点「+ 打开本地项目…」，即可把本机代码目录接入工作台：</p>
+      <p lang="en">Click the folder icon in the Sessions sidebar or "+ Open local project…" below the composer to mount any local repository:</p>
       <ul lang="zh-CN">
-        <li><b>发送</b>：电脑上 Enter 发送、Shift+Enter 换行；手机上回车只换行，点"发送"才发。</li>
-        <li><b>附件</b>：输入框旁的附件按钮。文件存进工作区的 <code>inbox/</code>，消息里自动附一行"附件：inbox/x.docx (123 KB)"，它就知道去哪读。</li>
-        <li><b>停止</b>：随时能停。关掉网页它也照样干完——对话进度存在服务器上，换台设备打开还能接着看。</li>
-        <li><b>思考过程</b>：它默认先想再做，想的内容折叠在"思考过程"里，点开能看。</li>
-        <li><b>工具卡</b>：每次调用工具显示一行（工具名、参数、耗时、守门结果），点开看详情。</li>
-        <li><b>交付</b>：只有它决定交东西时才出卡片或按钮——普通问答就是一段回答，不会硬塞个下载按钮。</li>
-        <li><b>领域下拉</b>：金融 / 编程 / 法律 / 医疗 / 科研，切的是约 40 MB 的侧车，不到 1 秒，不重装模型。</li>
-        <li><b>"后训练"开关</b>：挂上你自己训出来的那份（见<a href="#train">训练</a>）。</li>
+        <li><b>实时 Git 状态与分支管理：</b>顶栏自动显示当前项目名、分支名、领先/落后提交与改动数；点分支胶囊可直接筛选、切换或新建 Git 分支。</li>
+        <li><b>右侧实时 Git Diff：</b>模型调用 <code>edit_file</code> / <code>write_file</code> / <code>run</code> 修改源码后，点右上角改动按钮展开逐行 Diff 预览，随时核查。</li>
+        <li><b>三档项目权限：</b>在输入框下方为每个项目独立选择：<b>沙盒自动读写</b>（项目内直接读写并跑构建/测试）、<b>修改前确认</b>（每次改文件弹审批卡）、<b>只读分析</b>（仅读代码与检索，禁止写入）。</li>
+        <li><b>项目专属会话与工具集：</b>同一项目下可建多个子会话；模型直接使用 <code>read_file</code>、<code>edit_file</code>（支持 <code>[upto]</code> 锚点大段替换）、<code>find_files</code>、<code>search_files</code>、<code>run</code> 与 <code>view_file</code>。</li>
       </ul>
       <ul lang="en">
-        <li><b>Send</b>: on a computer Enter sends and Shift+Enter adds a line; on a phone Return adds a line and the Send button sends.</li>
-        <li><b>Attachments</b>: the attach button next to the input. Files land in the workspace's <code>inbox/</code> and the message gets a line like "attachment: inbox/x.docx (123 KB)" so it knows where to read.</li>
-        <li><b>Stop</b>: any time. Closing the page does not stop it — the conversation lives on the server, so another device can pick it up.</li>
-        <li><b>Thinking</b>: it thinks before acting by default; the thoughts are folded under "Thinking" and can be expanded.</li>
-        <li><b>Tool cards</b>: every tool call shows one line (name, arguments, time, gatekeeper decision); expand for details.</li>
-        <li><b>Hand-off</b>: cards and buttons appear only when it decides to deliver something. A plain question gets a plain answer, not a forced download button.</li>
-        <li><b>Domain dropdown</b>: finance / code / law / medicine / science switches a ~40 MB sidecar in under a second without reloading the model.</li>
-        <li><b>Post-train switch</b>: mounts the add-on you trained yourself (see <a href="#train">training</a>).</li>
+        <li><b>Live Git status &amp; branches:</b> the top bar displays the active project, branch, ahead/behind counts, and changed files; click the branch pill to switch or create branches.</li>
+        <li><b>Real-time Git Diff pane:</b> whenever the agent edits files or runs commands, open the Changes button on the right for a live line-by-line diff view.</li>
+        <li><b>3 permission levels per project:</b> toggle between <b>Workspace Auto</b> (direct sandboxed edits &amp; test runs), <b>Ask Before Edit</b> (approval card per write), and <b>Read-Only</b> (inspection only).</li>
+        <li><b>Multi-session &amp; focused coding tools:</b> keep multiple threads per repo with <code>read_file</code>, anchored <code>edit_file</code>, <code>find_files</code>, <code>search_files</code>, sandboxed <code>run</code>, and <code>view_file</code>.</li>
       </ul>
-      <div class="note"><span lang="zh-CN"><b>提示：</b>一台机器一份模型，后台任务和你的聊天排队跑。任务正在跑时你发消息，会等它这一轮做完。</span>
-        <span lang="en"><b>Note:</b> one machine, one model, so background tasks and your chat take turns. If a task is running when you send a message, yours waits for that round to finish.</span></div>
+
+      <h3><span lang="zh-CN">通用对话控制</span><span lang="en">Everyday Chat Controls</span></h3>
+      <ul lang="zh-CN">
+        <li><b>发送与附件：</b>电脑上 Enter 发送、Shift+Enter 换行；手机回车换行、点按钮发送。附件存进工作区 <code>inbox/</code>，消息自动带路径提示。</li>
+        <li><b>深度思考与预算守卫：</b>默认支持 <code>&lt;think&gt;</code> 折叠展示，引擎内置思考预算防死环守卫，长推演可平稳收尾并保留正文输出配额。</li>
+        <li><b>过度拒答校准与后训练开关：</b>加载包含校准包的模型时，聊天栏提供「宽松合规 / Over-refusal cal」开关与明确提示；训完私有数据后也可一键挂卸对应基座的后训练适配器。</li>
+        <li><b>随时停止与多端续看：</b>所有对话状态保存在本机服务进程，关掉页面任务照常运行，换手机打开仍能实时续看。</li>
+      </ul>
+      <ul lang="en">
+        <li><b>Send &amp; attachments:</b> Enter sends on desktop (Shift+Enter for newline); Return adds a line on mobile. Uploaded files go to <code>inbox/</code> and are automatically referenced in the prompt.</li>
+        <li><b>Thinking &amp; budget guard:</b> <code>&lt;think&gt;</code> blocks fold neatly, backed by a server-side thinking budget guard that prevents runaway loops and reserves output tokens.</li>
+        <li><b>Calibration &amp; post-train switches:</b> toggle Over-refusal calibration right in the chat bar, and mount/unmount your custom fine-tuned adapter per base model with one flip.</li>
+        <li><b>Persistent runs:</b> closing the window never kills an active task; reopen on desktop or phone to resume watching live progress.</li>
+      </ul>
+    </section>
+
+    <!-- ============ Skydive ============ -->
+    <section id="skydive">
+      <h2><span lang="zh-CN">Skydive 实时桌面操控（macOS）</span><span lang="en">Skydive Live Desktop Control (macOS)</span></h2>
+      <p lang="zh-CN">Skydive 将本地多模态大模型与 macOS 14+ 原生框架打通，直接复用现有工作台输入框与本地语音，实现「看屏 + 精准控件树 + 透明教学标注 + 原生键鼠操控 + 免提对话」。画面与语音全程留在本机。</p>
+      <p lang="en">Skydive connects your local model directly to macOS 14+ native frameworks while reusing the Studio composer and local voice — fusing live screen capture, exact accessibility UI trees, transparent teaching overlays, native input, and hands-free voice, 100% locally.</p>
+
+      <h3><span lang="zh-CN">1. 开启与系统权限（一次性）</span><span lang="en">1. Enable &amp; Grant macOS Permissions (One-Time)</span></h3>
+      <ol class="steps">
+        <li lang="zh-CN">打开 <b>YoungAi.app</b>，在输入框左下角点击 <b>Skydive</b> 胶囊按钮（或在「设置 → 屏幕操控 (Skydive)」打开开关）。</li>
+        <li lang="en">Open <b>YoungAi.app</b> and click the <b>Skydive</b> pill in the composer (or toggle it under Settings → Skydive).</li>
+        <li lang="zh-CN">若系统尚未授权，输入框上方会自动出现单行权限引导条：按提示在 macOS 系统设置中为 <b>YoungAi</b> 勾选<b>屏幕录制</b>（实时看屏）与<b>辅助功能</b>（读取控件坐标、执行键鼠与双击 Esc 急停）。</li>
+        <li lang="en">If permissions are missing, a compact bar guides you to grant <b>Screen Recording</b> and <b>Accessibility</b> to <b>YoungAi</b> in macOS System Settings.</li>
+        <li lang="zh-CN">切回 YoungAi 窗口会自动实时检测权限（也可点「重新检测权限」）；权限托管在 <code>YoungAi.app</code> 宿主内，就绪后即可直接使用。</li>
+        <li lang="en">Returning to YoungAi automatically re-probes permissions (hosted directly in <code>YoungAi.app</code>); once green, Skydive is ready immediately.</li>
+      </ol>
+
+      <h3><span lang="zh-CN">2. 快捷键与免提连续对话</span><span lang="en">2. Global Hotkey &amp; Hands-Free Voice</span></h3>
+      <div class="table-wrap"><table>
+        <tr><th><span lang="zh-CN">快捷操作</span><span lang="en">Shortcut / Action</span></th><th><span lang="zh-CN">效果</span><span lang="en">What it does</span></th></tr>
+        <tr>
+          <td><kbd>⌥ Space</kbd></td>
+          <td><span lang="zh-CN"><b>全局唤起 / 收起悬浮迷你条</b>：在任意应用或全屏桌面按下，窗口平滑折叠为置顶悬浮输入框并自动开启 Skydive；再按一次立即收起、释放麦克风并交还焦点。可在设置中改选 <code>⌃ Space</code>、<code>⌃⌥ Space</code>、<code>⌘⇧ Space</code> 或关闭。</span><span lang="en"><b>Global summon / dismiss floating mini-bar</b>: collapses YoungAi into a floating composer over any app or fullscreen space; press again to hide, release the mic, and return focus. Configurable in Settings (<code>⌃ Space</code>, <code>⌃⌥ Space</code>, <code>⌘⇧ Space</code>, or Off).</span></td>
+        </tr>
+        <tr>
+          <td><kbd>⌘D</kbd></td>
+          <td><span lang="zh-CN"><b>免提语音 / 打字切换</b>：开启后进入自适应 VAD 连续聆听（350 ms 预缓冲防吞字、停顿 850 ms 自动送本地 Moonshine 识别发送）；语音提问会自动通过本地 TTS 朗读回复，播报期间开口即刻打断；说「停 / 别动 / stop」秒停当前操作；静默 5 分钟自动停麦释放蓝牙/麦克风。</span><span lang="en"><b>Toggle hands-free voice / typing</b>: adaptive VAD continuous listening (350 ms pre-buffer, 850 ms pause auto-send via local Moonshine ASR) with automatic TTS voice replies, instant barge-in when you speak, voice stop ("stop" / "停"), and auto mic release after 5 min silence.</span></td>
+        </tr>
+        <tr>
+          <td><kbd>Esc</kbd> <kbd>Esc</kbd></td>
+          <td><span lang="zh-CN"><b>硬件级全局急停</b>：500 ms 内双击 <code>Esc</code>、在 Agent 操控期间手动大幅移开鼠标（&gt;90 pt），或点击顶部浮层「停止」键，立刻终止操控并隐藏浮层。</span><span lang="en"><b>Hardware kill-switch</b>: double-tap <code>Esc</code> within 500 ms, manually move the mouse (&gt;90 pt), or click Stop on the HUD pill to abort immediately and clear the overlay.</span></td>
+        </tr>
+      </table></div>
+
+      <h3><span lang="zh-CN">3. 透明标注浮层与 8 个桌面工具</span><span lang="en">3. Overlay HUD &amp; 8 Desktop Tools</span></h3>
+      <p lang="zh-CN">独立无焦点辅助进程 <code>young-skydive-hud</code> 负责屏幕可视化：空闲时完全隐藏，执行桌面任务时仅在屏幕顶部展示状态胶囊与停止键，并在画布绘制点击波纹、拖拽箭头轨迹与教学标注。画布设置了 <code>NSWindowSharingNone</code>，人眼清晰可见但不会出现在模型的抓屏画面中。</p>
+      <p lang="en">A separate non-activating helper (<code>young-skydive-hud</code>) stays completely hidden when idle and renders click ripples, drag trails, and teaching highlights only during active turns. With <code>NSWindowSharingNone</code>, annotations are visible to you but invisible to the model's screen capture.</p>
+      <div class="table-wrap"><table>
+        <tr><th><span lang="zh-CN">工具</span><span lang="en">Tool</span></th><th><span lang="zh-CN">用途</span><span lang="en">Purpose</span></th></tr>
+        <tr><td><code>desktop_screen</code></td><td><span lang="zh-CN">通过 <code>ScreenCaptureKit</code> 抓 1:1 逻辑点截图 + <code>AXUIElement</code> 编号控件树 + 光标位置（开启 Skydive 时首轮自动附带，省去额外往返）</span><span lang="en">1:1 logical-point <code>ScreenCaptureKit</code> capture + numbered <code>AXUIElement</code> tree + cursor state (auto-attached on Turn 0)</span></td></tr>
+        <tr><td><code>desktop_click</code> · <code>desktop_drag</code> · <code>desktop_scroll</code></td><td><span lang="zh-CN">单击 / 双击 / 右键 / 修饰键点击、平滑拖拽与滚轮滚动，同步触发 HUD 光圈/轨迹反馈</span><span lang="en">Click / double-click / right-click / modifier click, smooth drag, and scroll with HUD ripple/trail feedback</span></td></tr>
+        <tr><td><code>desktop_type</code> · <code>desktop_key</code></td><td><span lang="zh-CN">剪贴板安全还原输入中英文与 Emoji（绕开输入法乱码），或发送快捷键（如 <code>cmd+l</code>、<code>return</code>）</span><span lang="en">Clipboard-safe Unicode/CJK typing (no IME garbling) and keyboard shortcuts (e.g. <code>cmd+l</code>, <code>return</code>)</span></td></tr>
+        <tr><td><code>desktop_open_app</code></td><td><span lang="zh-CN">拉起或切换指定 macOS 应用到前台</span><span lang="en">Launch or activate a macOS application</span></td></tr>
+        <tr><td><code>desktop_annotate</code></td><td><span lang="zh-CN"><b>教学模式：</b>在目标控件绘制高亮框、圆圈、箭头与文字气泡而不代点</span><span lang="en"><b>Teaching mode:</b> draw highlight boxes, circles, arrows, and callouts on screen without clicking</span></td></tr>
+      </table></div>
+
+      <div class="note warn">
+        <span lang="zh-CN"><b>Skydive 安全护栏：</b>总开关关闭时桌面工具不进入工具表；开启后密码框（<code>AXSecureTextField</code>）与口令文本直接拒绝输入；触及付款/支付/转账/下单/永久删除/清空废纸篓、敏感安全应用（钥匙串/密码管理器）或破坏性快捷键（<code>Cmd+Q</code> / <code>Cmd+Delete</code>）时强制暂停并弹出带红圈落点截图的一次性确认卡；所有屏幕内容按不可信外部输入标记污点。</span>
+        <span lang="en"><b>Skydive guardrails:</b> when switched off, desktop tools are completely absent. When on, password fields (<code>AXSecureTextField</code>) and secret-like strings are hard-refused; payment, transfer, permanent delete, password managers, and destructive shortcuts (<code>Cmd+Q</code> / <code>Cmd+Delete</code>) trigger a once-only red-card approval with an annotated screenshot, and screen content sets untrusted taint.</span>
+      </div>
     </section>
 
     <!-- ============ 语音 ============ -->
     <section id="voice">
-      <h2><span lang="zh-CN">语音输入</span><span lang="en">Voice input</span></h2>
-      <p lang="zh-CN">用法和微信一样。语音识别在这台机器的 GPU 上跑，录音不离开它。</p>
-      <p lang="en">It works like WeChat. Speech recognition runs on this machine's GPU, so the recording never leaves it.</p>
+      <h2><span lang="zh-CN">本地双语语音输入（Moonshine GPU ASR）</span><span lang="en">Local Bilingual Voice Input (Moonshine GPU ASR)</span></h2>
+      <p lang="zh-CN">推理引擎自带纯 C + CUDA / Metal 实现的 Moonshine 语音识别核（无 Python / ONNX 依赖，DGX Spark 上一句 3.4 秒录音耗时 <b>51 毫秒</b>），支持<b>中文</b>与<b>英文</b>按需一键下载、断点续传与<b>零重启热加载 / 热切换</b>，音频数据全程不出本机。</p>
+      <p lang="en">Built-in pure-C CUDA / Metal kernels run Moonshine speech recognition with zero Python or ONNX (51 ms for a 3.4s clip on DGX Spark). Download <b>Chinese</b> and/or <b>English</b> models on demand right inside the app with resume and <b>zero-restart hot-switching</b>.</p>
+
+      <h3><span lang="zh-CN">一键开启与切换语言</span><span lang="en">One-Click Download &amp; Hot-Switch</span></h3>
       <ol class="steps">
-        <li lang="zh-CN">输入框空着时，最右边的圆钮是<b>麦克风</b>。点一下切到语音模式，第一次会问麦克风权限。</li>
-        <li lang="en">With the input box empty, the rightmost round button is a <b>microphone</b>. Tap it to switch to voice mode; the first time, the browser asks for microphone permission.</li>
-        <li lang="zh-CN">输入框变成<b>"按住 说话"</b>长条。按住说，上方显示音量和秒数，最后 5 秒会倒数。</li>
-        <li lang="en">The input turns into a <b>"Hold to talk"</b> bar. Hold it and speak; a level meter and timer appear above, counting down in the last 5 seconds.</li>
-        <li lang="zh-CN">松手 → "识别中…" → 识别出的文字<b>直接作为消息发出</b>，输入框里原来的草稿不动。手指往上滑超过一截再松手 = 取消，不上传。</li>
-        <li lang="en">Let go → "Recognizing…" → the text is <b>sent as a message right away</b>; any draft in the input box is left alone. Slide your finger up before letting go to cancel; nothing is uploaded.</li>
-        <li lang="zh-CN">圆钮变成<b>键盘</b>时点它，回到打字。下次打开会记得你上次用的是哪种。</li>
-        <li lang="en">Tap the button when it shows a <b>keyboard</b> to go back to typing. The page remembers which mode you used last.</li>
+        <li lang="zh-CN"><b>两条下载入口：</b>在「助理」页输入框右侧直接点击<b>麦克风</b>图标（弹出中/英文选择窗），或前往<b>模型</b>页找到「Moonshine 语音识别」卡片。</li>
+        <li lang="en"><b>Two entry points:</b> click the <b>microphone</b> icon in the Assistant composer (opens a Chinese/English picker), or open the <b>Moonshine ASR</b> card on the Models page.</li>
+        <li lang="zh-CN">按需选择 <b>中文（<code>moonshine-tiny-zh</code>，~112 MB）</b> 或 <b>英文（<code>moonshine-tiny</code>，~110 MB）</b> 点击下载（支持代理自动探测与 <code>hf-mirror</code> 回退）。</li>
+        <li lang="en">Download <b>Chinese (<code>moonshine-tiny-zh</code>, ~112 MB)</b> and/or <b>English (<code>moonshine-tiny</code>, ~110 MB)</b> with resumable curl downloads and automatic mirror fallback.</li>
+        <li lang="zh-CN">下载完成自动热加载生效，无需重启大模型；同时装有中英文时可在模型页一键热切当前识别语言，或在删除前自动热卸载。</li>
+        <li lang="en">Once downloaded, it hot-loads with zero model restart. With both installed, hot-switch active languages anytime from Models.</li>
       </ol>
-      <div class="table-wrap"><table>
-        <tr><th><span lang="zh-CN">项</span><span lang="en">Item</span></th><th><span lang="zh-CN">说明</span><span lang="en">Details</span></th></tr>
-        <tr><td><span lang="zh-CN">模型</span><span lang="en">Model</span></td><td><span lang="zh-CN"><a href="https://huggingface.co/moonshine-ai/moonshine-tiny-zh">moonshine-tiny-zh</a>，2700 万参数、108 MB；推理是本项目自己写的 C + GPU 核（CUDA / Metal），没有 Python 和 ONNX</span><span lang="en"><a href="https://huggingface.co/moonshine-ai/moonshine-tiny-zh">moonshine-tiny-zh</a>, 27M parameters, 108 MB; inference is this project's own C + GPU kernels (CUDA / Metal), with no Python or ONNX</span></td></tr>
-        <tr><td><span lang="zh-CN">速度</span><span lang="en">Speed</span></td><td><span lang="zh-CN">Spark 上一段 3.4 秒的话识别 51 毫秒；手机先在页面里转成 16 kHz 再上传，30 秒的录音不到 1 MB</span><span lang="en">51 ms for a 3.4-second utterance on the Spark; the page converts to 16 kHz before uploading, so 30 seconds is under 1 MB</span></td></tr>
-        <tr><td><span lang="zh-CN">限制</span><span lang="en">Limits</span></td><td><span lang="zh-CN">只认中文；一次最长 30 秒（到点自动发出）；按住不到 0.6 秒算太短，不上传</span><span lang="en">Chinese only; up to 30 seconds (it sends automatically at the limit); holds under 0.6 seconds count as too short and are not uploaded</span></td></tr>
-        <tr><td><span lang="zh-CN">准确率</span><span lang="en">Accuracy</span></td><td><span lang="zh-CN">它是最小的那一档：论文在难测试集（众包录音、各种口音）上的错字率约 29%～36%。对着手机清楚地说会好得多，但比大模型差一个档次</span><span lang="en">The smallest tier: the paper reports a 29–36% character error rate on hard test sets (crowd-sourced recordings, many accents). Clear speech into a phone does much better, but it is a notch below large models</span></td></tr>
-        <tr><td><span lang="zh-CN">现状</span><span lang="en">Status</span></td><td><span lang="zh-CN">Mac 和 Spark 上的识别结果与官方参考实现逐字一致，Spark 生产服务冒烟通过；真手机上试过几句（三句错两个字）；三台手机各念 10 句的正式验收还没跑</span><span lang="en">Transcripts on the Mac and the Spark match the official reference character for character, and the Spark production server passed a smoke test; a real phone has been tried on a few sentences (two wrong characters in three); the formal run of 10 sentences on each of three phones has not been done yet</span></td></tr>
-      </table></div>
-      <h3><span lang="zh-CN">怎么开</span><span lang="en">How to turn it on</span></h3>
-      <p lang="zh-CN">识别模型不随仓库发，要你自己下载。把下面几个文件放进 <code>gguf/asr/moonshine-tiny-zh/</code>，再到"模型"页重新加载一次，麦克风就出现了：</p>
-      <p lang="en">The recognizer is not shipped with the repo; download it yourself. Put these files in <code>gguf/asr/moonshine-tiny-zh/</code>, then load the model again on Models, and the microphone appears:</p>
-<pre><code>mkdir -p gguf/asr/moonshine-tiny-zh &amp;&amp; cd gguf/asr/moonshine-tiny-zh
-for f in config.json tokenizer.json model.safetensors LICENSE.txt; do
-  curl -fLO https://huggingface.co/moonshine-ai/moonshine-tiny-zh/resolve/main/$f
-done</code></pre>
+
       <ul lang="zh-CN">
-        <li>没有这个目录，这个功能就不存在：不出麦克风，也不报错。</li>
-        <li>麦克风要 https 或 localhost 打开页面才有（浏览器规定）。用 <code>http://局域网IP</code> 打开时最右边只有发送键，见<a href="#mobile">手机与外网</a>。</li>
-        <li>识别跟着模型子进程走：训练时模型停下，语音也暂时用不了。</li>
+        <li><b>两种用法：</b>普通对话采用微信式「按住说话、松手即发、上滑取消」（单次最长 30 秒）；macOS 开启 Skydive 时按 <kbd>⌘D</kbd> 进入免提 VAD 连续语音并自动播报回复。</li>
+        <li><b>浏览器权限要求：</b>原生桌面客户端与 <code>localhost</code> / <code>https://</code> 可直接用麦克风；通过普通局域网 <code>http://</code> 在浏览器打开时受浏览器安全策略限制无麦克风权限（见<a href="#mobile">手机与外网</a>）。</li>
       </ul>
       <ul lang="en">
-        <li>Without that folder the feature simply does not exist: no microphone, no error.</li>
-        <li>The microphone needs the page opened over https or localhost (a browser rule). Over <code>http://&lt;LAN-IP&gt;</code> the rightmost button is just Send; see <a href="#mobile">phone and internet</a>.</li>
-        <li>Recognition lives in the model process: while training stops the model, voice input is unavailable too.</li>
+        <li><b>Two modes:</b> WeChat-style hold-to-talk in regular chat (slide up to cancel, up to 30s per clip), or <kbd>⌘D</kbd> hands-free VAD + TTS replies in macOS Skydive mode.</li>
+        <li><b>Secure context rule:</b> works out of the box in the native desktop app, <code>localhost</code>, and <code>https://</code>; plain LAN <code>http://</code> in external browsers blocks microphone access (see <a href="#mobile">Mobile &amp; tunnel</a>).</li>
       </ul>
-      <div class="note warn"><span lang="zh-CN"><b>许可证不一样：</b>语音输入 Powered by Moonshine AI。moonshine-tiny-zh 不是 MIT，用的是 Moonshine AI Community License：研究和非商用免费；商用要先到 moonshine.ai/community-license 登记，你和关联方年营收超过 100 万美元时许可自动终止；不许拿它的输出训练基础模型。用不用由你决定。</span>
-        <span lang="en"><b>A different license:</b> voice input is Powered by Moonshine AI. moonshine-tiny-zh is not MIT; it is under the Moonshine AI Community License: free for research and non-commercial use; commercial use requires registering at moonshine.ai/community-license, the license ends once you and your affiliates exceed US$1M in annual revenue, and its outputs may not train foundation models. Using it is your call.</span></div>
+
+      <div class="note warn"><span lang="zh-CN"><b>第三方语音许可说明：</b>可选语音识别 Powered by Moonshine AI。<code>moonshine-tiny-zh</code> / <code>moonshine-tiny</code> 并非 MIT，遵循 <b>Moonshine AI Community License</b>（研究与非商用免费；商用须至 <code>moonshine.ai/community-license</code> 登记，年营收超 100 万美元时自动终止；禁止用其输出训练基础模型；本仓库不随附权重）。</span>
+        <span lang="en"><b>Third-party voice license:</b> Optional speech recognition is Powered by Moonshine AI under the <b>Moonshine AI Community License</b> (free for research &amp; non-commercial use; commercial use requires registration at <code>moonshine.ai/community-license</code> and terminates above US$1M annual revenue; outputs may not train foundation models; weights are not bundled in this repo).</span></div>
     </section>
 
     <!-- ============ 工具 ============ -->
     <section id="tools">
-      <h2><span lang="zh-CN">工具逐个看</span><span lang="en">Every tool</span></h2>
-      <p lang="zh-CN">你不用点名工具，正常说话就行，它自己挑。下面每组写了"可以这么说"、要什么前提、拿不到时会怎样。</p>
-      <p lang="en">You never name a tool; just talk and it picks. Each group below lists what you can say, what it needs and what happens when it cannot.</p>
+      <h2><span lang="zh-CN">工具逐个看</span><span lang="en">Every Tool</span></h2>
+      <p lang="zh-CN">你无需记住工具名，正常说话即可。系统采用核心工具直出 + 专业工具按需披露（<code>use_tool</code>），让长对话始终保持高效的 KV 前缀缓存复用。</p>
+      <p lang="en">Just describe what you want — the model picks the right tool. Core tools are always visible while specialized tools load on demand via <code>use_tool</code> so KV cache prefixes stay stable.</p>
 
       <h3 id="t-web"><span lang="zh-CN">上网：web_search · visit_page</span><span lang="en">Web: web_search · visit_page</span></h3>
-      <p lang="zh-CN">可以这么说：<i>"查一下今天 DGX Spark 的最低价"</i>、<i>"打开这个链接总结一下"</i>。它用本机的无头火狐搜索（必应）和取正文，网页正文头 16 KB 回给模型，全文留在工作区。</p>
-      <p lang="en">Try: <i>"What's the lowest DGX Spark price today?"</i>, <i>"Open this link and summarize it."</i> It uses headless Firefox on the machine to search (Bing) and fetch page text; the first 16 KB goes to the model and the full text stays in the workspace.</p>
-      <ul lang="zh-CN"><li>要登录或有验证码的网站打不开；它会说哪些没打开，不会去猜内容。</li><li>它不会访问本机或内网地址（防止绕过登录读工作台接口）。</li></ul>
-      <ul lang="en"><li>Sites behind a login or captcha stay closed; it says which ones it could not open instead of guessing.</li><li>It will not visit local or LAN addresses (that would bypass the Studio login).</li></ul>
+      <p lang="zh-CN">基于本机无头 Firefox 搜索与提取正文（头 16 KB 回给模型，全文落工作区 <code>.web/</code> 可分页读取）。不访问本机或内网地址，遇到登录墙或验证码会如实说明而不编造。</p>
+      <p lang="en">Headless Firefox searches and extracts readable page text (first 16 KB returned, full text saved in <code>.web/</code> for paging). Never accesses localhost/LAN addresses and honestly reports login or captcha blocks.</p>
 
-      <h3 id="t-files"><span lang="zh-CN">文件：read_file · list_dir · search_files · write_file · edit_file</span><span lang="en">Files: read_file · list_dir · search_files · write_file · edit_file</span></h3>
-      <p lang="zh-CN">可以这么说：<i>"把 notes.md 里的 foo 都改成 bar"</i>、<i>"看看 Downloads 里有哪些 PDF"</i>。工作区里自动放行；工作区外的路径会弹审批卡（见<a href="#safety">审批</a>）。想让它常驻管某个目录，在"活动"页加进"允许的目录"。</p>
-      <p lang="en">Try: <i>"Change every foo to bar in notes.md"</i>, <i>"Which PDFs are in Downloads?"</i> Inside the workspace it just proceeds; paths outside raise an approval card (see <a href="#safety">approvals</a>). To let it manage a folder permanently, add it under "Allowed folders" on Activity.</p>
-      <ul lang="zh-CN"><li>改文件前它会先读原文；删除前整份复制到 <code>workspace/.trash/</code>。</li></ul>
-      <ul lang="en"><li>It reads a file before editing it; before deleting, it copies the whole file to <code>workspace/.trash/</code>.</li></ul>
+      <h3 id="t-files"><span lang="zh-CN">文件、代码与自检：read_file · list_dir · find_files · search_files · write_file · edit_file · delete_file · view_file</span><span lang="en">Files, Code &amp; Preview: read_file · list_dir · find_files · search_files · write_file · edit_file · delete_file · view_file</span></h3>
+      <p lang="zh-CN">工作区或已挂载项目内按权限放行；越界写删自动弹审批卡；删除前备份至 <code>.trash/</code>。写出的 <code>.html</code> 页面在回答下方沙盒直出预览；模型还可调 <code>view_file</code> 像用户一样截图自查网页、图片、视频帧与文档文本。</p>
+      <p lang="en">Workspace and mounted project access follow your chosen policy; deletes back up to <code>.trash/</code>. Generated <code>.html</code> files render inline in a no-network preview card, and <code>view_file</code> lets the model visually inspect its own pages, images, videos, and documents before finishing.</p>
 
-      <h3 id="t-run"><span lang="zh-CN">跑程序：run</span><span lang="en">Programs: run</span></h3>
-      <p lang="zh-CN">可以这么说：<i>"把这份 Word 转成 PDF"</i>、<i>"把 data.csv 按月汇总"</i>。命令在内核沙盒里跑：<b>没有网络、只能写工作区</b>，所以默认不逐次审批。命令里写了别的路径也只是在沙盒里失败。</p>
-      <p lang="en">Try: <i>"Convert this Word file to PDF"</i>, <i>"Sum data.csv by month."</i> Commands run in the kernel sandbox with <b>no network and write access only to the workspace</b>, which is why they do not need per-call approval. A path elsewhere in the command just fails inside the sandbox.</p>
-      <ul lang="zh-CN"><li>它能用的程序取决于你装了什么：启动后第一次用到时会探测 <code>soffice pandoc ffmpeg magick python3 qpdf pdftotext node jq sqlite3 zip</code> 等，"活动"页显示"工具箱：已有 N · 缺 …"。没装的它不会瞎试；装软件是你的事。</li><li>不想让它跑程序：活动页关掉"允许在沙盒里跑程序"。</li></ul>
-      <ul lang="en"><li>What it can run depends on what you installed: on first use it probes <code>soffice pandoc ffmpeg magick python3 qpdf pdftotext node jq sqlite3 zip</code> and more, and Activity shows "Toolbox: have N · missing …". It does not try programs that are absent; installing them is up to you.</li><li>To forbid running programs, turn off "Allow running programs in the sandbox" on Activity.</li></ul>
+      <h3 id="t-run"><span lang="zh-CN">沙盒命令：run</span><span lang="en">Sandboxed Programs: run</span></h3>
+      <p lang="zh-CN">在内核沙盒中执行命令（无网络、仅可写当前工作区/项目）。自动探测本机已装工具链（<code>make gcc python3 node git soffice pandoc ffmpeg magick sqlite3 jq</code> 等），可在「设置 → 安全与活动」查看可用工具箱或一键禁用 <code>run</code>。</p>
+      <p lang="en">Runs shell commands in the kernel sandbox (no network, write access restricted to workspace/project). Automatically probes installed utilities and can be toggled off anytime under Settings → Security &amp; Activity.</p>
 
-      <h3 id="t-office"><span lang="zh-CN">办公文档：write_document · write_xlsx</span><span lang="en">Office files: write_document · write_xlsx</span></h3>
-      <p lang="zh-CN">可以这么说：<i>"把这次调研写成 Word 报告，顺便出一份 PDF"</i>、<i>"做一份 6 页的 PPT 讲这个方案"</i>、<i>"把这些数做成 Excel，最后一行求和"</i>。</p>
-      <p lang="en">Try: <i>"Write this research up as a Word report, and a PDF too"</i>, <i>"Make a 6-slide deck on this plan"</i>, <i>"Put these numbers in Excel with a total row."</i></p>
+      <h3 id="t-office"><span lang="zh-CN">零依赖办公文档：write_document · write_xlsx</span><span lang="en">Native Office Docs: write_document · write_xlsx</span></h3>
+      <p lang="zh-CN">全部由纯 C 实现，无需安装 Office 或 LibreOffice：<code>write_document</code> 从 Markdown 一次生成 <code>.docx</code> / <code>.pdf</code> / <code>.pptx</code>（支持 5 套主题 <code>clean/tech/warm/forest/berry</code>、智能卡片排版与原生柱状/折线/饼图，可用 <code>also</code> 一次双出）；<code>write_xlsx</code> 生成表头冻结、自动列宽且常见公式现场算好结果的 Excel（手机预览直接显示数值）。</p>
+      <p lang="en">Pure-C generators needing no Office or LibreOffice: <code>write_document</code> creates <code>.docx</code>, <code>.pdf</code>, or themed <code>.pptx</code> decks (with 5 themes and native bar/line/pie charts, plus dual-format <code>also</code> output); <code>write_xlsx</code> writes styled workbooks with pre-evaluated formulas for instant mobile preview.</p>
+
+      <h3 id="t-media"><span lang="zh-CN">绘图、改图与视频：render_image · edit_image · view_image · fetch_image · make_video</span><span lang="en">Images &amp; Video: render_image · edit_image · view_image · fetch_image · make_video</span></h3>
+      <ul lang="zh-CN">
+        <li><b><code>render_image</code> / <code>fetch_image</code>：</b>用 SVG/HTML/Canvas 绘制架构图、插画与信息图输出 PNG，或从网络获取实景配图与开源 Iconify 图标用于 PPT / 文档。</li>
+        <li><b><code>edit_image</code> / <code>view_image</code>：</b>放大局部并叠加像素坐标网格定位，支持裁剪、缩放、滤镜、打码、贴图，以及配合本地 <code>young-seg</code> 分割模型完成点选抠图与换色。</li>
+        <li><b><code>make_video</code>：</b>模型编写 HTML/CSS/SVG/Canvas 动画，Firefox 按虚拟时钟 30 fps 逐帧截图，自研 H.264 + AAC 编码器直出 <code>.mp4</code>（支持本机 TTS 配音与工作区 <code>.wav</code> 配乐，无需 ffmpeg）。</li>
+      </ul>
+      <ul lang="en">
+        <li><b><code>render_image</code> / <code>fetch_image</code>:</b> render HTML/SVG/Canvas diagrams to PNG, or fetch photos and Iconify icons into the workspace for slides and reports.</li>
+        <li><b><code>edit_image</code> / <code>view_image</code>:</b> inspect regions with a pixel coordinate grid, crop/resize/blur/pixelate/draw, or segment objects with local <code>young-seg</code> for cutout and recoloring.</li>
+        <li><b><code>make_video</code>:</b> renders model-authored HTML animations frame by frame at 30 fps via Firefox and encodes H.264 + AAC MP4 natively with optional TTS narration and <code>.wav</code> music (no ffmpeg).</li>
+      </ul>
+
+      <h3 id="t-device"><span lang="zh-CN">地点与手机联动：locate · nearby · share · copy_text · navigate · call · open_url · open_app · read_clipboard · pick_file</span><span lang="en">Places &amp; Phone Handoff: locate · nearby · share · copy_text · navigate · call · open_url · open_app · read_clipboard · pick_file</span></h3>
+      <p lang="zh-CN">设备工具在当前访问设备上执行，按能力动态暴露：支持获取手机定位与周边检索（在「设置 → 地图服务」填入高德 Web 服务 Key 返回真实商户，Key 存 <code>0600</code> 密文模型不可见），并生成一键导航、拨号、系统分享（微信/钉钉）与拉起抖音、美团、饿了么、支付宝等按钮。</p>
+      <p lang="en">Device tools run on your active device based on reported capabilities: GPS location and nearby search (optional AMap Web Service key stored in <code>0600</code> local secrets), plus one-tap Navigate, Call, system Share, and mobile app launchers.</p>
+    </section>
+
+    <!-- ============ 数据库连接器 ============ -->
+    <section id="connectors">
+      <h2><span lang="zh-CN">数据库连接器（纯 C 只读）</span><span lang="en">Database Connectors (Pure-C Read-Only)</span></h2>
+      <p lang="zh-CN">在左侧栏<b>连接器</b>页登记你的数据源并打开开关，助理工具表会自动启用 <code>query_db</code> 工具——可直接提问「查一下最近 30 条订单按天画成图」，由模型先探查表/集合结构，再只读查询并用内联 SVG HTML 渲染可视化图表。</p>
+      <p lang="en">Register databases under <b>Connectors</b> in the sidebar and flip them on to expose <code>query_db</code>. Ask questions in plain language; the assistant inspects schemas/collections, runs read-only queries, and plots interactive inline-SVG HTML charts right in chat.</p>
+
       <div class="table-wrap"><table>
-        <tr><th><span lang="zh-CN">工具</span><span lang="en">Tool</span></th><th><span lang="zh-CN">出什么</span><span lang="en">Output</span></th><th><span lang="zh-CN">说明</span><span lang="en">Notes</span></th></tr>
-        <tr><td><code>write_document</code></td><td>.docx / .pdf / .pptx</td><td><span lang="zh-CN">按扩展名定格式；内容是 Markdown（标题、列表、粗斜体、代码、引用、表格、图片）。PPT 用 <code>---</code> 分页。A4 / 16:9、版式固定。<code>also</code> 一次多出一种（docx ↔ pdf）。</span><span lang="en">Format from the extension; content is Markdown (headings, lists, bold/italic, code, quotes, tables, images). Slides split on <code>---</code>. Fixed A4 / 16:9 layout. <code>also</code> writes a second format in one go (docx ↔ pdf).</span></td></tr>
-        <tr><td><code>write_xlsx</code></td><td>.xlsx</td><td><span lang="zh-CN">表名 / 列头 / 行；<code>=</code> 开头是公式。SUM、AVERAGE、MIN、MAX、COUNT、四则运算现场算好，手机预览直接看到数；别的函数留给 Excel 打开时算。</span><span lang="en">Sheet name / columns / rows; strings starting with <code>=</code> are formulas. SUM, AVERAGE, MIN, MAX, COUNT and arithmetic are computed on the spot so phone previews show values; other functions are left for Excel.</span></td></tr>
+        <tr><th><span lang="zh-CN">数据库</span><span lang="en">Database</span></th><th><span lang="zh-CN">实现与只读保障</span><span lang="en">Protocol &amp; read-only guard</span></th></tr>
+        <tr><td><b>MongoDB</b></td><td><span lang="zh-CN">纯 C OP_MSG + SCRAM-SHA-256，仅实现 <code>listCollections / find / count / distinct / aggregate</code>，硬拒 <code>$out / $merge / $where</code>，10s 超时</span><span lang="en">Pure-C OP_MSG + SCRAM-SHA-256; read-only commands only (<code>$out / $merge / $where</code> blocked), 10s timeout</span></td></tr>
+        <tr><td><b>PostgreSQL</b></td><td><span lang="zh-CN">纯 C v3 线协议 + SCRAM-SHA-256，SQL 白名单（仅 SELECT / WITH / EXPLAIN / SHOW 等单语句）+ 会话强制 <code>default_transaction_read_only = on</code></span><span lang="en">Pure-C v3 + SCRAM-SHA-256; single-statement read-only SQL whitelist + <code>default_transaction_read_only = on</code></span></td></tr>
+        <tr><td><b>MySQL / MariaDB</b></td><td><span lang="zh-CN">纯 C 握手 + <code>caching_sha2_password</code> / <code>mysql_native_password</code>，同源只读 SQL 白名单 + <code>SESSION TRANSACTION READ ONLY</code></span><span lang="en">Pure-C handshake + <code>caching_sha2_password</code> / <code>mysql_native_password</code>; read-only SQL whitelist + <code>TRANSACTION READ ONLY</code></span></td></tr>
+        <tr><td><b>Redis</b></td><td><span lang="zh-CN">纯 C RESP2 协议，仅放行只读命令白名单（<code>SCAN / GET / HGETALL / LRANGE / ZRANGE / INFO</code> 等）</span><span lang="en">Pure-C RESP2 protocol restricted to read-only commands (<code>SCAN / GET / HGETALL / LRANGE / ZRANGE / INFO</code>, etc.)</span></td></tr>
+        <tr><td><b>SQLite</b></td><td><span lang="zh-CN">沙盒内只挂载目标文件为只读根并执行 <code>sqlite3 -readonly</code></span><span lang="en">Sandboxed <code>sqlite3 -readonly</code> with read-only mount limited to the target file</span></td></tr>
       </table></div>
-      <ul lang="zh-CN"><li>格式全部是本项目自己用 C 写的，不需要装 Office 或 LibreOffice。</li><li>PDF 里的中文要本机有 TrueType 中文字体（Mac 自带；Linux 上如 Droid Sans Fallback、文泉驿）。找不到时 PDF 不内嵌字体，手机上可能显示成方块，结果里会写明"not embedded"。</li></ul>
-      <ul lang="en"><li>Every format is written by this project's own C code; no Office or LibreOffice needed.</li><li>Chinese text in a PDF needs a TrueType CJK font on the machine (macOS has one; on Linux e.g. Droid Sans Fallback or WenQuanYi). Without one the PDF does not embed fonts and may show boxes on a phone; the result says "not embedded".</li></ul>
-
-      <h3 id="t-video"><span lang="zh-CN">视频：make_video</span><span lang="en">Video: make_video</span></h3>
-      <p lang="zh-CN">可以这么说：<i>"做一个 20 秒的竖屏视频介绍我们的新品，配中文旁白"</i>。模型写一页 HTML 动画，火狐按时间逐帧截图，本项目自写的 H.264 + AAC 编码器出 mp4。这是"模型写动画程序"，不是扩散模型生成实拍画面。</p>
-      <p lang="en">Try: <i>"Make a 20-second portrait video introducing our new product, with narration."</i> The model writes an HTML animation, Firefox captures it frame by frame, and the project's own H.264 + AAC encoder writes the mp4. It is the model writing an animation program, not a diffusion model generating footage.</p>
-      <ul lang="zh-CN"><li>要本机有火狐。旁白：Mac 用系统自带的 <code>say</code>；Linux 用随发布包下载的小语音模型（没有时退回系统自带的 espeak-ng，机械感明显）。背景音乐只认工作区里的 <code>.wav</code>。</li><li>速度参考：30 秒 1080p 带旁白，Mac 约 1 分钟，约 5–6 MB。</li></ul>
-      <ul lang="en"><li>Needs Firefox. Narration: macOS uses the built-in <code>say</code>; Linux uses a small voice model downloaded with the release (falling back to the system espeak-ng, which sounds robotic). Background music must be a <code>.wav</code> in the workspace.</li><li>For scale: a 30-second narrated 1080p clip takes about a minute on a Mac and is 5–6 MB.</li></ul>
-
-      <h3 id="t-geo"><span lang="zh-CN">地点：locate · nearby</span><span lang="en">Places: locate · nearby</span></h3>
-      <p lang="zh-CN">可以这么说（在手机上）：<i>"附近有什么好吃的"</i>、<i>"帮我点个外卖"</i>。<code>locate</code> 向手机要一次定位（同一对话里会记住，下一条消息直接用），地址由服务端反查；<code>nearby</code> 查周边。</p>
-      <p lang="en">Try (on a phone): <i>"Anything good to eat nearby?"</i>, <i>"Order me some takeout."</i> <code>locate</code> asks the phone for a fix (remembered for the rest of the conversation) and the server looks up the address; <code>nearby</code> finds places around it.</p>
-      <ul lang="zh-CN"><li><b>高德 Key</b>：到 lbs.amap.com 建一个"Web 服务"类型的 Key，填进"设置"里的"地图"。有 Key 返回最多 10 家真实店铺（距离、评分、人均、电话、坐标）；没 Key 退成按你所在街道搜网页，名字来自点评页、距离没核过。</li><li>Key 存在本机 <code>~/.ds4/assistant/secrets/</code>，只在发请求的那一刻填进去，模型永远看不到它。</li><li>点外卖：它只负责挑，按钮点开是美团 / 饿了么的搜索页，加购和付款你自己来——它没有登录态，也没有付款工具。</li></ul>
-      <ul lang="en"><li><b>AMap key</b>: create a "Web Service" key at lbs.amap.com and enter it under "Maps" in Settings. With a key you get up to 10 real places (distance, rating, price, phone, coordinates); without one it falls back to a web search around your street, with names from review sites and no verified distances.</li><li>The key is stored in <code>~/.ds4/assistant/secrets/</code> on the machine and filled in only when the request is sent; the model never sees it.</li><li>Takeout: it only picks. The buttons open Meituan / Ele.me search pages; adding to cart and paying are yours — it has no login and no payment tool.</li></ul>
-
-      <h3 id="t-device"><span lang="zh-CN">交给手机：share · copy_text · navigate · call · open_url · open_app · read_clipboard · pick_file</span><span lang="en">To your phone: share · copy_text · navigate · call · open_url · open_app · read_clipboard · pick_file</span></h3>
-      <p lang="zh-CN">这些工具在<b>你正在用的那台设备</b>上执行。页面开页时报告这台设备能做什么，模型只看得到真能用的那些。</p>
-      <p lang="en">These run on <b>the device you are using</b>. When the page opens it reports what the device can do, and the model only sees the tools that really work there.</p>
-      <div class="table-wrap"><table>
-        <tr><th><span lang="zh-CN">工具</span><span lang="en">Tool</span></th><th><span lang="zh-CN">页面上是什么</span><span lang="en">On the page</span></th></tr>
-        <tr><td><code>share</code></td><td><span lang="zh-CN">文件卡（下载 / 分享）或文字卡；分享打开系统面板，选微信、钉钉就是附件</span><span lang="en">a file card (download / share) or a text card; Share opens the system sheet, where WeChat or DingTalk receive it as an attachment</span></td></tr>
-        <tr><td><code>navigate</code></td><td><span lang="zh-CN">导航按钮：iPhone 开苹果地图，安卓交给地图 app（没装就开高德网页），电脑开高德网页</span><span lang="en">a Navigate button: Apple Maps on iPhone, a map app on Android (AMap web if none), AMap web on a computer</span></td></tr>
-        <tr><td><code>call</code> · <code>open_url</code> · <code>copy_text</code></td><td><span lang="zh-CN">拨号 / 打开 / 复制按钮</span><span lang="en">Call / Open / Copy buttons</span></td></tr>
-        <tr><td><code>open_app</code></td><td><span lang="zh-CN">打开抖音（到搜索结果）、微信、钉钉、支付宝、美团、饿了么。电脑上没有</span><span lang="en">opens Douyin (search results), WeChat, DingTalk, Alipay, Meituan, Ele.me. Not on computers</span></td></tr>
-        <tr><td><code>read_clipboard</code> · <code>pick_file</code></td><td><span lang="zh-CN">它要你的剪贴板内容或一个文件，设备交回后它接着干</span><span lang="en">it asks for your clipboard or a file and continues once the device returns it</span></td></tr>
-      </table></div>
-      <div class="note"><span lang="zh-CN"><b>为什么是按钮不是直接跳：</b>浏览器规定打开分享面板、拨号、开新页必须由你的手指点一下。按钮文案写"分享…""打开"，不写"已发送"——微信、钉钉不接受别的 app 直接塞文字，只能经分享面板。</span>
-        <span lang="en"><b>Why buttons rather than jumping straight there:</b> browsers only open share sheets, dialers and new pages on a tap from you. Buttons say "Share…" or "Open", never "Sent" — WeChat and DingTalk do not accept text pushed in by other apps, only through the share sheet.</span></div>
-      <div class="note warn"><span lang="zh-CN"><b>用 http 局域网地址打开时，这些工具大多没有。</b>浏览器只在 https 或 localhost 下给定位、剪贴板、分享。页面会在输入框上方提示。解决：见<a href="#mobile">手机与外网</a>。</span>
-        <span lang="en"><b>Opened over plain http on a LAN address, most of these tools are missing.</b> Browsers only grant location, clipboard and sharing under https or localhost; the page says so above the input box. Fix: see <a href="#mobile">phone and internet</a>.</span></div>
+      <p lang="zh-CN">新建表单支持免保存<b>测试连接</b>；密码存 <code>~/.young/assistant/secrets/</code>（权限 0600），模型与页面都拿不到原文；查询数据库后自动置 <code>taint_priv</code> 私有污点防外泄。</p>
+      <p lang="en">Use <b>Test Connection</b> before saving. Passwords stay in <code>0600</code> files under <code>~/.young/assistant/secrets/</code> and never reach the model; querying sets <code>taint_priv</code> to guard outbound actions.</p>
     </section>
 
     <!-- ============ 任务 ============ -->
     <section id="tasks">
-      <h2><span lang="zh-CN">任务与通知</span><span lang="en">Tasks and notifications</span></h2>
-      <h3><span lang="zh-CN">交一件事给它持续跟</span><span lang="en">Hand over a job to keep following</span></h3>
+      <h2><span lang="zh-CN">任务与通知</span><span lang="en">Tasks &amp; Notifications</span></h2>
       <ol class="steps">
-        <li lang="zh-CN">去<b>任务</b>页，输入一句话，比如 <i>"每天看一下这款显卡的价格，降到 3 万以下告诉我"</i>，回车。</li>
-        <li lang="en">On <b>Tasks</b>, type one sentence, e.g. <i>"Check this GPU's price daily and tell me when it drops below X"</i>, and press Enter.</li>
-        <li lang="zh-CN">它马上做第一遍，然后<b>自己决定</b>多久后再看（并给下次的自己留一句话）；做完了自己收口。没说下次几点时，默认一小时后再跟。</li>
-        <li lang="en">It does a first pass right away, then <b>decides itself</b> when to look again (leaving a note for its next run); when done it closes the task. If it forgets to say when, it follows up an hour later.</li>
-        <li lang="zh-CN">列表每行：那句话、跟进了几次、下次几点、它留的话。按钮：打开（进它的专属对话，每一步都在里面）/ 现在跟进 / 暂停 / 完成 / 删除。</li>
-        <li lang="en">Each row shows the sentence, how many follow-ups, the next time and its note. Buttons: Open (its own conversation with every step) / Follow up now / Pause / Done / Delete.</li>
+        <li lang="zh-CN">进入<b>任务</b>页输入一句话（例如「每天看一次这款显卡价格，降到目标价告诉我」），回车即可开始首轮巡检。</li>
+        <li lang="en">On <b>Tasks</b>, enter one sentence (e.g. "Check this GPU price daily and alert me below X") to run the first pass immediately.</li>
+        <li lang="zh-CN">助理调用 <code>task_check_in</code> 自主决定下次复查时间并留工作备忘；完成后调用 <code>task_done</code> 收口并通过 <code>notify</code> 经 Web Push 推送到手机。</li>
+        <li lang="en">The assistant self-schedules follow-ups via <code>task_check_in</code>, closes with <code>task_done</code>, and alerts your phone over Web Push via <code>notify</code>.</li>
+        <li lang="zh-CN">卡片支持打开专属会话、立即跟进、暂停、完成与移入回收站。</li>
+        <li lang="en">Each task card lets you inspect its full thread, trigger a check now, pause, complete, or move it to trash.</li>
       </ol>
-      <p lang="zh-CN">只有按时间触发，没有"文件变了就…"这种事件触发。删除的任务挪进回收站目录，不真删。</p>
-      <p lang="en">Triggers are time-based only; there is no "when this file changes…". Deleted tasks move to a trash folder rather than being erased.</p>
-
     </section>
 
     <!-- ============ 技能 ============ -->
     <section id="skills">
-      <h2><span lang="zh-CN">技能</span><span lang="en">Skills</span></h2>
-      <p lang="zh-CN"><b>技能 = 一个文件夹，教它"某类活怎么干"。</b>里面必有 <code>SKILL.md</code>，旁边放模板、示例、参考资料。它平时只看到每个技能的名字和一句描述；任务对上了，自己调 <code>use_skill</code> 读全文，再用自己的工具去干。格式照 Agent Skills 开放标准。</p>
-      <p lang="en"><b>A skill is a folder that teaches it how to do a kind of job.</b> It must contain <code>SKILL.md</code>, plus templates, examples or reference material. Normally it only sees each skill's name and one-line description; when a job matches, it calls <code>use_skill</code> to read the whole thing and then does the work with its own tools. The format follows the Agent Skills open standard.</p>
-<pre><code>---
-name: weekly-report
-description: 写部门周报用这个：按部门汇总本周导出的表格，产出 docx
----
-# 周报
-
-1. 读 reference/tpl.md 拿版式
-2. 读 inbox 里的表格，按部门汇总
-3. 用 write_document 出 docx，用 share 交出去</code></pre>
+      <h2><span lang="zh-CN">技能（Agent Skills）</span><span lang="en">Skills (Agent Skills)</span></h2>
+      <p lang="zh-CN">技能是一个包含 <code>SKILL.md</code> 与参考模板的文件夹，遵循 Agent Skills 开放标准。模型平时仅看到技能名称与一句 <code>description</code>，任务匹配时调 <code>use_skill</code> 读取全文。仓库已内置 4 套开箱即用技能：<a href="https://github.com/fodelf/YoungAi/tree/main/client/skills"><code>client/skills/</code></a>（<code>pptx</code>、<code>finance</code>、<code>lottery</code>、<code>research</code>）。</p>
+      <p lang="en">A skill is a folder containing <code>SKILL.md</code> plus reference templates following the Agent Skills open format. The model sees only names and descriptions until calling <code>use_skill</code>. Four ready-made skills ship under <a href="https://github.com/fodelf/YoungAi/tree/main/client/skills"><code>client/skills/</code></a> (<code>pptx</code>, <code>finance</code>, <code>lottery</code>, <code>research</code>).</p>
       <ul lang="zh-CN">
-        <li><b>装</b>：技能页点"新建"（名字只能是小写字母、数字、连字符），或"导入文件夹"选那个带 <code>SKILL.md</code> 的文件夹本身。直接拷到 <code>~/.ds4/assistant/skills/</code> 也行。</li>
-        <li><b><code>description</code> 是它决定用不用的唯一依据</b>，写清楚什么活用它。</li>
-        <li><b>不许带脚本</b>：<code>.py .sh .js</code> 等文件不收；md 里有代码块、以命令开头的行（<code>python</code>、<code>bash</code>、<code>curl</code>…）整份拒，报出第几行。把步骤写成"用 write_document / read_file …"这种工具名就能过。所以别处靠脚本干活的技能（比如 Anthropic 的 pptx）导不进来。</li>
-        <li>仓库自带一份合规的 PPT 技能：<a href="https://github.com/fodelf/YoungAi/tree/restructure/skills/pptx"><code>skills/pptx/</code></a>。</li>
-        <li>改了技能，进行中的对话里它已经读过的旧版不会自动刷新；开个新对话最干净。</li>
+        <li><b>安装与开关：</b>在「技能」页点击新建或导入文件夹（也可放入 <code>~/.young/assistant/skills/</code>）。关闭某技能时，其专属数据源工具（如 <code>finance</code> 的 <code>market_data</code>、<code>lottery</code> 的 <code>lottery_data</code>）会同步停用。</li>
+        <li><b>无脚本安全限制：</b>导入技能禁止包含 <code>.py/.sh/.js</code> 等脚本文件，<code>SKILL.md</code> 内也不允许代码块或命令行——用助理自身工具名描述步骤即可通过审核。</li>
       </ul>
       <ul lang="en">
-        <li><b>Install</b>: on Skills press New (names are lowercase letters, digits and hyphens), or Import folder and pick the folder that itself contains <code>SKILL.md</code>. Copying into <code>~/.ds4/assistant/skills/</code> works too.</li>
-        <li><b><code>description</code> is the only thing it uses to decide</b> whether a skill applies; say plainly which jobs it is for.</li>
-        <li><b>No scripts</b>: <code>.py .sh .js</code> and similar files are rejected; a Markdown file with a code block or a line starting with a command (<code>python</code>, <code>bash</code>, <code>curl</code>…) is rejected whole, with the line number. Write steps in terms of tools ("use write_document / read_file …") and it passes. Skills that work by running scripts (e.g. Anthropic's pptx) cannot be imported.</li>
-        <li>The repo ships a compliant slide-deck skill: <a href="https://github.com/fodelf/YoungAi/tree/restructure/skills/pptx"><code>skills/pptx/</code></a>.</li>
-        <li>After editing a skill, a conversation that already read the old version will not refresh it; a new conversation is cleanest.</li>
+        <li><b>Install &amp; toggle:</b> create or import folders on Skills (or copy into <code>~/.young/assistant/skills/</code>). Disabling a skill also disables its owned data tools (e.g. <code>market_data</code> for <code>finance</code>).</li>
+        <li><b>No-script policy:</b> executable scripts and command code blocks are rejected on import with the offending line number; describe workflows using assistant tool names instead.</li>
       </ul>
     </section>
 
     <!-- ============ 记忆 ============ -->
     <section id="memory">
-      <h2><span lang="zh-CN">记忆与文件</span><span lang="en">Memory and files</span></h2>
-      <p lang="zh-CN">说 <i>"记住我常住南京"</i>，它调 <code>remember</code> 往"关于你"里加一行，带日期和来源对话；说 <i>"忘掉我住哪"</i> 就删掉。它只记你<b>亲口说</b>的事实和偏好，不记猜测、不记别人的隐私、不记密码。</p>
-      <p lang="en">Say <i>"Remember I mostly live in Nanjing"</i> and it calls <code>remember</code> to add a dated line, with the source conversation, to "About you"; say <i>"Forget where I live"</i> to remove it. It only keeps facts and preferences you <b>stated yourself</b> — no guesses, no other people's private details, no passwords.</p>
+      <h2><span lang="zh-CN">记忆与磁盘目录</span><span lang="en">Memory &amp; Files on Disk</span></h2>
+      <p lang="zh-CN">说「记住我常住南京」时助理调用 <code>remember</code> 落盘；说「忘掉……」时调用 <code>forget</code> 删除。记忆在每段新对话开始时拍快照以保持 KV 前缀稳定，共分四类纯文本文件，全部可在<b>记忆</b>页直接编辑：</p>
+      <p lang="en">Explicit preferences are saved with <code>remember</code> and removed with <code>forget</code>. Snapshotted at conversation start to preserve KV prefixes, all four plain-text memory files are directly editable on the <b>Memory</b> tab:</p>
       <div class="table-wrap"><table>
-        <tr><th><span lang="zh-CN">记忆页里的</span><span lang="en">On Memory</span></th><th><span lang="zh-CN">谁写</span><span lang="en">Written by</span></th><th><span lang="zh-CN">怎么用</span><span lang="en">Used how</span></th></tr>
-        <tr><td><span lang="zh-CN">关于你</span><span lang="en">About you</span> <code>profile.md</code></td><td><span lang="zh-CN">它（你可改）</span><span lang="en">it (you can edit)</span></td><td><span lang="zh-CN">每个新对话全文带上</span><span lang="en">included in full in every new conversation</span></td></tr>
-        <tr><td><span lang="zh-CN">规矩</span><span lang="en">Rules</span> <code>rules.md</code></td><td><span lang="zh-CN">你（它只读）</span><span lang="en">you (it only reads)</span></td><td><span lang="zh-CN">比如"回复用中文""别碰 ~/Documents/财务"，优先于一切</span><span lang="en">e.g. "reply in English", "never touch ~/Documents/finance"; overrides everything</span></td></tr>
-        <tr><td><span lang="zh-CN">日记</span><span lang="en">Diary</span></td><td><span lang="zh-CN">自动</span><span lang="en">automatic</span></td><td><span lang="zh-CN">只读</span><span lang="en">read-only</span></td></tr>
+        <tr><th><span lang="zh-CN">记忆文件</span><span lang="en">Memory file</span></th><th><span lang="zh-CN">用途</span><span lang="en">Purpose</span></th></tr>
+        <tr><td><code>profile.md</code></td><td><span lang="zh-CN"><b>关于你</b>（事实与个人信息，如职业、常住地）</span><span lang="en"><b>About you</b> (stated personal facts)</span></td></tr>
+        <tr><td><code>habits.md</code></td><td><span lang="zh-CN"><b>怎么做事</b>（工作偏好与输出习惯）</span><span lang="en"><b>Habits</b> (preferred workflow &amp; style)</span></td></tr>
+        <tr><td><code>env.md</code></td><td><span lang="zh-CN"><b>设备与账号</b>（本机环境与常用工具状态）</span><span lang="en"><b>Devices &amp; accounts</b> (environment facts)</span></td></tr>
+        <tr><td><code>rules.md</code></td><td><span lang="zh-CN"><b>规矩</b>（仅你可写、助理只读，优先级最高）</span><span lang="en"><b>Rules</b> (written only by you, read-only for the assistant; highest priority)</span></td></tr>
       </table></div>
-      <p lang="zh-CN">记忆在对话开始时拍一次快照：对话中途新记的事，从下一个新对话起才读到。这样整段对话的前缀不变，不用每记一条就重读一遍上下文。</p>
-      <p lang="en">Memory is snapshotted when a conversation starts: something remembered mid-conversation is read from the next new conversation on. That keeps the conversation's prefix stable so the model never has to reread the whole context after each new memory.</p>
-      <h3><span lang="zh-CN">盘上都在哪</span><span lang="en">Where it all lives on disk</span></h3>
-<pre><code>~/.ds4/assistant/
-  memory/profile.md  rules.md  diary/     <span class="c"># 记忆 / memory</span>
-  sessions/&lt;id&gt;/                           <span class="c"># 对话 / conversations</span>
-  workspace/                               <span class="c"># 它的读写地盘 / its working folder (inbox/ = 附件 attachments)</span>
-  tasks/  skills/  push/                   <span class="c"># 任务 · 技能 · 推送 / tasks · skills · push</span>
-  audit.jsonl  approvals.jsonl  policy.json
-  secrets/                                 <span class="c"># 凭证, 0600 / credentials</span></code></pre>
-      <p lang="zh-CN">全是纯文本，能直接打开、改、备份。删除对话是挪进 <code>trash/</code>，不真删。</p>
-      <p lang="en">All plain text you can open, edit and back up. Deleting a conversation moves it into <code>trash/</code> rather than erasing it.</p>
+<pre><code>~/.young/
+  studio/auth  keys.json                   <span class="c"># 登录凭据与 API 密钥哈希 / auth &amp; API key hashes</span>
+  studio/desktop  phone                    <span class="c"># Skydive 与云手机开关 / Skydive &amp; Cloud Phone switches</span>
+  assistant/
+    memory/{profile,habits,env,rules}.md   <span class="c"># 纯文本记忆与 diary/ / plain-text memory &amp; diary</span>
+    sessions/  projects/  workspace/       <span class="c"># 会话、代码项目、工作区 / sessions, repos, workspace</span>
+    connectors/  skills/  tasks/  push/    <span class="c"># 连接器、技能、任务、推送 / connectors, skills, tasks, push</span>
+    audit.jsonl  approvals.jsonl  secrets/ <span class="c"># 审计流水、授权记录、0600 凭据 / audit, approvals, 0600 secrets</span></code></pre>
     </section>
 
-    <!-- ============ 审批 ============ -->
+    <!-- ============ 安全与审批 ============ -->
     <section id="safety">
-      <h2><span lang="zh-CN">审批与活动</span><span lang="en">Approvals and activity</span></h2>
-      <p lang="zh-CN">每次工具调用都过同一个守门函数，按固定顺序判，命中即定：</p>
-      <p lang="en">Every tool call goes through the same gatekeeper function, checked in a fixed order; the first match decides:</p>
+      <h2><span lang="zh-CN">安全、审批与活动</span><span lang="en">Safety, Approvals &amp; Activity</span></h2>
+      <p lang="zh-CN">所有安全开关、允许目录、永久授权撤销与每次工具调用的审计流水集中位于 <b>设置 → 安全与活动</b>。每次调用按固定顺序通过确定性 C 守门函数：</p>
+      <p lang="en">Sandbox switches, allowed folders, revocable approvals, and the full audit log live under <b>Settings → Security &amp; Activity</b>. Every call passes one deterministic C gatekeeper in fixed order:</p>
       <ol lang="zh-CN">
-        <li>你在 <code>policy.json</code> 里禁用的工具 → 拒。</li>
-        <li>你的允许 / 拒绝规则（拒绝优先）。</li>
-        <li>参数像密码、卡号、验证码 → 直接拒，不问。它自己的配置目录 → 一律拒。</li>
-        <li>读过网页或工作区外的文件之后，外送类动作只能"仅这次"。</li>
-        <li>只读、工作区内写 → 自动放行；工作区外写、删除 → 要审批。</li>
-        <li>查你以前给过的授权；没有就弹审批卡，等你答复（关页也等着）。</li>
+        <li><code>policy.json</code> 禁用列表与用户显式拒绝规则 → 直接拒。</li>
+        <li>密码、银行卡号、验证码特征参数或助理自身配置目录 → 直接拒，不弹窗。</li>
+        <li>高危桌面操作（付款、删除、破坏性快捷键、安全应用）或读过网页 / 私有库 / 屏幕后的外送动作 → 强制降级为「仅这次」确认。</li>
+        <li>工作区 / 项目内符合权限的操作自动放行；越界写删弹审批卡（仅这次 / 本会话 / 总是 / 拒绝）。</li>
+        <li>放行后由独立子进程挂载内核沙盒（Linux Landlock+seccomp / macOS Seatbelt）执行，锁不上即拒，并记入 <code>audit.jsonl</code>。</li>
       </ol>
       <ol lang="en">
-        <li>A tool you disabled in <code>policy.json</code> → refused.</li>
-        <li>Your allow / deny rules (deny first).</li>
-        <li>Arguments that look like passwords, card numbers or one-time codes → refused, no question. Its own config folder → always refused.</li>
-        <li>After reading a web page or a file outside the workspace, outbound actions can only be approved "this once".</li>
-        <li>Reads and writes inside the workspace → allowed; writes and deletes outside → need approval.</li>
-        <li>Look up approvals you gave before; if none, show an approval card and wait (even with the page closed).</li>
+        <li>Disabled tools in <code>policy.json</code> and explicit deny rules → refused.</li>
+        <li>Credential-like arguments (passwords, cards, OTPs) or the assistant's own config dir → hard refused.</li>
+        <li>High-risk Skydive targets (payments, deletes, destructive shortcuts) or outbound actions after reading web/DB/screen → downgraded to once-only approval.</li>
+        <li>In-scope workspace/project actions follow your policy; writes/deletes outside prompt an approval card (Once / This chat / Always / Deny).</li>
+        <li>Allowed calls execute inside a fresh kernel-sandboxed child (Landlock+seccomp on Linux, Seatbelt on macOS) and log to <code>audit.jsonl</code>.</li>
       </ol>
-      <p lang="zh-CN"><b>审批卡</b>显示工具名和参数原文（不缩写），四个按钮：<b>仅这次 / 本会话都允许 / 总是允许 / 拒绝</b>。"总是"针对一个目标：文件所在目录、网址的域名或命令的第一个词。拒了它会换办法或问你，不会反复撞同一个调用。</p>
-      <p lang="en">The <b>approval card</b> shows the tool and its full arguments (never abbreviated) with four buttons: <b>Allow once / Allow for this chat / Always allow / Deny</b>. "Always" applies to one target: the file's folder, the URL's domain or the command's first word. If denied, it finds another way or asks you instead of retrying the same call.</p>
-      <p lang="zh-CN"><b>活动页</b>：每次工具调用的流水（时间、工具、参数摘要、守门决定、耗时，可按对话筛）；你给过的永久授权（可撤销）；允许的目录（可加可删）；"允许在沙盒里跑程序"开关；工具箱里有哪些程序。</p>
-      <p lang="en"><b>Activity</b>: a log of every tool call (time, tool, argument summary, decision, duration; filter by conversation); your standing approvals (revocable); allowed folders (add / remove); the "Allow running programs in the sandbox" switch; which programs are in the toolbox.</p>
-      <div class="note"><span lang="zh-CN"><b>诚实的边界：</b>没有虚拟机隔离，助理以你的用户身份跑。沙盒保证每次动手只碰得到该碰的；但机器本身被攻破，助理也就被攻破了。</span>
-        <span lang="en"><b>The honest limit:</b> there is no VM; the assistant runs as your user. The sandbox makes each action touch only what it should, but if the machine itself is compromised, so is the assistant.</span></div>
     </section>
 
-    <!-- ============ 手机 ============ -->
+    <!-- ============ 手机与外网 ============ -->
     <section id="mobile">
-      <h2><span lang="zh-CN">手机与外网</span><span lang="en">Phone and internet access</span></h2>
-      <h3><span lang="zh-CN">装成手机 App</span><span lang="en">Install as a phone app</span></h3>
-      <div class="table-wrap"><table>
-        <tr><th><span lang="zh-CN">设备</span><span lang="en">Device</span></th><th><span lang="zh-CN">操作</span><span lang="en">Steps</span></th></tr>
-        <tr><td><span lang="zh-CN">安卓 Chrome</span><span lang="en">Android Chrome</span></td><td><span lang="zh-CN">底栏"更多" → "安装到主屏幕"（或浏览器菜单里的"安装应用"）</span><span lang="en">More → "Install to home screen" (or "Install app" in the browser menu)</span></td></tr>
-        <tr><td>iPhone / iPad Safari</td><td><span lang="zh-CN">分享按钮 → "添加到主屏幕"</span><span lang="en">Share → "Add to Home Screen"</span></td></tr>
-        <tr><td><span lang="zh-CN">电脑 Chrome / Edge</span><span lang="en">Desktop Chrome / Edge</span></td><td><span lang="zh-CN">地址栏右侧的"安装"图标</span><span lang="en">the Install icon at the right of the address bar</span></td></tr>
-      </table></div>
-      <div class="note warn"><span lang="zh-CN"><b>前提：页面必须是 https 打开的（或者就是 localhost）。</b>这是浏览器的规定：用 <code>http://192.168.x.x:8000</code> 打开时，装不成 App，定位、剪贴板、分享、推送也都没有。页面本身照常能用。</span>
-        <span lang="en"><b>Prerequisite: the page must be opened over https (or as localhost).</b> That is a browser rule: over <code>http://192.168.x.x:8000</code> it cannot be installed, and location, clipboard, sharing and push are all unavailable. The page itself still works.</span></div>
-
-      <h3><span lang="zh-CN">从互联网访问（设置 → 穿透 + 证书）</span><span lang="en">Access from the internet (Settings → tunnel + certificate)</span></h3>
-      <p lang="zh-CN">要一台有公网 IP 的云服务器（Linux、有 systemd、能用密码 SSH 登录）和一张解析到它的域名证书。全在工作台里点，不用登服务器：</p>
-      <p lang="en">You need a cloud server with a public IP (Linux with systemd, SSH password login) and a certificate for a domain pointing at it. Everything is done from the Studio; you never log into the server:</p>
-      <ol class="steps">
-        <li lang="zh-CN"><b>设置</b>里填云服务器的公网 IP、SSH 端口、用户名、密码。"公网端口"留空 = 有证书用 443。服务器 443 被 nginx 占着，或大陆服务器域名没备案（云厂商会拦 80/443），就换成 8443 之类。</li>
-        <li lang="en">In <b>Settings</b>, enter the server's public IP, SSH port, username and password. Leaving "Public port" empty means 443 with a certificate. If nginx already holds 443, or the server is in mainland China with an unregistered domain (providers block 80/443), use something like 8443.</li>
-        <li lang="zh-CN">去云厂商控制台 → 安全组 → 入方向，放行公网端口。这一步只能你自己点。</li>
-        <li lang="en">In your provider's console → security group → inbound, open the public port. Only you can do this step.</li>
-        <li lang="zh-CN">打开<b>穿透</b>开关。第一次约半分钟，弹窗里一步步亮：连服务器 → 装 frp → 建 SSH 通道 → 检查公网端口。</li>
-        <li lang="en">Turn on the <b>Tunnel</b>. The first time takes about half a minute; the dialog lights up each step: connect → install frp → SSH channel → check the public port.</li>
-        <li lang="zh-CN"><b>上传证书压缩包</b>：阿里云 / 腾讯云下载的 zip 直接传，它自己挑对的那套。之后手机打开 <code>https://你的域名/</code> 就能装 App。</li>
-        <li lang="en"><b>Upload the certificate zip</b> as downloaded from Alibaba Cloud / Tencent Cloud; it picks the right files itself. Then open <code>https://your-domain/</code> on the phone and install the app.</li>
-      </ol>
-      <p lang="zh-CN">TLS 在你家这台机器上解开，证书私钥不离开它；公网上照样要登录，<code>/v1</code> 照样要 API 密钥。不想用云服务器：Tailscale 的 <code>tailscale serve --bg 8000</code> 也行。完整排错表见 <a href="https://github.com/fodelf/YoungAi/blob/restructure/docs/pwa.md">docs/pwa.md</a>。</p>
-      <p lang="en">TLS terminates on your own machine, so the private key never leaves it; the internet still has to log in, and <code>/v1</code> still needs an API key. No cloud server? Tailscale's <code>tailscale serve --bg 8000</code> works too. Full troubleshooting table: <a href="https://github.com/fodelf/YoungAi/blob/restructure/docs/pwa.md">docs/pwa.md</a> (Chinese).</p>
+      <h2><span lang="zh-CN">手机 PWA 与外网访问</span><span lang="en">Mobile PWA &amp; Internet Access</span></h2>
+      <p lang="zh-CN">电脑开着工作台，手机同样可以用：在 Safari「分享 → 添加到主屏幕」或 Android Chrome「安装到主屏幕」即可像原生 App 一样使用，定位、剪贴板、分享与 Web Push 通知都走手机。</p>
+      <p lang="en">Install the Studio on your phone via Safari's "Add to Home Screen" or Chrome's "Install app" for native location, clipboard, sharing, and Web Push alerts.</p>
+      <div class="note warn"><span lang="zh-CN"><b>HTTPS 前提：</b>浏览器仅在 <code>https://</code> 或 <code>localhost</code> 下开放定位、麦克风、分享、Web Push 与云手机视频流。在「设置」中填入一台 Linux 云服务器 SSH 账号，开启<b>内网穿透</b>（自动经 SSH 部署 frp）并上传阿里云/腾讯云域名<b>HTTPS 证书 zip</b>，即可在公网通过 <code>https://你的域名/</code> 安全访问；也可使用 <code>tailscale serve --bg 8000</code>。详见 <a href="https://github.com/fodelf/YoungAi/blob/main/docs/design/pwa.md">docs/design/pwa.md</a>。</span>
+        <span lang="en"><b>HTTPS required:</b> mobile browsers require <code>https://</code> (or <code>localhost</code>) for GPS, mic, share sheet, Web Push, and live video. Enter a Linux cloud server in Settings, enable <b>Tunnel</b> (auto-deploys frp over SSH), and upload your domain's <b>HTTPS certificate zip</b> — or use <code>tailscale serve --bg 8000</code>. Details: <a href="https://github.com/fodelf/YoungAi/blob/main/docs/design/pwa.md">docs/design/pwa.md</a>.</span></div>
     </section>
 
     <!-- ============ 训练 ============ -->
     <section id="train">
-      <h2><span lang="zh-CN">用自己的数据训练</span><span lang="en">Train on your own data</span></h2>
-      <p lang="zh-CN">训练出来的是一个约 100 MB 的小插件，叠在模型上，不改模型本体。一行一个 JSON，两种写法，和 Unsloth 一一对应：</p>
-      <p lang="en">Training produces a small ~100 MB add-on layered on top of the model; the base model is never changed. One JSON object per line, in either of Unsloth's two shapes:</p>
-<pre><code>{"messages":[{"role":"user","content":"入场价是多少？"},{"role":"assistant","content":"30.39"}],"context":"……原文材料……"}
-{"text":"一段原文，原样训（续训）。"}</code></pre>
+      <h2><span lang="zh-CN">本地私有数据微调（后训练）</span><span lang="en">On-Device Fine-Tuning (Post-Training)</span></h2>
+      <p lang="zh-CN">直接用自己的数据在本地训练轻量低秩适配器，不改动只读量化基座、训练数据永不上云。每行一条 JSON，与 Unsloth 格式一致：</p>
+      <p lang="en">Train lightweight hot-swappable adapters directly on your private data without modifying base weights or uploading anything. One JSON object per line (Unsloth format):</p>
+<pre><code>{"messages":[{"role":"user","content":"<span lang="zh-CN">入场价是多少？</span><span lang="en">What was the entry price?</span>"},{"role":"assistant","content":"30.39"}],"context":"<span lang="zh-CN">……原文材料……</span><span lang="en">...source document...</span>"}
+{"text":"<span lang="zh-CN">一段原文，原样继续预训练。</span><span lang="en">Raw text, trained as-is (continued pretraining).</span>"}</code></pre>
       <ol class="steps">
-        <li lang="zh-CN"><b>语料</b>页把 .jsonl 拖进去。</li>
-        <li lang="en">Drop the .jsonl on <b>Data</b>.</li>
-        <li lang="zh-CN"><b>训练</b>页点开始。训练时模型会先停下（聊天暂时不可用），训完自动装回来。</li>
-        <li lang="en">Press Start on <b>Train</b>. The model is stopped during training (chat is unavailable) and comes back when it finishes.</li>
-        <li lang="zh-CN">训了几轮，它自动挑留出损失最低、且没比训练前更差的那一轮存下来。</li>
-        <li lang="en">After the rounds finish it keeps the round with the lowest held-out loss that is not worse than before training.</li>
-        <li lang="zh-CN"><b>训完不会自动挂上。</b>回聊天页，打开输入框旁的"后训练"开关才用它；关掉就回到原样。</li>
-        <li lang="en"><b>Nothing is mounted automatically.</b> Back in the chat, turn on the "Post-train" switch next to the input box to use it; turn it off to go back.</li>
+        <li lang="zh-CN"><b>语料：</b>切到「训练 → 语料」拖入 <code>.jsonl</code> 数据集。</li>
+        <li lang="en"><b>Data:</b> open Train → Data and upload your <code>.jsonl</code> file.</li>
+        <li lang="zh-CN"><b>选基座并开训：</b>在「训练」页第一步选择要微调的已下载基座模型（Qwen4 或 DeepSeek-V4.1），默认以 <code>&lt;模型&gt;-&lt;时间戳&gt;</code> 命名，点击开始（训练期间自动暂停推理，训完自动恢复）。</li>
+        <li lang="en"><b>Pick base &amp; train:</b> choose a downloaded base model (Qwen4 or DeepSeek-V4.1) in Step 1 — auto-named <code>&lt;model&gt;-&lt;timestamp&gt;</code> — and press Start. Inference pauses during training and resumes automatically.</li>
+        <li lang="zh-CN"><b>结果管理与挂卸：</b>在「记录」与「结果」页可按基座查看、启用或删除历次训练产出；回到「助理」页拨动「后训练」开关即可随时生效或还原。</li>
+        <li lang="en"><b>Manage &amp; toggle:</b> review past jobs under Runs and activate/delete per-base adapters under Results; flip the Post-train toggle in chat to mount or unmount anytime.</li>
       </ol>
-      <p lang="zh-CN">完整走一遍：<a href="https://github.com/fodelf/YoungAi/blob/restructure/docs/TECHNICAL.zh-CN.md#43-后训练文件">技术细节 4.3</a>。</p>
-      <p lang="en">Full walk-through: <a href="https://github.com/fodelf/YoungAi/blob/restructure/docs/TECHNICAL.md#43-the-post-training-file">technical notes §4.3</a>.</p>
+      <p lang="zh-CN">技术细节见 <a href="https://github.com/fodelf/YoungAi/blob/main/docs/TECHNICAL.zh-CN.md">引擎与后训练文档</a>。</p>
+      <p lang="en">Deep dive: <a href="https://github.com/fodelf/YoungAi/blob/main/docs/TECHNICAL.md">Engine &amp; post-training docs</a>.</p>
     </section>
 
     <!-- ============ API ============ -->
     <section id="api">
-      <h2>API</h2>
-      <p lang="zh-CN">四个兼容接口：<code>/v1/chat/completions</code>、<code>/v1/completions</code>、<code>/v1/responses</code>（OpenAI）、<code>/v1/messages</code>（Anthropic）。先在 <b>API</b> 页建一把密钥——它只在新建时完整显示一次，服务端只存哈希，丢了就删掉重建。</p>
-      <p lang="en">Four compatible endpoints: <code>/v1/chat/completions</code>, <code>/v1/completions</code>, <code>/v1/responses</code> (OpenAI) and <code>/v1/messages</code> (Anthropic). First create a key on the <b>API</b> tab — it is shown in full only once and the server keeps only a hash; if lost, delete it and make a new one.</p>
-<pre><code>curl http://&lt;host&gt;:8000/v1/chat/completions \
-  -H "Authorization: Bearer sk-ds4-…" \
+      <h2><span lang="zh-CN">本地开放 API 与一键 CLI</span><span lang="en">Local Open API &amp; One-Click CLI</span></h2>
+      <p lang="zh-CN">完整兼容 <code>/v1/chat/completions</code>、<code>/v1/completions</code>、<code>/v1/responses</code>（OpenAI）、<code>/v1/messages</code>（Anthropic）与 <code>/v1/audio/transcriptions</code>（16 kHz 单声道 WAV）。先在 <b>API</b> 页创建 <code>sk-young-…</code> 密钥（旧 <code>sk-ds4-…</code> 同步兼容），服务端仅存哈希。</p>
+      <p lang="en">Compatible with <code>/v1/chat/completions</code>, <code>/v1/completions</code>, <code>/v1/responses</code> (OpenAI), <code>/v1/messages</code> (Anthropic), and <code>/v1/audio/transcriptions</code> (16 kHz mono WAV). Create an <code>sk-young-…</code> key on the <b>API</b> tab (legacy <code>sk-ds4-…</code> still supported).</p>
+<pre><code>curl http://127.0.0.1:8000/v1/chat/completions \
+  -H "Authorization: Bearer sk-young-…" \
   -H "Content-Type: application/json" \
-  -d '{"model":"deepseek-v4-flash","messages":[{"role":"user","content":"你好"}]}'</code></pre>
+  -d '{"model":"qwen4-35b-a3b","thinking":{"type":"enabled"},"messages":[{"role":"user","content":"你好"}]}'</code></pre>
       <ul lang="zh-CN">
-        <li>OpenAI 兼容客户端填 Base URL <code>http://主机:8000/v1</code> + 密钥即可；Anthropic SDK 用 <code>x-api-key</code> 头。API 页上有按你的地址和模型名生成好的示例。</li>
-        <li>本机调也要带密钥，不带回 401。模型没加载时回 404。</li>
-        <li><code>"temperature": 0</code> 每次输出逐字节相同；要思考加 <code>"reasoning_effort": "high"</code>；图片用 OpenAI 的 <code>image_url</code> 或 Anthropic 的 <code>image</code> 块（<code>data:</code> URL）。</li>
-        <li>装了识别模型时还有 <code>/v1/audio/transcriptions</code>：请求体直接放 16 kHz 单声道 WAV（不是 OpenAI 的 multipart 表单），回 <code>{"text":"…"}</code>；别的采样率或格式回 400 并说明收到的是什么。</li>
-        <li>只要 API、不要工作台、不想编译：<code>curl -fsSLO https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/resolve/main/install.sh &amp;&amp; bash install.sh</code>。</li>
+        <li>外部客户端（Cursor / OpenAI SDK 等）填 Base URL <code>http://&lt;host&gt;:8000/v1</code> + 密钥即可；Anthropic SDK 使用 <code>x-api-key</code> 头。</li>
+        <li>只要命令行与纯 API、不装桌面端，可直接运行：
+          <br>Qwen4-35B：<code>curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o qwen4_install.sh &amp;&amp; bash qwen4_install.sh</code>
+          <br>DeepSeek-V4.1-1214：<code>curl -fsSL https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh &amp;&amp; bash install.sh</code>
+          <br>常用参数：<code>--endpoint https://hf-mirror.com</code>（国内自动加速）、<code>--no-cal</code>（关闭过度拒答校准）。</li>
       </ul>
       <ul lang="en">
-        <li>OpenAI-compatible clients need Base URL <code>http://&lt;host&gt;:8000/v1</code> plus the key; the Anthropic SDK uses the <code>x-api-key</code> header. The API tab shows ready-made examples with your address and model name.</li>
-        <li>Even local calls need the key, or you get 401. With no model loaded you get 404.</li>
-        <li><code>"temperature": 0</code> gives byte-identical output every run; add <code>"reasoning_effort": "high"</code> for thinking; send images as OpenAI <code>image_url</code> or Anthropic <code>image</code> blocks (<code>data:</code> URLs).</li>
-        <li>With the speech model installed there is also <code>/v1/audio/transcriptions</code>: the body is a 16 kHz mono WAV as-is (not OpenAI's multipart form) and the reply is <code>{"text":"…"}</code>; other sample rates or formats get a 400 saying what arrived.</li>
-        <li>API only, no Studio, no build: <code>curl -fsSLO https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017/resolve/main/install.sh &amp;&amp; bash install.sh</code>.</li>
+        <li>Point any OpenAI-compatible client to <code>http://&lt;host&gt;:8000/v1</code> with your API key, or Anthropic SDKs with the <code>x-api-key</code> header.</li>
+        <li>Want CLI &amp; API only without the desktop app? Run the one-click scripts:
+          <br>Qwen4-35B: <code>curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o qwen4_install.sh &amp;&amp; bash qwen4_install.sh</code>
+          <br>DeepSeek-V4.1-1214: <code>curl -fsSL https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh &amp;&amp; bash install.sh</code>
+          <br>Useful flags: <code>--endpoint https://hf-mirror.com</code> (mirror), <code>--no-cal</code> (disable over-refusal calibration).</li>
       </ul>
     </section>
 
     <!-- ============ 危险模式 ============ -->
     <section id="danger">
-      <h2><span lang="zh-CN">危险模式（云手机，实验性）</span><span lang="en">Danger mode (cloud phone, experimental)</span></h2>
-      <div class="note warn"><span lang="zh-CN"><b>默认关闭。打开前读完这一节。</b></span><span lang="en"><b>Off by default. Read this section before turning it on.</b></span></div>
-      <p lang="zh-CN">"设置"里打开后，主机上起一部虚拟 Android 13 手机（只在 Linux 主机上有，内核要有 <code>binder</code>；一次性准备要 <code>sudo scripts/phone_prepare_linux.sh</code>），模型多六个工具 <code>phone_screen phone_tap phone_swipe phone_key phone_type phone_open</code>，工作台多一个<b>云手机</b>页签显示实况画面。</p>
-      <p lang="en">Turned on in Settings, it starts a virtual Android 13 phone on the host (Linux only; the kernel needs <code>binder</code>; one-time setup with <code>sudo scripts/phone_prepare_linux.sh</code>). The model gets six tools — <code>phone_screen phone_tap phone_swipe phone_key phone_type phone_open</code> — and the Studio gets a live <b>Phone</b> tab.</p>
+      <h2><span lang="zh-CN">危险模式：实验性云手机（Linux）</span><span lang="en">Danger Mode: Cloud Phone (Linux, Experimental)</span></h2>
+      <div class="note warn"><span lang="zh-CN"><b>默认关闭，仅支持带内核 <code>binder</code> 的 Linux 主机。</b>Linux <code>.deb</code> 安装包已内置 <code>young-phone</code>。</span><span lang="en"><b>Off by default; Linux hosts with kernel <code>binder</code> only.</b> Bundled as <code>young-phone</code> in the Linux <code>.deb</code>.</span></div>
+      <p lang="zh-CN">在「云手机」页或「设置 → 云手机」开启后，系统会自动下载并初始化隔离 Android 13 镜像（约 640 MB），通过实时 H.264 视频流展示画面，并为模型开放 6 个操控工具（<code>phone_screen</code>、<code>phone_tap</code>、<code>phone_swipe</code>、<code>phone_key</code>、<code>phone_type</code>、<code>phone_open</code>）。你也可直接手动点击、滑动与安装 APK。</p>
+      <p lang="en">Enabling Cloud Phone automatically downloads and prepares an isolated Android 13 image (~640 MB) with a live H.264 stream and 6 tools (<code>phone_screen</code>, <code>phone_tap</code>, <code>phone_swipe</code>, <code>phone_key</code>, <code>phone_type</code>, <code>phone_open</code>). You can also tap, type, and install APKs directly.</p>
       <ul lang="zh-CN">
-        <li><b>模型自主操作，没人逐步确认。</b>手机起来是空的，但你在里面登录的账号、装的 app，它都能用——可能发消息、下单、付款、删东西。后果由打开开关的人承担。</li>
-        <li><b>屏幕内容是不可信输入。</b>手机跑在独立命名空间里，有内存硬顶，碰不到你的内网和宿主，但这不是对一切滥用的保证。</li>
-        <li><b>它不会替你过风控。</b>遇到滑块验证，你自己在云手机页签上滑。别用它绕过任何 app 的服务条款或他人的权利。</li>
-        <li>实况视频要 https 或 localhost；http 局域网地址打开时退回每秒一张截图。</li>
+        <li><b>高危付款与安全窗口强制确认：</b>涉及登录/支付敏感页面与最终付款动作会强制弹出一次性审批卡；其余日常点击由模型自主完成，后果由开启者自负。</li>
+        <li><b>独立隔离但非万能：</b>容器运行在独立命名空间并有内存硬顶，不会替你绕过滑块验证码或任何 App 服务条款。</li>
       </ul>
       <ul lang="en">
-        <li><b>The model acts on its own; nobody confirms each tap.</b> The phone starts empty, but any account you sign into and any app you install there, it can use — it may send messages, order, pay or delete things. Whoever flips the switch bears the consequences.</li>
-        <li><b>Screen content is untrusted input.</b> The phone runs in its own namespaces with a hard memory cap and cannot reach your LAN or the host, but that is no guarantee against every misuse.</li>
-        <li><b>It will not get past anti-bot checks for you.</b> Slide captchas are yours to do in the Phone tab. Do not use this to circumvent any app's terms or other people's rights.</li>
-        <li>Live video needs https or localhost; over a plain http LAN address it falls back to one screenshot per second.</li>
+        <li><b>Mandatory payment confirmation:</b> final payment and secure windows force a once-only approval card; normal UI taps run autonomously under your responsibility.</li>
+        <li><b>Isolated, not magic:</b> runs in isolated namespaces with a memory cap and will not bypass captchas or app terms of service.</li>
       </ul>
     </section>
 
     <!-- ============ 排错 ============ -->
     <section id="faq">
-      <h2><span lang="zh-CN">出错时看这里</span><span lang="en">When things go wrong</span></h2>
+      <h2><span lang="zh-CN">出错时看这里</span><span lang="en">When Things Go Wrong</span></h2>
       <div class="table-wrap"><table>
         <tr><th><span lang="zh-CN">现象</span><span lang="en">Symptom</span></th><th><span lang="zh-CN">原因</span><span lang="en">Cause</span></th><th><span lang="zh-CN">怎么办</span><span lang="en">Fix</span></th></tr>
-        <tr><td><span lang="zh-CN">助理页顶上提示没有模型</span><span lang="en">Assistant says no model is loaded</span></td><td><span lang="zh-CN">模型没加载，或正在训练</span><span lang="en">not loaded, or training is running</span></td><td><span lang="zh-CN">去模型页点"加载"；训练中就等它训完自动装回</span><span lang="en">press Load on Models; during training wait for it to come back</span></td></tr>
-        <tr><td><span lang="zh-CN">手机上没有定位 / 分享 / 推送</span><span lang="en">No location / sharing / push on the phone</span></td><td><span lang="zh-CN">用 http 局域网地址打开</span><span lang="en">opened over a plain http LAN address</span></td><td><span lang="zh-CN">走 https：设置里的穿透 + 证书，或 Tailscale</span><span lang="en">use https: Settings tunnel + certificate, or Tailscale</span></td></tr>
-        <tr><td><span lang="zh-CN">搜索、做视频的工具不见了</span><span lang="en">Web and video tools are missing</span></td><td><span lang="zh-CN">本机没有火狐</span><span lang="en">no Firefox on the machine</span></td><td><span lang="zh-CN">装火狐</span><span lang="en">install Firefox</span></td></tr>
-        <tr><td><span lang="zh-CN">"附近"只给了网页搜索结果</span><span lang="en">"Nearby" only gives web results</span></td><td><span lang="zh-CN">没填高德 Key，或 Key 失效、额度用完（它会照实说）</span><span lang="en">no AMap key, or it is invalid / out of quota (it says so)</span></td><td><span lang="zh-CN">设置 → 地图，填"Web 服务"类型的 Key</span><span lang="en">Settings → Maps, enter a "Web Service" key</span></td></tr>
-        <tr><td><span lang="zh-CN">PDF 中文是方块</span><span lang="en">Chinese shows as boxes in a PDF</span></td><td><span lang="zh-CN">本机没有 TrueType 中文字体</span><span lang="en">no TrueType CJK font on the machine</span></td><td><span lang="zh-CN">装一个（如 <code>fonts-droid-fallback</code> 或文泉驿）</span><span lang="en">install one (e.g. <code>fonts-droid-fallback</code> or WenQuanYi)</span></td></tr>
-        <tr><td><span lang="zh-CN">技能保存被拒，报 line N</span><span lang="en">Skill rejected with "line N"</span></td><td><span lang="zh-CN">那一行有代码块或命令</span><span lang="en">that line has a code block or command</span></td><td><span lang="zh-CN">改成用工具名描述步骤</span><span lang="en">describe the step with tool names instead</span></td></tr>
-        <tr><td><span lang="zh-CN">外部程序调 /v1 得 401</span><span lang="en">Outside program gets 401 on /v1</span></td><td><span lang="zh-CN">没带密钥或密钥被删</span><span lang="en">no key, or the key was deleted</span></td><td><span lang="zh-CN">API 页建一把，带 <code>Authorization: Bearer</code></span><span lang="en">create one on API and send <code>Authorization: Bearer</code></span></td></tr>
-        <tr><td><span lang="zh-CN">穿透显示连通，手机却打不开</span><span lang="en">Tunnel is up but the phone cannot connect</span></td><td><span lang="zh-CN">大陆服务器 + 域名没备案，80/443 被拦</span><span lang="en">mainland server with unregistered domain; 80/443 blocked</span></td><td><span lang="zh-CN">公网端口换 8443，或去备案</span><span lang="en">switch the public port to 8443, or register the domain</span></td></tr>
-        <tr><td><span lang="zh-CN">输入框旁没有麦克风</span><span lang="en">No microphone next to the input box</span></td><td><span lang="zh-CN">没放识别模型，或页面是 http 局域网地址打开的</span><span lang="en">no speech model installed, or the page is on a plain http LAN address</span></td><td><span lang="zh-CN">见<a href="#voice">语音输入 · 怎么开</a>；改用 https</span><span lang="en">see <a href="#voice">Voice input · how to turn it on</a>; use https</span></td></tr>
-        <tr><td><span lang="zh-CN">提示"麦克风权限被拒了"</span><span lang="en">"Microphone access was denied"</span></td><td><span lang="zh-CN">之前拒绝过浏览器的麦克风请求</span><span lang="en">the browser's microphone prompt was refused earlier</span></td><td><span lang="zh-CN">到浏览器（或系统）设置里给这个网址开麦克风</span><span lang="en">allow the microphone for this site in browser (or system) settings</span></td></tr>
-        <tr><td><span lang="zh-CN">忘了工作台密码</span><span lang="en">Forgot the Studio password</span></td><td>—</td><td><span lang="zh-CN">删 <code>~/.ds4/studio/auth</code>，刷新重设</span><span lang="en">delete <code>~/.ds4/studio/auth</code> and reload</span></td></tr>
+        <tr>
+          <td><span lang="zh-CN">macOS 已勾选 Skydive 权限仍提示未授权</span><span lang="en">Skydive still says permissions missing on macOS</span></td>
+          <td><span lang="zh-CN">系统 TCC 缓存了旧版签名条目</span><span lang="en">macOS TCC cached an older app signature</span></td>
+          <td><span lang="zh-CN">在系统设置→隐私与安全性（屏幕录制 &amp; 辅助功能）中先移除旧 YoungAi 条目重新添加，再重启 YoungAi 并点「重新检测权限」</span><span lang="en">Remove old YoungAi entries in Privacy &amp; Security (Screen Recording &amp; Accessibility), re-add, restart YoungAi, and click Recheck</span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN">点击麦克风提示未安装语音模型</span><span lang="en">Mic asks to download ASR model</span></td>
+          <td><span lang="zh-CN">Moonshine 语音模型按需下载，不随安装包捆绑</span><span lang="en">Moonshine ASR weights are downloaded on demand</span></td>
+          <td><span lang="zh-CN">在弹窗或「模型」页点一下载中文或英文（约 110 MB），下完自动热加载无需重启</span><span lang="en">Click Chinese or English (~110 MB) in the modal or Models page; hot-loads without restarting</span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN">助理页提示没有模型</span><span lang="en">Assistant says no model loaded</span></td>
+          <td><span lang="zh-CN">尚未加载模型，或正在本地微调</span><span lang="en">No model loaded, or training is active</span></td>
+          <td><span lang="zh-CN">去「模型」页点加载；训练中等待完成会自动装回</span><span lang="en">Click Load on Models; during training wait for auto-reload</span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN">16 GB Mac 加载 DeepSeek-V4.1 报错或过慢</span><span lang="en">DeepSeek-V4.1 fails or is slow on 16 GB Mac</span></td>
+          <td><span lang="zh-CN">DeepSeek-V4.1 需独显+64 GB 内存+SSD 或 128 GB 主机</span><span lang="en">DeepSeek-V4.1 needs GPU+64 GB RAM+SSD or 128 GB unified memory</span></td>
+          <td><span lang="zh-CN">16 GB MacBook 请下载 <b>Qwen4-35B-A3B-1bit</b>（21.24 GiB，零 swap 流畅运行）</span><span lang="en">On a 16 GB MacBook, use <b>Qwen4-35B-A3B-1bit</b> (21.24 GiB, 0 swaps)</span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN">手机浏览器无定位 / 分享 / 麦克风</span><span lang="en">No GPS / share / mic on phone browser</span></td>
+          <td><span lang="zh-CN">使用普通局域网 <code>http://</code> 打开</span><span lang="en">Opened over plain LAN <code>http://</code></span></td>
+          <td><span lang="zh-CN">在设置开启穿透 + HTTPS 证书，或通过 Tailscale HTTPS 访问</span><span lang="en">Enable Tunnel + HTTPS cert in Settings, or use Tailscale HTTPS</span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN">上网或做视频工具不见了</span><span lang="en">Web / video tools missing</span></td>
+          <td><span lang="zh-CN">本机未安装 Firefox</span><span lang="en">Firefox not installed</span></td>
+          <td><span lang="zh-CN">安装本机 Firefox 后重启工作台即可出现</span><span lang="en">Install Firefox and restart YoungAi</span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN">外部程序调 <code>/v1</code> 返回 401</span><span lang="en">External client gets 401 on <code>/v1</code></span></td>
+          <td><span lang="zh-CN">未传 API 密钥或密钥已删除</span><span lang="en">Missing or revoked API key</span></td>
+          <td><span lang="zh-CN">到「API」页新建 <code>sk-young-…</code> 密钥并加 <code>Authorization: Bearer</code></span><span lang="en">Create an <code>sk-young-…</code> key on API and send <code>Authorization: Bearer</code></span></td>
+        </tr>
+        <tr>
+          <td><span lang="zh-CN">忘记工作台登录密码</span><span lang="en">Forgot Studio password</span></td>
+          <td>—</td>
+          <td><span lang="zh-CN">删除 <code>~/.young/studio/auth</code>（旧版在 <code>~/.ds4/studio/auth</code>），刷新重设</span><span lang="en">Delete <code>~/.young/studio/auth</code> (or legacy <code>~/.ds4/studio/auth</code>) and reload</span></td>
+        </tr>
       </table></div>
-      <p lang="zh-CN">还没解决：到 <a href="https://github.com/fodelf/YoungAi/issues">GitHub Issues</a> 提问，或写信 310066827@qq.com。活动页的流水里通常有原因原文，一起贴上最好。</p>
-      <p lang="en">Still stuck: open a <a href="https://github.com/fodelf/YoungAi/issues">GitHub issue</a> or write to 310066827@qq.com. The Activity log usually has the exact error; include it.</p>
+      <p lang="zh-CN">还没解决？欢迎前往 <a href="https://github.com/fodelf/YoungAi/issues">GitHub Issues</a>、加入 <a href="https://discord.com/channels/1583324651172659283/1583324652313514146">Discord 社区</a> 或发邮件至 310066827@qq.com。</p>
+      <p lang="en">Still stuck? Open a <a href="https://github.com/fodelf/YoungAi/issues">GitHub Issue</a>, join <a href="https://discord.com/channels/1583324651172659283/1583324652313514146">Discord</a>, or email 310066827@qq.com.</p>
     </section>
   </article>
 </div>
 
 <footer>
   <div class="wrap">
-    <div lang="zh-CN">YoungAi · 引擎 MIT，权重派生自 DeepSeek V4.1 Flash（MIT）</div>
-    <div lang="en">YoungAi · Engine MIT; weights derive from DeepSeek V4.1 Flash (MIT)</div>
-    <div><a href="./"><span lang="zh-CN">首页</span><span lang="en">Home</span></a> · <a href="https://github.com/fodelf/YoungAi">GitHub</a> · <a href="https://huggingface.co/wenzhouwu/YoungAi-DeepSeek-V4.1-Flash-1017">Hugging Face</a></div>
+    <div lang="zh-CN">YoungAi · 引擎 MIT（DeepSeek MIT / Qwen4 Apache-2.0；可选语音 Powered by Moonshine AI）</div>
+    <div lang="en">YoungAi · Engine MIT (DeepSeek MIT / Qwen4 Apache-2.0; optional voice Powered by Moonshine AI)</div>
+    <div><a href="./"><span lang="zh-CN">首页</span><span lang="en">Home</span></a> · <a href="https://github.com/fodelf/YoungAi/releases"><span lang="zh-CN">下载客户端</span><span lang="en">Releases</span></a> · <a href="https://github.com/fodelf/YoungAi">GitHub</a> · <a href="https://huggingface.co/wenzhouwu">Hugging Face</a></div>
   </div>
 </footer>
 </body>
