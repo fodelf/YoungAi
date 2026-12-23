@@ -127,7 +127,7 @@ STUDIO_AUTH_SRCS := client/studio/studio_auth.c client/studio/studio_keys.c clie
                     client/studio/studio_rl_scan.c client/studio/studio_rl_visit.c common/young_sha256.c
 STUDIO_AUTH_OBJS := $(patsubst %.c,$(OBJ)/%.o,$(STUDIO_AUTH_SRCS))
 
-STUDIO_NET_SRCS := client/studio/studio_net.c client/studio/studio_phone.c client/studio/studio_exec.c \
+STUDIO_NET_SRCS := client/studio/studio_net.c client/studio/studio_phone.c client/studio/studio_desktop.c client/studio/studio_exec.c \
                    client/studio/studio_frp.c client/studio/studio_frps.c client/studio/studio_sshtun.c \
                    client/studio/studio_tunnel.c client/studio/studio_cert.c
 STUDIO_NET_OBJS := $(patsubst %.c,$(OBJ)/%.o,$(STUDIO_NET_SRCS))
@@ -188,7 +188,7 @@ help:
 	@echo "  make clean        Remove build/"
 
 engine: $(BIN)/young-cli $(BIN)/young-server $(BIN)/young-bench $(BIN)/young-eval $(BIN)/young-agent $(BIN)/young-seg
-client: $(BIN)/young $(BIN)/young-studio
+client: $(BIN)/young $(BIN)/young-studio $(BIN)/young-skydive-hud
 
 $(BIN)/young-cli: $(CLI_OBJS) $(LINENOISE_OBJ) $(CORE_OBJS)
 	@mkdir -p $(dir $@)
@@ -460,7 +460,7 @@ modules: $(MODULE_OBJS)
 $(OBJ)/client/studio/%.o: client/studio/%.c client/studio/studio_internal.h client/model/model_internal.h common/young_json.h common/young_paths.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
-$(OBJ)/client/studio/studio_main.o $(OBJ)/client/studio/studio_phone.o: client/assistant/asst_internal.h
+$(OBJ)/client/studio/studio_main.o $(OBJ)/client/studio/studio_phone.o $(OBJ)/client/studio/studio_desktop.o: client/assistant/asst_internal.h client/assistant/asst_desktop.h
 $(OBJ)/client/studio/studio_auth.o $(OBJ)/client/studio/studio_keys.o $(OBJ)/client/studio/studio_frp.o: common/young_sha256.h
 
 $(OBJ)/client/model/%.o: client/model/%.c client/model/model_internal.h common/young_json.h
@@ -469,15 +469,15 @@ $(OBJ)/client/model/%.o: client/model/%.c client/model/model_internal.h common/y
 $(OBJ)/client/model/model_llm.o: client/assistant/asst_internal.h
 $(OBJ)/client/model/model_plugins.o: common/young_gr_fnv.h
 
-$(OBJ)/client/assistant/%.o: client/assistant/%.c client/assistant/asst_internal.h client/assistant/asst_project.h client/assistant/asst_verify.h common/young_json.h common/young_paths.h client/modules/office/young_office.h client/modules/video/young_video.h
+$(OBJ)/client/assistant/%.o: client/assistant/%.c client/assistant/asst_internal.h client/assistant/asst_project.h client/assistant/asst_desktop.h client/assistant/asst_verify.h common/young_json.h common/young_paths.h client/modules/office/young_office.h client/modules/video/young_video.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(OBJ)/client/assistant/tools/%.o: client/assistant/tools/%.c client/assistant/tools/tool_image.h client/modules/image/young_image.h client/assistant/asst_internal.h client/assistant/asst_project.h client/assistant/asst_verify.h common/young_json.h common/young_paths.h client/modules/office/young_office.h client/modules/video/young_video.h client/modules/tts/young_tts.h common/webfetch/web_internal.h
+$(OBJ)/client/assistant/tools/%.o: client/assistant/tools/%.c client/assistant/tools/tool_image.h client/modules/image/young_image.h client/assistant/asst_internal.h client/assistant/asst_project.h client/assistant/asst_desktop.h client/assistant/asst_verify.h common/young_json.h common/young_paths.h client/modules/office/young_office.h client/modules/video/young_video.h client/modules/tts/young_tts.h common/webfetch/web_internal.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(OBJ)/client/sandbox/%.o: client/sandbox/%.c client/assistant/asst_internal.h client/assistant/asst_project.h common/young_json.h common/young_paths.h
+$(OBJ)/client/sandbox/%.o: client/sandbox/%.c client/assistant/asst_internal.h client/assistant/asst_project.h client/assistant/asst_desktop.h common/young_json.h common/young_paths.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
@@ -522,9 +522,23 @@ $(BIN)/young-phone: $(PHONE_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^
 endif
 
-$(BIN)/young-studio: $(STUDIO_ENTRY_OBJS) $(MODEL_OBJS) $(STUDIO_AUTH_OBJS) $(STUDIO_NET_OBJS) $(ASST_OBJS) $(SANDBOX_OBJS) $(SKILL_OBJS) $(MODEL_CLIENT_OBJS) $(PUSH_OBJS) $(DB_OBJS) $(OFFICE_OBJS) $(IMAGE_OBJS) $(VIDEO_OBJS) $(TTS_LINK) $(WEB_OBJS) $(OBJ)/common/young_json.o
+ifeq ($(UNAME_S),Darwin)
+DESK_MAC_OBJ := $(OBJ)/client/assistant/tools/tool_desktop_mac.o
+DESK_LDLIBS  := -framework AppKit -framework ApplicationServices -framework CoreGraphics -framework ImageIO -framework ScreenCaptureKit -framework UniformTypeIdentifiers
+$(DESK_MAC_OBJ): client/assistant/tools/tool_desktop_mac.m client/assistant/asst_desktop.h client/assistant/asst_internal.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(OBJCFLAGS) -c -o $@ $<
+$(BIN)/young-skydive-hud: client/desktop/skydive_hud_mac.m
+	@mkdir -p $(dir $@)
+	$(CC) $(OBJCFLAGS) -o $@ $< -framework Cocoa -framework QuartzCore
+else
+DESK_MAC_OBJ :=
+DESK_LDLIBS  :=
+endif
+
+$(BIN)/young-studio: $(STUDIO_ENTRY_OBJS) $(MODEL_OBJS) $(STUDIO_AUTH_OBJS) $(STUDIO_NET_OBJS) $(ASST_OBJS) $(DESK_MAC_OBJ) $(SANDBOX_OBJS) $(SKILL_OBJS) $(MODEL_CLIENT_OBJS) $(PUSH_OBJS) $(DB_OBJS) $(OFFICE_OBJS) $(IMAGE_OBJS) $(VIDEO_OBJS) $(TTS_LINK) $(WEB_OBJS) $(OBJ)/common/young_json.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS) $(DESK_LDLIBS)
 
 # 点提示分割(young-seg)
 SEG_C_SRCS    := $(sort $(wildcard engine/multimodal/seg/*.c))
@@ -561,7 +575,7 @@ endif
 # ----------------------------------------------------------------------------
 # 跨平台纯 C 内嵌 WebView 桌面客户端 (client/desktop/)
 # ----------------------------------------------------------------------------
-DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.6.7)
+DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.6.8)
 CLIENT_VER_FLAG := -DDS4_CLIENT_VERSION=\"$(DS4_CLIENT_VERSION)\"
 CLIENT_COMMON_SRCS := client/desktop/client_main.c client/desktop/client_backend.c client/desktop/client_backend_os.c \
                       client/desktop/client_runtime.c client/desktop/client_splash.c client/desktop/client_update.c \
@@ -577,9 +591,12 @@ ifeq ($(UNAME_S),Darwin)
 $(OBJ)/client/desktop/client_wv_mac.o: client/desktop/client_wv_mac.m $(CLIENT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(OBJCFLAGS) -c -o $@ $<
-$(BIN)/young: $(CLIENT_COMMON_OBJS) $(OBJ)/client/desktop/client_wv_mac.o $(OBJ)/common/young_json.o $(OBJ)/common/young_sha256.o
+$(OBJ)/client/desktop/client_skydive_mac.o: client/desktop/client_skydive_mac.m
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $^ -framework Cocoa -framework WebKit -lpthread
+	$(CC) $(OBJCFLAGS) -c -o $@ $<
+$(BIN)/young: $(CLIENT_COMMON_OBJS) $(OBJ)/client/desktop/client_wv_mac.o $(OBJ)/client/desktop/client_skydive_mac.o $(OBJ)/common/young_json.o $(OBJ)/common/young_sha256.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $^ -framework Cocoa -framework WebKit -framework Carbon -lpthread
 else
 $(BIN)/young: $(CLIENT_COMMON_OBJS) $(OBJ)/client/desktop/client_wv_linux.o $(OBJ)/common/young_json.o $(OBJ)/common/young_sha256.o
 	@mkdir -p $(dir $@)
@@ -668,10 +685,10 @@ ASST_TEST_SRCS := tests/client/asst/t_asst_sbx.c tests/client/asst/t_asst_logic.
                   tests/client/asst/t_asst_task.c tests/client/asst/t_asst_push.c tests/client/asst/t_asst_plan.c \
                   tests/client/asst/t_asst_memory.c tests/client/asst/t_asst_image.c tests/client/asst/t_asst_preview.c \
                   tests/client/asst/t_asst_market.c tests/client/asst/t_asst_lottery.c tests/client/asst/t_asst_db.c \
-                  tests/client/asst/t_asst_verify.c
-$(TBIN)/young_asst_test: $(ASST_TEST_SRCS) $(ASST_OBJS) $(SANDBOX_OBJS) $(SKILL_OBJS) $(MODEL_CLIENT_OBJS) $(PUSH_OBJS) $(DB_OBJS) $(OFFICE_OBJS) $(IMAGE_OBJS) $(VIDEO_OBJS) $(TTS_LINK) $(WEB_OBJS) $(MODEL_OBJS) $(STUDIO_AUTH_OBJS) $(STUDIO_NET_OBJS) $(OBJ)/common/young_json.o
+                  tests/client/asst/t_asst_verify.c tests/client/asst/t_asst_desktop.c
+$(TBIN)/young_asst_test: $(ASST_TEST_SRCS) $(ASST_OBJS) $(DESK_MAC_OBJ) $(SANDBOX_OBJS) $(SKILL_OBJS) $(MODEL_CLIENT_OBJS) $(PUSH_OBJS) $(DB_OBJS) $(OFFICE_OBJS) $(IMAGE_OBJS) $(VIDEO_OBJS) $(TTS_LINK) $(WEB_OBJS) $(MODEL_OBJS) $(STUDIO_AUTH_OBJS) $(STUDIO_NET_OBJS) $(OBJ)/common/young_json.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS) $(DESK_LDLIBS)
 
 $(TBIN)/young_client_test: tests/client/desktop/t_client.c tests/client/desktop/t_client_update.c \
                            $(filter-out $(OBJ)/client/desktop/client_main.o,$(CLIENT_COMMON_OBJS)) \

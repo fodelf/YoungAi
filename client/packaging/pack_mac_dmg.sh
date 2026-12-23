@@ -91,9 +91,14 @@ if [ -x "$BIN/young-seg" ] && [[ " $(lipo -archs "$BIN/young-seg" 2>/dev/null ||
     cp "$BIN/young-seg" "$RES/"
     chmod +x "$RES/young-seg"
 fi
+if [ -x "$BIN/young-skydive-hud" ] && [[ " $(lipo -archs "$BIN/young-skydive-hud" 2>/dev/null || true) " == *" $EXP_LIPO "* ]]; then
+    cp "$BIN/young-skydive-hud" "$RES/"
+    chmod +x "$RES/young-skydive-hud"
+fi
 chmod +x "$MACOS/young" "$RES/young-studio" "$RES/young-server" "$RES/young-cli"
 strip -x "$MACOS/young" "$RES/young-studio" "$RES/young-server" "$RES/young-cli" 2>/dev/null || true
 [ -x "$RES/young-seg" ] && strip -x "$RES/young-seg" 2>/dev/null || true
+[ -x "$RES/young-skydive-hud" ] && strip -x "$RES/young-skydive-hud" 2>/dev/null || true
 
 cp "$WORK/AppIcon.icns" "$RES/AppIcon.icns"
 cp client/web/*.html client/web/*.jpg client/web/*.png client/web/manifest.webmanifest client/web/sw.js "$RES/web/"

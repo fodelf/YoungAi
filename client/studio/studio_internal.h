@@ -45,6 +45,9 @@ void tr_net_shutdown(void);                          /* 主进程退出前: 杀 
 /* studio_phone.c: 云手机 REST(/api/phone/…, 方案稿 docs/assistant_phone.md §3.2; 只有主进程) */
 bool tr_phone_path(const char *path);
 int tr_phone_api(const tr_req *rq, ds4_buf *out, const char **ctype);
+/* studio_desktop.c: Skydive 桌面实况操控 REST(/api/desktop/…, 方案稿 docs/assistant/assistant_skydive.md) */
+bool tr_desktop_path(const char *path);
+int tr_desktop_api(const tr_req *rq, ds4_buf *out, const char **ctype);
 int tr_net_api(const tr_req *rq, ds4_buf *out);      /* /api/net/…; 不是这条路返回 -1 */
 int tr_askpass_main(const char *argv0, const char *prompt);   /* argv[0] 叫 ds4-askpass: 把同目录 cloud 文件里的密码打到 stdout(ssh 经 SSH_ASKPASS 调它) */
 const char *tr_net_dir(void);                        /* ~/.ds4/studio */

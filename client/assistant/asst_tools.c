@@ -6,6 +6,7 @@
  * 可用条件按设备与本机稳定(报了能力 / 装了火狐), 不按 key 有无忽隐忽现: 模型会学到"这个工具有时候没有"然后自己绕路。
  * 网页正文太长时只给模型头 16 KB, 全文落工作区 .web/ 下, 模型要更多就 read_file 分页 —— 一页 900 KB 的正文直接塞进上下文是 30 万 token 的预填。 */
 #include "asst_project.h"
+#include "asst_desktop.h"
 #include "asst_verify.h"
 #include <sys/stat.h>
 #include <time.h>
@@ -20,7 +21,8 @@
 #define N(n, d) "\"" n "\":{\"type\":\"number\",\"description\":\"" d "\"}"
 #define B(n, d) "\"" n "\":{\"type\":\"boolean\",\"description\":\"" d "\"}"
 
-enum { MEM, SBX, NET, DEV, PHONE, TASK, PUSH, DB };   /* DB = 主进程直连数据库 TCP(tool_db.c; sqlite 在沙盒子进程跑 sqlite3) */   /* TASK = 主进程改 tasks/<id>.json(asst_task.c), 只在任务会话里进工具表; PUSH = 推送到用户设备(asst_notify.c) */
+enum { MEM, SBX, NET, DEV, PHONE, DESK, TASK, PUSH, DB };
+extern bool asst_desk_b_screen(const asst_tctx *, ds4_buf *), asst_desk_b_click(const asst_tctx *, ds4_buf *), asst_desk_b_drag(const asst_tctx *, ds4_buf *), asst_desk_b_scroll(const asst_tctx *, ds4_buf *), asst_desk_b_type(const asst_tctx *, ds4_buf *), asst_desk_b_key(const asst_tctx *, ds4_buf *), asst_desk_b_open(const asst_tctx *, ds4_buf *), asst_desk_b_annot(const asst_tctx *, ds4_buf *);
 typedef struct {
     const char *name, *schema;   /* schema 为 NULL 的行由 build 按上下文拼(run 的工具箱、open_app 的 app 枚举) */
     int site, wait;              /* wait: DEV 工具要不要等设备交回结果 */
@@ -181,13 +183,16 @@ static const asst_tool TOOLS[] = {
     { "phone_key", TOOL("phone_key", "Press a phone key: back, home, recents, enter, delete, power, volume_up, volume_down. enter only inserts a newline or confirms the focused field; it does not press an app's send/submit button (tap that button instead). back also hides the on-screen keyboard. Returns the screen after the key.", S("key", "back | home | recents | enter | delete | power | volume_up | volume_down"), "\"key\""), PHONE, 0, NULL, false, NULL, true, false, "Press a virtual phone hardware/navigation key" },
     { "phone_type", TOOL("phone_type", "Type text into the focused field on the phone (tap the field first). Any text works, including Chinese and emoji: ASCII is typed key by key, everything else is pasted from the clipboard. Returns the screen after typing.", S("text", "Text to type"), "\"text\""), PHONE, 0, NULL, false, NULL, true, false, "Type text into the focused input on the virtual phone" },
     { "phone_open", NULL, PHONE, 0, NULL, false, asst_phone_build_open, true, false, "Launch an installed app on the virtual phone" },
-    /* 任务(asst_task.c): 这条会话是"一句话任务"的专属会话时才有; 什么时候再跟进由模型定, 做完了收口 */
+#define DESK_ROW(nm, fn) { nm, NULL, DESK, 0, NULL, false, fn, true, true, NULL }
+    DESK_ROW("desktop_screen", asst_desk_b_screen), DESK_ROW("desktop_click", asst_desk_b_click),
+    DESK_ROW("desktop_drag", asst_desk_b_drag), DESK_ROW("desktop_scroll", asst_desk_b_scroll),
+    DESK_ROW("desktop_type", asst_desk_b_type), DESK_ROW("desktop_key", asst_desk_b_key),
+    DESK_ROW("desktop_open_app", asst_desk_b_open), DESK_ROW("desktop_annotate", asst_desk_b_annot),
+#undef DESK_ROW
     { "task_check_in", NULL, TASK, 0, NULL, false, asst_task_build_checkin, false, true, NULL },
     { "task_done", NULL, TASK, 0, NULL, false, asst_task_build_done, false, true, NULL },
-    /* 计划(asst_plan.c, 方案稿 docs/assistant_plan.md): 进不进计划由模型判, 依据只有 plan_propose 的描述; plan_step 只在带步骤的任务会话里有 */
     { "plan_propose", NULL, TASK, 0, NULL, false, asst_plan_build_propose, false, false, "Propose a multi-step scheduled plan for user confirmation before acting" },
     { "plan_step", NULL, TASK, 0, NULL, false, asst_plan_build_step, false, true, NULL },
-    /* 通知(asst_notify.c): 推到用户开了通知的设备, 现在或到点; 设备一台没开时结果里直说 */
     { "notify", NULL, PUSH, 0, NULL, false, asst_notify_build, false, false, "Send an immediate or scheduled push notification to user devices" },
 };
 #define NTOOLS (sizeof TOOLS / sizeof TOOLS[0])
@@ -200,17 +205,15 @@ static const asst_tctx NO_CTX = { "", "", NULL, false, NULL, NULL };
 
 static bool is_direct_tool(const asst_tool *t, const asst_tctx *ctx) {
     if (t->core) return true;
-    if (ctx && ctx->project_id && ctx->project_id[0]) {
-        return !strcmp(t->name, "edit_file") || !strcmp(t->name, "delete_file") ||
-               !strcmp(t->name, "list_dir") || !strcmp(t->name, "find_files") ||
-               !strcmp(t->name, "search_files");
-    }
-    return false;
+    return ctx && ctx->project_id && ctx->project_id[0] &&
+           (!strcmp(t->name, "edit_file") || !strcmp(t->name, "delete_file") ||
+            !strcmp(t->name, "list_dir") || !strcmp(t->name, "find_files") || !strcmp(t->name, "search_files"));
 }
 
 /* 这条消息有没有这个工具: 能力 / 火狐 / 云手机 三道筛; build 行由 build 自己说了算(拼进 b; b 为 NULL 时拼进临时缓冲再丢) */
 static bool offered(const asst_tool *t, const asst_tctx *ctx, bool phone_on, ds4_buf *b) {
-    if (ctx->project_id && ctx->project_id[0] && !asst_code_tool_offered(t->name)) return false;
+    if (t->site == DESK && !asst_desktop_on()) return false;
+    if (t->site != DESK && ctx->project_id && ctx->project_id[0] && !asst_code_tool_offered(t->name)) return false;
     if (t->cap && !has_item(ctx->caps ? ctx->caps : "", t->cap)) return false;
     if (t->need_browser && !asst_browser_kind()[0]) return false;
     if (t->site == PHONE && !phone_on) return false;   /* 危险模式开着且手机 ready 才有(本机状态, 不是页面报的能力: 页面报什么都不该让模型碰到手机) */
@@ -411,7 +414,8 @@ char *asst_tool_exec(const char *sid, const char *tool, const char *args, const 
     if (!strcmp(tool, "use_skill")) { char *s = arg(args, "name"); char *r = asst_skill_load(s ? s : ""); free(s); *ok = strncmp(r, "error", 5) != 0; return r; }
     if (!strcmp(tool, "use_tool")) { char *s = arg(args, "name"); char *r = asst_tool_load(NULL, s ? s : ""); free(s); *ok = strncmp(r, "error", 5) != 0; return r; }
     if (!strcmp(tool, "nearby")) return exec_nearby(sid, args, ok);
-    if (t->site == PHONE) return asst_phone_tool_exec(sid, tool, args, ok);   /* 守门已经核过开关 */
+    if (t->site == PHONE) return asst_phone_tool_exec(sid, tool, args, ok);
+    if (t->site == DESK) return asst_desktop_tool_exec(sid, tool, args, ok);
     if (asst_plan_tool(tool)) return asst_plan_tool_exec(sid, tool, args, ok);
     if (t->site == TASK) return asst_task_tool_exec(sid, tool, args, ok);
     if (t->site == PUSH) return asst_notify_tool_exec(sid, args, ok);

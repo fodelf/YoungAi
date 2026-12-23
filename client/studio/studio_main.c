@@ -1,6 +1,7 @@
 /* studio_main.c — ds4-train 入口: 工作台的主进程(永远不退), 一层薄 HTTP 套在 tr_api 上; 模型(ds4-server)与训练链都是它拉起的子进程。总述见 studio_internal.h。 */
 #include "studio_internal.h"
 #include "../assistant/asst_internal.h"
+#include "../assistant/asst_desktop.h"
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -27,6 +28,7 @@ static int handle(const tr_req *rq, ds4_buf *out, const char **ctype) {
         return asst_api(&a, out, ctype);
     }
     if (tr_phone_path(rq->path)) return tr_phone_api(rq, out, ctype);   /* 云手机 REST(登录闸已过) */
+    if (tr_desktop_path(rq->path)) return tr_desktop_api(rq, out, ctype);   /* Skydive 桌面操控 REST(登录闸已过) */
     return tr_api(rq, out, ctype, 0, g_port);
 }
 
@@ -43,7 +45,7 @@ static bool takeover(int fd, const tr_req *rq) {
     return true;
 }
 
-static void on_term(int sig) { asst_browser_shutdown(); tr_net_shutdown(); signal(sig, SIG_DFL); raise(sig); }   /* 火狐、frpc 都自成进程组, 主进程被杀它们不会跟着走 */
+static void on_term(int sig) { asst_desktop_shutdown(); asst_browser_shutdown(); tr_net_shutdown(); signal(sig, SIG_DFL); raise(sig); }   /* HUD、火狐、frpc 独立子进程, 主进程被杀一并清理 */
 
 int main(int argc, char **argv) {
     /* ssh 问云服务器密码时执行的是 ~/.ds4/studio/ds4-askpass(指向本程序的符号链接, 见 studio_exec.c): 只答密码就退, 不起服务 */
@@ -145,6 +147,7 @@ int main(int argc, char **argv) {
     tr_auth_init(NULL, asst_token); tr_keys_init(NULL);   /* 助理口令兼作本机脚本的登录口令(助理没起来就是空串 = 只认网页登录) */
     tr_net_init(NULL, g_port);   /* 穿透开着就把 frpc 拉起来 */
     asst_phone_init();           /* 危险模式开着就把云手机接上/拉起; 关着就把残留停掉(src/assistant/sbx_phone.c) */
+    asst_desktop_init();         /* Skydive 桌面操控开着就把透明浮层 HUD 拉起 */
     fprintf(stderr, "ds4-train: 登录文件 %s(第一次打开页面会要求设置用户名密码; 忘了就删掉它重设)\n", tr_auth_file());
     signal(SIGTERM, on_term); signal(SIGINT, on_term);
     const int rc = tr_http_serve(host, g_port, handle, takeover);

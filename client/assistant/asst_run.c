@@ -6,6 +6,7 @@
  *   以 user 角色摆回去再给它一步, 最多 ASST_VERIFY_ROUNDS 次; 页面上是一条灰色系统气泡(verify_note 事件), 不是用户说的话。做 → 核 → 答是范式, 不分任务类型。
  * 要审批时线程睡在 asst_cv 上等答复(或停止), 会话状态 waiting_approval; 每个 tool_call id 都必须有一条 tool 结果, 不然下一轮历史就不成对, 停止时没跑的也补"cancelled"。 */
 #include "asst_project.h"
+#include "asst_desktop.h"
 #include "asst_verify.h"
 #include <time.h>
 #include <unistd.h>
@@ -125,19 +126,35 @@ static void audit_call(const char *sid, const char *tool, const char *args, cons
     asst_audit(b.ptr); ds4_buf_free(&b);
 }
 
+static bool has_cap(const char *caps, const char *cap) {
+    const size_t n = strlen(cap);
+    for (const char *p = caps; p && (p = strstr(p, cap)); p += n)
+        if ((p == caps || p[-1] == ',') && (p[n] == 0 || p[n] == ',')) return true;
+    return false;
+}
+
 static void run_one(const char *sid, const char *text, const char *device, const char *files) {
-    ds4_buf b = {0}, full = {0};
+    ds4_buf b = {0}, full = {0}, all_files = {0};
     const bool zh = asst_lang_is_zh(text);
+    const bool desk_on = asst_desktop_on();
+    if (desk_on) asst_desktop_set_running(true, sid, zh ? "思考中…" : "Thinking...");
     asst_project proj; const bool is_proj = asst_session_project(sid, &proj);
     char tid[ASST_ID_LEN + 1]; bool task = asst_task_of(sid, tid);   /* 任务会话(asst_task.c): 多一行任务事实、工具表多 task_*、收尾记进展; 普通对话里模型调了 plan_propose 也会变成任务(下面每轮重看) */
     char *ctx = asst_device_line(device, cur_caps, zh, sid), *att = asst_attach_line(files, zh);
     ds4_buf_puts(&full, ctx); ds4_buf_putc(&full, '\n'); free(ctx);   /* 事实行在用户文本前面: 模型看到, 页面不显示(事件里只有 text) */
+    if (files && files[0]) ds4_buf_puts(&all_files, files);
+    if (desk_on && has_cap(cur_caps, "skydive_snap")) {
+        char dshot[96] = "";
+        char *dctx = asst_desktop_auto_context(zh, dshot, sizeof dshot);
+        if (dctx) { ds4_buf_puts(&full, dctx); ds4_buf_putc(&full, '\n'); free(dctx); }
+        if (dshot[0]) { if (all_files.len) ds4_buf_putc(&all_files, '\n'); ds4_buf_puts(&all_files, dshot); }
+    }
     if (is_proj) { char *pl = asst_project_fact_line(&proj, zh); if (pl && pl[0]) { ds4_buf_puts(&full, pl); ds4_buf_putc(&full, '\n'); } free(pl); }
     if (task) { char *tl = asst_task_fact_line(tid, zh); if (tl) { ds4_buf_puts(&full, tl); ds4_buf_putc(&full, '\n'); free(tl); } }
     if (att) { ds4_buf_puts(&full, att); ds4_buf_putc(&full, '\n'); free(att); }
     ds4_buf_puts(&full, text);
-    ds4_buf_puts(&b, "{\"role\":\"user\",\"content\":"); asst_content_with_images(&b, full.ptr, files); ds4_buf_putc(&b, '}');   /* 图片附件随消息进模型(asst_image.c) */
-    asst_msg(sid, b.ptr); ds4_buf_free(&b); ds4_buf_free(&full);
+    ds4_buf_puts(&b, "{\"role\":\"user\",\"content\":"); asst_content_with_images(&b, full.ptr, all_files.ptr); ds4_buf_putc(&b, '}');   /* 图片附件+首帧桌面截图随消息进模型(asst_image.c) */
+    asst_msg(sid, b.ptr); ds4_buf_free(&b); ds4_buf_free(&full); ds4_buf_free(&all_files);
     ev_str(sid, "user", "text", text);
     if (is_proj) asst_git_emit_event(sid, &proj);
     char upd[32]; snprintf(upd, sizeof upd, "%ld", (long)time(NULL)); asst_meta_set(sid, "updated", upd);
@@ -231,6 +248,7 @@ static void run_one(const char *sid, const char *text, const char *device, const
             char picked[ASST_PATH] = ""; const char *sv = !strcmp(name, "pick_file") ? strstr(res, "saved: ") : NULL;
             if (sv) { const char *sp = strchr(sv + 7, ' '); if (sp && (size_t)(sp - sv - 7) < sizeof picked) snprintf(picked, sizeof picked, "%.*s", (int)(sp - sv - 7), sv + 7); }
             if (asst_phone_tool(name) && !strncmp(res, "screenshot: .phone/", 19)) { const char *nl = strchr(res, '\n'); if (nl && (size_t)(nl - res - 12) < sizeof picked) snprintf(picked, sizeof picked, "%.*s", (int)(nl - res - 12), res + 12); }
+            if (asst_desktop_tool(name) && !strncmp(res, "screenshot: .desktop/", 21)) { const char *nl = strchr(res, '\n'); if (nl && (size_t)(nl - res - 12) < sizeof picked) snprintf(picked, sizeof picked, "%.*s", (int)(nl - res - 12), res + 12); }
             /* edit_image 等产图工具: 结果开头若干行 "image: 路径"(成品、叠红掩膜) 都带上, 换行分隔(asst_image_parts 按行收) */
             if (!picked[0]) for (const char *ln = res; ln && !strncmp(ln, "image: ", 7); ln = strchr(ln, '\n') ? strchr(ln, '\n') + 1 : NULL) {
                 const char *nl = strchr(ln, '\n'); const size_t L = nl ? (size_t)(nl - ln - 7) : strlen(ln + 7);
@@ -247,6 +265,7 @@ static void run_one(const char *sid, const char *text, const char *device, const
     /* 终稿里写出的工作区文件 → 交付卡(asst_file.c; 项目编程模式下不弹出源码下载卡以免刷屏) */
     char *fl = is_proj ? NULL : asst_file_mentioned(last_text);
     if (fl) { ds4_buf f = {0}; ds4_buf_printf(&f, "{\"ev\":\"files\",\"paths\":%s}", fl); asst_ev(sid, f.ptr); ds4_buf_free(&f); free(fl); }
+    if (desk_on) asst_desktop_set_running(false, sid, NULL);
     ev_str(sid, "end", "reason", end);
     if (task) asst_task_run_end(tid, end, last_text);
     asst_notify_run_end(sid, end, last_text, now_s() - t_run);   /* 任务做完 / 跑了很久 → 推一条到用户设备(asst_notify.c) */

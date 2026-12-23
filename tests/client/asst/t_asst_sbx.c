@@ -339,6 +339,7 @@ int main(int argc, char **argv) {
     { extern int studio_net_test(const char *base); g_fail += studio_net_test(base); }
     { extern int studio_models_test(const char *base); g_fail += studio_models_test(base); }
     { extern int asst_test_phone(void); g_fail += asst_test_phone(); }   /* 云手机离线: NAL 切分 / 控件树解析 / 开关关着无 phone_* */
+    { extern int asst_test_desktop(const char *base); g_fail += asst_test_desktop(base); }   /* Skydive 桌面操控离线: 工具表 / AX 命中 / 安全守门 / REST */
     { extern int asst_test_pay(void); g_fail += asst_test_pay(); }       /* 交易审批: 真机 dumpsys 夹具解析 / 三条信号 / 交易词边界 / 授权表不认 pay */
     { extern int asst_test_task(void); g_fail += asst_test_task(); }     /* 任务: 建/工具/收尾/到期/页面操作(在 logic 之后: 助理根目录已建好) */
     { extern int asst_test_push(void); g_fail += asst_test_push(); }     /* 推送: 假推送服务收 POST 当浏览器解开; notify 工具; 定时提醒; 收尾规则 */

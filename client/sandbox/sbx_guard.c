@@ -13,6 +13,7 @@
  * 最后一道(10-15, 计划模式 docs/assistant_plan.md §3.3): 这段对话是等用户按"开始"的计划时, 会动东西的(写/run/通知/手机/交出去的设备动作)一律拒、不弹卡 ——
  *   "开始"这个决定在计划卡上做一次, 不该散到每张审批卡上; 也不放 run: 它在沙盒里但会改工作区, "按开始之前什么都没动"一条都不例外用户才敢放着不管。 */
 #include "../assistant/asst_project.h"
+#include "../assistant/asst_desktop.h"
 #include <strings.h>
 
 bool asst_policy_run(void);
@@ -113,7 +114,8 @@ static void guard_decide(const char *sid, const char *tool, const char *args, as
 void asst_guard(const char *sid, const char *tool, const char *args, asst_gres *r) {
     guard_decide(sid, tool, args, r);
     if (r->dec == ASST_DENY) return;
-    const bool acts = !strcmp(r->cls, "write") || !strcmp(r->cls, "exec") || !strcmp(r->cls, "notify") || !strcmp(r->cls, "phone") || !strcmp(r->cls, "pay") || asst_device_tool(tool) == 2 || !strcmp(tool, "fetch_image");
+    const bool desk_ro = !strcmp(tool, "desktop_screen") || !strcmp(tool, "desktop_annotate");
+    const bool acts = !strcmp(r->cls, "write") || !strcmp(r->cls, "exec") || !strcmp(r->cls, "notify") || !strcmp(r->cls, "phone") || !strcmp(r->cls, "pay") || (!strcmp(r->cls, "desktop") && !desk_ro) || asst_device_tool(tool) == 2 || !strcmp(tool, "fetch_image");
     if (acts && asst_plan_waiting(sid)) { r->once_only = false; set(r, ASST_DENY, "the plan is waiting for the user's decision; until they press Start on the plan card only looking things up is allowed"); }
 }
 
@@ -148,6 +150,19 @@ static void guard_decide(const char *sid, const char *tool, const char *args, as
             asst_pay_extra(&ps, r->extra, sizeof r->extra);
             char why[sizeof r->reason]; snprintf(why, sizeof why, "payment: %.230s", ps.why); set(r, ASST_ASK, why);
         } else set(r, ASST_ALLOW, "virtual phone (danger mode on)");
+        return;
+    }
+    if (asst_desktop_tool(tool)) {   /* Skydive 桌面操控: 总开关控制可见性, 密码框直接拒, 高危按钮/敏感应用/破坏性快捷键一次性红卡审批 */
+        snprintf(r->cls, sizeof r->cls, "desktop"); snprintf(r->target, sizeof r->target, "desktop");
+        if (!asst_desktop_on()) { set(r, ASST_DENY, "Skydive desktop mode is off (turn it on in the composer or Settings)"); return; }
+        asst_desk_sig ds; asst_desktop_guard_check(tool, args, &ds);
+        if (ds.deny) set(r, ASST_DENY, ds.why);
+        else if (ds.hit) {
+            r->once_only = true; r->warn = true;
+            asst_desktop_guard_extra(&ds, r->extra, sizeof r->extra);
+            char why[sizeof r->reason]; snprintf(why, sizeof why, "desktop: %.230s", ds.why);
+            set(r, ASST_ASK, why);
+        } else set(r, ASST_ALLOW, "desktop Skydive mode on");
         return;
     }
     if (!strcmp(tool, "read_file") || !strcmp(tool, "list_dir") || !strcmp(tool, "search_files") || !strcmp(tool, "find_files") || !strcmp(tool, "view_image") || !strcmp(tool, "view_file")) { guard_file(sid, false, tool, args, r); return; }
@@ -217,7 +232,7 @@ static void guard_decide(const char *sid, const char *tool, const char *args, as
 void asst_guard_mark(const char *sid, const char *cls, const char *path) {
     char work[ASST_PATH], scratch[ASST_PATH];
     asst_session_roots(sid, work, sizeof work, scratch, sizeof scratch, NULL);
-    if (!strcmp(cls, "web") || !strcmp(cls, "phone") || !strcmp(cls, "pay")) { if (!meta_flag(sid, "taint_web")) asst_meta_set(sid, "taint_web", "true"); }   /* 手机屏幕上的字和网页一样是别人写的 */
+    if (!strcmp(cls, "web") || !strcmp(cls, "phone") || !strcmp(cls, "pay") || !strcmp(cls, "desktop")) { if (!meta_flag(sid, "taint_web")) asst_meta_set(sid, "taint_web", "true"); }   /* 手机/桌面屏幕上的字和网页一样是别人写的 */
     else if (!strcmp(cls, "db")) { if (!meta_flag(sid, "taint_priv")) asst_meta_set(sid, "taint_priv", "true"); }   /* 库里的是用户自己的数据, 和读工作区外的私有文件同级 */
     else if ((!strcmp(cls, "read") || !strcmp(cls, "exec")) && path && !asst_under(path, work) && !(asst_skills[0] && asst_under(path, asst_skills))) { if (!meta_flag(sid, "taint_priv")) asst_meta_set(sid, "taint_priv", "true"); }   /* 技能是用户装的, 读它不算读私有文件 */
 }

@@ -264,7 +264,7 @@ bool ds4_os_prepare_runtime_root(const char *app_root, const char *data_dir,
         if (np > 0) stop_pids_graceful(pids, np);
     }
     static const char *const top_items[] = {
-        "web", "skills", "metal", "scripts", "young-server", "young-cli", "young-seg", "young-phone",
+        "web", "skills", "metal", "scripts", "young-server", "young-cli", "young-seg", "young-phone", "young-skydive-hud",
         "ds4-server", "ds4", "ds4-seg", "ds4-phone", "LICENSE", "LICENSE-DeepSeek"
     };
     for (size_t i = 0; i < sizeof top_items / sizeof top_items[0]; i++) {

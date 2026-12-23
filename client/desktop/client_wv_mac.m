@@ -53,6 +53,8 @@ struct ds4_wv {
         return;
     }
     if (w->window && [msgStr containsString:@"\"win_zoom\""]) { [w->window performZoom:nil]; return; }
+    extern bool ds4_mac_skydive_handle_msg(NSWindow *win, WKWebView *wv, NSString *msgStr);
+    if (w->window && ds4_mac_skydive_handle_msg(w->window, w->webView, msgStr)) return;
     if (w->on_msg) w->on_msg(w, [msgStr UTF8String], w->on_msg_ud);
 }
 @end
@@ -371,6 +373,7 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
             wcfg.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
         }
         wcfg.preferences.javaScriptCanOpenWindowsAutomatically = YES;
+        wcfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
         if (cfg->devtools) {
             @try { [wcfg.preferences setValue:@YES forKey:@"developerExtrasEnabled"]; }
             @catch (NSException *ex) { (void)ex; }
@@ -406,6 +409,8 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
         wv.UIDelegate = del; wv.navigationDelegate = del;
 
         win.contentView = wv; w->window = win; w->webView = wv;
+        extern void ds4_mac_skydive_attach(NSWindow *win, WKWebView *wv);
+        ds4_mac_skydive_attach(win, wv);
         w->sigInt = install_sig_source(SIGINT, w);
         w->sigTerm = install_sig_source(SIGTERM, w);
         [win makeKeyAndOrderFront:nil];
@@ -417,6 +422,8 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
 void ds4_wv_destroy(ds4_wv *w) {
     if (!w) return;
     @autoreleasepool {
+        extern void ds4_mac_skydive_detach(void);
+        ds4_mac_skydive_detach();
         if (w->sigInt) { dispatch_source_cancel(w->sigInt); w->sigInt = nil; }
         if (w->sigTerm) { dispatch_source_cancel(w->sigTerm); w->sigTerm = nil; }
         if (w->scriptProxy) { w->scriptProxy.wv = NULL; }

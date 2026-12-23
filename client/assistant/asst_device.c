@@ -19,6 +19,7 @@ bool asst_device_waiting(void) { return dev_wait; }
 static const struct { const char *cap, *zh, *en; } CAPS[] = {
     { "geolocation", "定位", "location" }, { "clipboard_read", "读剪贴板", "read clipboard" }, { "clipboard_write", "复制到剪贴板", "copy to clipboard" },
     { "share", "分享", "share" }, { "open_url", "打开链接", "open link" }, { "navigate", "导航", "navigate" }, { "call", "拨号", "call" }, { "file", "选文件", "pick file" }, { "open_app", "打开app", "open app" },
+    { "skydive", "桌面操控(Skydive)", "desktop control (Skydive)" },
 };
 
 static void put_clean(ds4_buf *b, const char *s) { for (; *s; s++) ds4_buf_putc(b, *s == '\n' || *s == '\r' || *s == ']' ? ' ' : *s); }   /* 行是方括号包的: 地址里的 ] 和换行不能把它提前关掉 */
