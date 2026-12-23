@@ -415,13 +415,7 @@
   .composer .sdv-voice .sdv-vt { color: var(--dim); font-size: 12.5px; font-weight: 500; white-space: nowrap; flex: none; }
   .c-circle { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
   .c-circle svg.i { width: 16px; height: 16px; }
-  .c-circle[hidden] { display: none; }
-  .dict-inline { display: none; align-items: center; gap: 8px; width: 100%; height: 32px; }
-  .composer.dictating .tools > *:not(.dict-inline) { display: none !important; }
-  .composer.dictating .dict-inline { display: flex; }
-  .dict-inline.opening .wave, .dict-inline.recog .wave { opacity: .38; }
-  .dict-inline.recog #dict-ok svg { display: none; }
-  .dict-inline.recog #dict-ok::after { content: ""; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: pvspin .7s linear infinite; }
+  .c-circle.danger svg.i rect { fill: currentColor; }
   .wave { display: inline-flex; align-items: center; gap: 3px; height: 22px; flex: 1; min-width: 72px; justify-content: center; overflow: hidden; }
   .wave i { display: block; width: 2.5px; height: 3px; border-radius: 99px; background: var(--text); opacity: .62; transition: height .06s linear; }
   .composer .sdv-voice.hear .wave i { background: var(--accent); opacity: .88; }
@@ -452,14 +446,7 @@
   .desk-perm-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); font-size: 13px; }
   .desk-perm-row .dp-txt { flex: 1; min-width: 0; }
   .desk-perm-row .dp-txt small { display: block; color: var(--dim); font-size: 11.5px; }
-  /* 输入条右侧按钮: 麦克风(点击即录转文字) + 发送/实时语音/停止 */
-  #btn-dictate { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--dim); }
-  #btn-dictate:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-  #btn-dictate svg.i { width: 17px; height: 17px; }
-  #btn-dictate.on { color: var(--err); background: rgba(239,68,68,.12); }
-  #btn-dictate.mic-need { opacity: .7; }
-  #btn-dictate.mic-dl { color: var(--accent-2); background: var(--accent-soft); animation: pulse 1.4s infinite; }
-  #btn-dictate[hidden] { display: none; }
+  /* 输入条最右一个圆钮: 空输入 = 实时语音对话, 有字 = 发送, 进行中 = 停止 */
   #btn-send { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
   #btn-send svg.i { width: 17px; height: 17px; }
   #btn-send.danger svg.i rect { fill: currentColor; }
@@ -1156,8 +1143,7 @@
           <span class="sdv-dot"></span>
           <span class="sdv-vt" id="sdv-voice-txt"></span>
           <span class="wave" id="sdv-wave"></span>
-          <button type="button" class="primary c-circle" id="sdv-voice-send" hidden data-i18n-title="send"><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
-          <button type="button" class="ghost c-circle" id="sdv-voice-end" data-i18n-title="sk_live_end"><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+          <button type="button" class="danger c-circle" id="sdv-voice-end" data-i18n-title="sk_live_end"><svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg></button>
         </div>
         <div class="tools">
           <button class="ghost c-icon" id="btn-attach" data-i18n-title="p_attach"><svg class="i" viewBox="0 0 24 24"><path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg></button><input type="file" id="attach-in" multiple style="display:none">
@@ -1166,12 +1152,6 @@
           <button type="button" class="ghost c-pill" id="btn-skydive" hidden><span class="sdv-dot"></span><span id="sdv-pill-lbl" data-i18n="sk_pill">Skydive</span></button>
           <label id="pt-sw" class="switch" style="display:none"><input type="checkbox" id="pt-on"><span class="knob"></span><span data-i18n="pt">自定义微调</span></label><span class="muted" id="plug-st" style="font-size:12px"></span>
           <div class="spacer"></div>
-          <div class="dict-inline" id="dict-bar">
-            <span class="wave" id="dict-wave"></span>
-            <button type="button" class="ghost c-circle" id="dict-cancel" data-i18n-title="ask_no"><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-            <button type="button" class="primary c-circle" id="dict-ok" data-i18n-title="dict_done_t"><svg class="i" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></button>
-          </div>
-          <button type="button" class="ghost" id="btn-dictate" hidden></button>
           <button class="primary" id="btn-send"></button>
         </div>
       </div>
@@ -1889,7 +1869,7 @@ const I18N = {
     sk_meta_noperm: "需要屏幕录制和辅助功能权限",
     sk_enabled_toast: "", sk_disabled_toast: "",
     sk_aborted: "已停止", cls_desktop: "桌面协助",
-    sk_live_listen: "聆听中", sk_live_hear: "正在听…", sk_live_recog: "识别中…",
+    sk_live_listen: "聆听中", sk_live_hear: "正在听…", sk_live_recog: "识别中…", sk_live_speak: "播报中",
     sk_live_idle_toast: "已暂停语音", sk_live_no_model: "请先启动模型",
     sk_live_barge_stop: "已停止",
     sk_hk_lbl: "全局快捷键", sk_hk_off: "关闭", sk_hk_ok: "已生效", sk_hk_conflict: "快捷键冲突",
@@ -2151,7 +2131,7 @@ const I18N = {
     sk_meta_noperm: "Screen Recording & Accessibility needed",
     sk_enabled_toast: "", sk_disabled_toast: "",
     sk_aborted: "Stopped", cls_desktop: "Desktop",
-    sk_live_listen: "Listening", sk_live_hear: "Listening…", sk_live_recog: "Thinking…",
+    sk_live_listen: "Listening", sk_live_hear: "Listening…", sk_live_recog: "Thinking…", sk_live_speak: "Speaking",
     sk_live_idle_toast: "Voice paused", sk_live_no_model: "Start a model first",
     sk_live_barge_stop: "Stopped",
     sk_hk_lbl: "Global Hotkey", sk_hk_off: "Off", sk_hk_ok: "Active", sk_hk_conflict: "Conflict",
@@ -4052,7 +4032,6 @@ function imeEnter(e) { return e.isComposing || e.keyCode === 229; }
 inputEl.onkeydown = e => {
   if (e.key === "Enter" && !e.shiftKey && !imeEnter(e) && !touchKeyboard()) {
     e.preventDefault();
-    if (dictSt && !dictSt.recog) { dictFinish(); return; }
     if (typeof skLive !== "undefined" && skLive && skLive.phase === "hear" && skLive.chunks && skLive.chunks.length) { skFlushLiveNow(); return; }
     send();
   }
@@ -4084,7 +4063,7 @@ async function send(voice) {
   const msg = voice != null ? voice : inputEl.value.trim(); if (!msg || inputEl.disabled || sending) return;
   if (busy()) { toast(t("ph_busy"), true); return; }
   if (typeof skStopAudio === "function") skStopAudio();
-  if (voice != null && desk && desk.enabled) skSpeakPending = true;
+  if (voice != null && (skLive || (desk && desk.enabled))) skSpeakPending = true;
   cancelEdit();
   sending = true; sendBtn.disabled = true; if (voice == null) { inputEl.value = ""; autosize(); }
   /* 发出去先上屏: 服务端的 user 事件要等工人线程真开跑才写(asst_run.c run_one), 新对话还得先等回包再开流 ——
@@ -4202,17 +4181,16 @@ $("attach-in").onchange = async () => {
   $("attach-in").value = ""; renderAttach(); if (!isApp()) inputEl.focus();
 };
 $("btn-attach").title = t("attach_title");
-/* ---------------- 语音输入(对齐 Codex / ChatGPT 桌面交互: 点击麦克风即录 + 实时波形 + ✕取消 / ✓转文字进输入框; Skydive 另有实时免提语音) ---------------- */
-var dictBtn = $("btn-dictate"), composerEl = $("v-chat").querySelector(".composer");
+/* ---------------- 连续实时语音对话(单按钮一键进入, 全程免提自动识别/发送/播报/打断, 无需逐句点确定) ---------------- */
+var composerEl = $("v-chat").querySelector(".composer");
 var MIC_ICONS = {
   mic: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   live: '<svg class="i" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>',
   kb: '<svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>',
   send: '<svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg>',
   stop: '<svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>' };
-var MIC_MIN_S = 0.3, WAVE_BARS = 28;
+var WAVE_BARS = 28;
 var asrInfo = null, asrProbed = false, rightShown = "";
-var dictSt = null;
 function initWave(el) {
   if (!el || el.children.length === WAVE_BARS) return;
   el.replaceChildren();
@@ -4246,41 +4224,30 @@ async function asrProbe() {
   if (typeof renderDesktop === "function") renderDesktop();
 }
 function rightMode() {
-  if (busy()) return "stop";
   if (typeof skLive !== "undefined" && skLive) return "kb";
+  if (busy()) return "stop";
   if (inputEl.value.trim()) return "send";
-  if (typeof desk !== "undefined" && desk && desk.enabled && canVoiceCap()) return "live";
+  if (canVoiceCap()) return "live";
   return "send";
 }
 function renderRightBtn() {
   if (!composerEl || !sendBtn) return;
-  const serving = status && status.mode === "serving" && !switching, m = rightMode(), b = busy();
+  const serving = status && status.mode === "serving" && !switching, m = rightMode();
   const liveOn = typeof skLive !== "undefined" && !!skLive;
-  const dictOn = !!dictSt;
   const asr = asrState();
   const asrDl = !!(asr && asr.downloading) || (typeof dlPendingId !== "undefined" && isAsrId(dlPendingId));
   const asrInstalled = !!(asr && asr.installed) || !!asrInfo;
   composerEl.classList.toggle("sdv-live", liveOn);
-  composerEl.classList.toggle("dictating", dictOn);
-  if (dictBtn) {
-    dictBtn.hidden = !canVoiceCap() || liveOn || b;
-    if (!dictBtn.innerHTML) dictBtn.innerHTML = MIC_ICONS.mic;
-    const pct = asr && asr.bytes ? Math.floor(100 * (asr.have || 0) / asr.bytes) : 0;
-    dictBtn.className = "ghost" + (dictOn ? " on" : asrDl ? " mic-dl" : !asrInstalled ? " mic-need" : "");
-    dictBtn.title = dictOn ? t("dict_done_t") : asrDl ? t("asr_mic_dl_title", pct) : !asrInstalled ? t("asr_mic_need_title") : t("mic_title");
-    dictBtn.setAttribute("aria-label", dictBtn.title);
-    dictBtn.disabled = !!(dictSt && (dictSt.recog || dictSt.opening));
-  }
   if (m !== rightShown) { sendBtn.innerHTML = MIC_ICONS[m]; rightShown = m; }
   if (m === "live") {
     const pct = asr && asr.bytes ? Math.floor(100 * (asr.have || 0) / asr.bytes) : 0;
     sendBtn.className = asrDl ? "ghost mic-dl" : !asrInstalled ? "ghost mic-need" : "primary";
     sendBtn.title = asrDl ? t("asr_mic_dl_title", pct) : !asrInstalled ? t("asr_mic_need_title") : t("live_voice_title");
-    sendBtn.disabled = dictOn;
+    sendBtn.disabled = false;
   } else {
     sendBtn.className = m === "stop" || m === "kb" ? "danger" : m === "send" ? "primary" : "ghost";
     sendBtn.title = t({ stop: "stop", send: "send", kb: "kb_title" }[m]);
-    sendBtn.disabled = m !== "stop" && m !== "kb" && (dictOn || !serving || (m === "send" && !inputEl.value.trim()));
+    sendBtn.disabled = m !== "stop" && m !== "kb" && (!serving || (m === "send" && !inputEl.value.trim()));
   }
   sendBtn.setAttribute("aria-label", sendBtn.title);
 }
@@ -4316,17 +4283,11 @@ async function ensureAsrReady() {
   asrProbed = false;
   await asrProbe();
   if (asrInfo) return true;
-  toast(t("mic_fail", "ASR unavailable"), true);
+  toast(t("mic_fail"), true);
   return false;
-}
-async function handleDictateClick() {
-  if (dictSt) { if (!dictSt.recog && !dictSt.opening) dictFinish(); return; }
-  if (!(await ensureAsrReady())) return;
-  await dictStart();
 }
 async function handleLiveVoiceClick() {
   if (typeof skLive !== "undefined" && skLive) { skStopLiveVoice(); return; }
-  if (dictSt) dictCancel();
   if (!(await ensureAsrReady())) return;
   await skStartLiveVoice(false);
   renderRightBtn();
@@ -4398,97 +4359,6 @@ async function openMicStream(onChunk, onWarn) {
     }
   };
 }
-async function dictStart() {
-  if (dictSt) return;
-  if (typeof skStopLiveVoice === "function" && skLive) skStopLiveVoice();
-  if (typeof skStopAudio === "function") skStopAudio();
-  const st = { cap: null, chunks: [], samples: 0, peak: 0, rate: 48000, timer: null, opening: true, recog: false, stopped: false, hist: new Array(WAVE_BARS).fill(0), uiT: 0 };
-  dictSt = st;
-  const bar = $("dict-bar");
-  if (bar) { bar.classList.remove("recog"); bar.classList.add("opening"); }
-  paintWave($("dict-wave"), st.hist, 0);
-  $("dict-ok").disabled = true;
-  renderRightBtn();
-  try {
-    const cap = await openMicStream((c, rate) => {
-      if (st.stopped || dictSt !== st) return;
-      st.chunks.push(c); st.samples += c.length; st.rate = rate;
-      let s = 0;
-      for (let i = 0; i < c.length; i++) { const v = c[i]; s += v * v; const a = v < 0 ? -v : v; if (a > st.peak) st.peak = a; }
-      const rms = Math.sqrt(s / (c.length || 1));
-      const now = performance.now();
-      if (now - st.uiT >= 55) { st.uiT = now; paintWave($("dict-wave"), st.hist, rms); }
-    }, () => {
-      if (!st.stopped && dictSt === st) toast(t("dict_no_audio"), true);
-    });
-    if (!cap || st.stopped || dictSt !== st) { if (cap) cap.close(); return; }
-    st.cap = cap; st.rate = cap.rate; st.opening = false;
-    if (bar) bar.classList.remove("opening");
-    $("dict-ok").disabled = false;
-    renderRightBtn();
-    st.timer = setTimeout(() => { if (!st.stopped && dictSt === st && !st.recog) dictFinish(); }, ((asrInfo && asrInfo.max_seconds) || 30) * 1000);
-  } catch (err) {
-    dictCancel();
-    toast(t(err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") ? "mic_denied" : "mic_fail"), true);
-  }
-}
-function dictCancel() {
-  const st = dictSt;
-  dictSt = null;
-  if (st) {
-    st.stopped = true;
-    clearTimeout(st.timer);
-    if (st.cap) st.cap.close();
-  }
-  const bar = $("dict-bar");
-  if (bar) bar.classList.remove("opening", "recog");
-  renderRightBtn();
-}
-async function dictFinish() {
-  const st = dictSt;
-  if (!st || st.recog || st.opening) return;
-  st.recog = true;
-  clearTimeout(st.timer);
-  if (st.cap) { st.cap.close(); st.cap = null; }
-  const audioSec = st.samples / (st.rate || 48000);
-  if (!st.chunks.length || st.peak < 1e-6) {
-    dictCancel();
-    toast(t("dict_no_audio"), true);
-    return;
-  }
-  if (audioSec < MIC_MIN_S) {
-    dictCancel();
-    toast(t("mic_short"), true);
-    return;
-  }
-  const bar = $("dict-bar");
-  if (bar) bar.classList.add("recog");
-  $("dict-ok").disabled = true;
-  renderRightBtn();
-  let txt = "";
-  try {
-    const resp = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: micWav(st.chunks, st.rate, (asrInfo && asrInfo.sample_rate) || 16000) });
-    const j = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error((j.error && (j.error.message || j.error)) || "HTTP " + resp.status);
-    txt = (j.text || "").trim();
-    if (!txt) toast(t("mic_empty"), true);
-  } catch (_) {
-    toast(t("mic_fail"), true);
-  }
-  if (dictSt === st) { dictSt = null; st.stopped = true; }
-  if (bar) bar.classList.remove("opening", "recog");
-  renderRightBtn();
-  if (txt) {
-    const cur = inputEl.value;
-    const sep = cur && !/[\s\n]$/.test(cur) && /^[A-Za-z0-9]/.test(txt) ? " " : "";
-    inputEl.value = cur + sep + txt;
-    autosize(); renderRightBtn(); inputEl.focus();
-  }
-}
-if (dictBtn) dictBtn.onclick = () => handleDictateClick();
-if ($("dict-cancel")) $("dict-cancel").onclick = () => dictCancel();
-if ($("dict-ok")) $("dict-ok").onclick = () => dictFinish();
-document.addEventListener("visibilitychange", () => { if (document.hidden && dictSt && !dictSt.recog) dictCancel(); });
 /* f32 块 → 低通 + 重采样 → 16 位 PCM WAV(44 字节头)。
    ★降采样前必须低通★: 原来直接线性插值, outRate/2(8 kHz)以上的能量原样折叠进语音带 —— 擦音 s/sh/h/x 的能量正好在那,
    10-14 真机"两分钟后"识别成"两分钟臭"; e2e 量过: 48 kHz 下 12 kHz 纯音折叠到 4 kHz 的残留 0.0 dB(等幅)。
@@ -5700,7 +5570,6 @@ async function deleteAsrModel(modelId, bytes) {
     if (r.ok) {
       asrInfo = null; asrProbed = false;
       lsSet("ds4.asst.voice", "");
-      if (typeof dictCancel === "function") dictCancel();
       if (typeof skStopLiveVoice === "function") skStopLiveVoice();
       renderRightBtn();
       toast(t("asr_del_done", asrLabel(id), sz));
@@ -6333,31 +6202,33 @@ async function skSpeak(txt) {
   skStopAudio();
   const r = await deskFetch("tts", { text: s.slice(0, 700) });
   if (!r || r.error || !r.blob) return;
+  if (!skLive && !(desk && desk.enabled)) return;
   try {
     const url = URL.createObjectURL(await r.blob());
     const a = new Audio(url);
     skAudio = a; skAudioT0 = performance.now();
-    a.onended = a.onerror = () => { if (skAudio === a) { skAudio = null; skAudioT0 = 0; } URL.revokeObjectURL(url); };
+    a.onended = a.onerror = () => { if (skAudio === a) { skAudio = null; skAudioT0 = 0; skRenderLiveUi(0); } URL.revokeObjectURL(url); };
     a.play().catch(() => {});
+    skRenderLiveUi(0);
   } catch (_) {}
 }
-/* 免提连续语音(VAD): 复用 openMicStream(带 WKWebView resume 与 ScriptProcessor 回落) + 18 条实时波形 + 手动发送钮;
-   关掉/收起悬浮条/急停/静默 5 分钟均立刻释放硬件麦克风。 */
+/* 免提连续语音(VAD): 全程在线自动听写/发送/播报/打断, 无需逐句确定; 结束或静默 5 分钟立即释放麦克风。 */
 function skRenderLiveUi(rms) {
   const ph = skLive ? skLive.phase : "off";
-  const vb = $("sdv-voice-bar"), vt = $("sdv-voice-txt"), sb = $("sdv-voice-send");
+  const vb = $("sdv-voice-bar"), vt = $("sdv-voice-txt");
+  const speaking = !!(skAudio && !skAudio.paused);
   if (vb) {
     vb.classList.toggle("hear", ph === "hear");
     vb.classList.toggle("recog", ph === "recog");
   }
-  if (vt && skLive) vt.textContent = ph === "open" ? t("dict_opening") : ph === "hear" ? t("sk_live_hear") : ph === "recog" ? t("sk_live_recog") : busy() ? t("ph_busy") : t("sk_live_listen");
-  if (sb) sb.hidden = !(skLive && ph === "hear" && skLive.chunks && skLive.chunks.length > 0);
+  if (vt && skLive) vt.textContent = ph === "open" ? t("dict_opening") : ph === "hear" ? t("sk_live_hear") : ph === "recog" ? t("sk_live_recog") : speaking ? t("sk_live_speak") : busy() ? t("ph_busy") : t("sk_live_listen");
   paintWave($("sdv-wave"), skLive ? skLive.hist : null, rms || 0);
   if (typeof renderRightBtn === "function") renderRightBtn();
 }
 function skStopLiveVoice(why) {
   const st = skLive;
   skLive = null; skLiveBusy = false;
+  skStopAudio();
   if (!st) { skRenderLiveUi(0); return; }
   st.stopped = true;
   clearInterval(st.idleTimer);
@@ -6388,12 +6259,12 @@ async function skLiveTranscribe(st, chunks, rate) {
   st.phase = "listen";
   skRenderLiveUi(0);
   const clean = text.replace(/^[\s.,!?。，！？、…~·\-]+|[\s.,!?。，！？、…~·\-]+$/g, "");
-  if (!clean) { toast(t("mic_empty"), true); return; }
+  if (!clean) return;
   const isStop = /^(停|停下|停止|别动|别点了|取消|暂停|算了|stop|cancel|abort|halt)$/i.test(clean);
   if (busy()) {
     await stopRun("voice_barge_in");
-    if (isStop) { toast(t("sk_live_barge_stop")); return; }
-    for (let i = 0; i < 18 && (busy() || sending); i++) await new Promise(r => setTimeout(r, 85));
+    if (isStop) return;
+    for (let i = 0; i < 20 && (busy() || sending); i++) await new Promise(r => setTimeout(r, 85));
     if (st.stopped || skLive !== st || busy() || sending) return;
   } else if (isStop) {
     skStopAudio(); return;
@@ -6407,20 +6278,22 @@ function skLiveProcess(st, c, rate) {
   for (let i = 0; i < c.length; i++) sum += c[i] * c[i];
   const rms = Math.sqrt(sum / (c.length || 1));
   const now = performance.now(), ms = (c.length / (st.rate || 48000)) * 1000;
-  const ttsPlaying = !!(skAudio && !skAudio.paused);
-  if (now - st.uiT >= 65) { st.uiT = now; skRenderLiveUi(rms); }
+  const ttsPlaying = !!(skAudio && !skAudio.paused), isBusy = busy();
+  if (now - st.uiT >= 60) { st.uiT = now; skRenderLiveUi(rms); }
   if (st.phase === "listen") {
     st.pre.push(c); st.preSamples += c.length;
     const preMax = Math.round((st.rate || 48000) * 0.4);
     while (st.preSamples > preMax && st.pre.length > 1) st.preSamples -= st.pre.shift().length;
     if (st.inflight) return;
-    if (ttsPlaying && now - skAudioT0 < 260) { st.onMs = 0; return; }
-    const onset = ttsPlaying ? Math.max(0.032, st.noise * 3.8) : Math.max(0.009, st.noise * 2.5);
-    const needMs = ttsPlaying ? 150 : 90;
+    if (ttsPlaying && now - skAudioT0 < 320) { st.onMs = 0; return; }
+    const barge = ttsPlaying || isBusy;
+    const onset = ttsPlaying ? Math.max(0.038, st.noise * 4.5) : isBusy ? Math.max(0.030, st.noise * 3.8) : Math.max(0.008, st.noise * 2.4);
+    const needMs = ttsPlaying ? 180 : isBusy ? 150 : 85;
     if (rms >= onset) {
       st.onMs += ms;
       if (st.onMs >= needMs) {
         if (ttsPlaying) skStopAudio();
+        if (isBusy) stopRun("voice_barge_in");   /* 立刻腾出单 GPU worker, 避免后续 ASR 排队等生成结束 */
         st.phase = "hear"; st.onMs = 0;
         st.chunks = st.pre.slice(); st.pre = []; st.preSamples = 0;
         st.speakT0 = now; st.lastSpeech = now; st.lastActivity = now;
@@ -6429,20 +6302,20 @@ function skLiveProcess(st, c, rate) {
       }
     } else {
       st.onMs = Math.max(0, st.onMs - ms * 1.5);
-      if (!ttsPlaying) st.noise = Math.max(0.002, Math.min(0.025, st.noise * 0.985 + rms * 0.015));
+      if (!barge) st.noise = Math.max(0.0015, Math.min(0.025, st.noise * 0.985 + rms * 0.015));
     }
     return;
   }
   if (st.phase === "hear") {
     st.chunks.push(c);
     if (rms > st.peakRms) st.peakRms = rms;
-    const holdThr = Math.max(0.006, st.noise * 1.7);
+    const holdThr = Math.max(0.005, st.noise * 1.6);
     if (rms >= holdThr) { st.lastSpeech = now; st.lastActivity = now; st.speechMs += ms; }
     const maxMs = Math.max(4000, ((asrInfo && asrInfo.max_seconds) || 30) * 1000 - 800);
-    if (now - st.lastSpeech >= 800 || now - st.speakT0 >= maxMs) {
+    if (now - st.lastSpeech >= 700 || now - st.speakT0 >= maxMs) {
       const chunks = st.chunks, r = st.rate, spMs = st.speechMs, pk = st.peakRms;
       st.chunks = []; st.speechMs = 0; st.peakRms = 0;
-      if (spMs < 200 || pk < 0.008 || !chunks.length) {
+      if (spMs < 180 || pk < 0.007 || !chunks.length) {
         st.phase = "listen"; skRenderLiveUi(0);
         return;
       }
@@ -6455,10 +6328,9 @@ async function skStartLiveVoice(quiet) {
   if (skLive || skLiveBusy) return true;
   if (!asrInfo) { await asrProbe(); if (!asrInfo) return false; }
   if (!status || status.mode !== "serving") { if (!quiet) toast(t("sk_live_no_model"), true); return false; }
-  if (dictSt) dictCancel();
   skLiveBusy = true;
   const st = { phase: "open", cap: null, rate: 48000, pre: [], preSamples: 0, chunks: [], hist: new Array(WAVE_BARS).fill(0),
-    noise: 0.004, onMs: 0, speechMs: 0, peakRms: 0, speakT0: 0, lastSpeech: 0, lastActivity: performance.now(), uiT: 0,
+    noise: 0.003, onMs: 0, speechMs: 0, peakRms: 0, speakT0: 0, lastSpeech: 0, lastActivity: performance.now(), uiT: 0,
     idleTimer: null, stopped: false, inflight: false };
   skLive = st;
   skRenderLiveUi(0);
@@ -6481,7 +6353,6 @@ async function skStartLiveVoice(quiet) {
     return false;
   }
 }
-if ($("sdv-voice-send")) $("sdv-voice-send").onclick = () => skFlushLiveNow();
 if ($("sdv-voice-end")) $("sdv-voice-end").onclick = () => skStopLiveVoice();
 function skSyncHotkey() {
   const c = window.youngClient || window.ds4Client;
@@ -6494,7 +6365,7 @@ window.__skydiveHotkey = async act => {
   if ($("auth").classList.contains("on")) return;
   const c = window.youngClient || window.ds4Client;
   if (act === "dismiss") {
-    dictCancel(); skStopLiveVoice(); skStopAudio();
+    skStopLiveVoice(); skStopAudio();
     if (skFloatOn) { skFloatOn = false; delete document.documentElement.dataset.skydiveFloat; }
     if (c) c.postMessage({ type: "skydive_hide" });
     renderDesktop();
@@ -6504,9 +6375,9 @@ window.__skydiveHotkey = async act => {
   if (!desk) await loadDesktop();
   if (desk && desk.supported && !desk.enabled) await deskSetEnabled(true);
   if (isMacNativeClient()) skSetFloat(true);
-  setTimeout(() => { if (!dictSt && !skLive && inputEl && !inputEl.disabled) inputEl.focus(); }, 60);
+  setTimeout(() => { if (!skLive && inputEl && !inputEl.disabled) inputEl.focus(); }, 60);
 };
-window.addEventListener("beforeunload", () => { dictCancel(); skStopLiveVoice(); });
+window.addEventListener("beforeunload", () => skStopLiveVoice());
 function skOnStreamText(txt) {
   if (!skFloatOn) return;
   const line = String(txt || "").replace(/\s+/g, " ").trim().slice(-90);
@@ -6520,7 +6391,7 @@ function skOnStreamEnd(v, reason) {
   if (skFloatOn) $("sdv-float-msg").textContent = reason === "stopped" ? t("a_end_stopped") : (desk && desk.front_app ? "Skydive · " + desk.front_app : "Skydive");
   if (!skSpeakPending) return;
   skSpeakPending = false;
-  if (reason !== "done" || !desk || !desk.enabled) return;
+  if (reason !== "done" || (!skLive && !(desk && desk.enabled))) return;
   for (let i = v.items.length - 1; i >= 0; i--) {
     if (v.items[i].kind === "asst" && v.items[i].content.trim()) { skSpeak(v.items[i].content); break; }
   }
@@ -6649,18 +6520,14 @@ window.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") {
     if ($("auth").classList.contains("on") || askDone || !canVoiceCap()) return;
     e.preventDefault();
-    if (dictSt) { if (!dictSt.recog) dictFinish(); }
-    else if (skLive) skStopLiveVoice();
-    else if (desk && desk.enabled) handleLiveVoiceClick();
-    else handleDictateClick();
+    if (skLive) skStopLiveVoice();
+    else handleLiveVoiceClick();
     return;
   }
   if (e.key === "Enter" && !e.shiftKey && !imeEnter(e) && !e.defaultPrevented) {
-    if (dictSt && !dictSt.recog) { e.preventDefault(); dictFinish(); return; }
     if (skLive && skLive.phase === "hear" && skLive.chunks && skLive.chunks.length) { e.preventDefault(); skFlushLiveNow(); return; }
   }
   if (e.key !== "Escape") return;
-  if (dictSt && !dictSt.recog) { dictCancel(); return; }
   if (skLive) { skStopLiveVoice(); return; }
   if (desk && desk.enabled && busy()) {
     const now = Date.now();
