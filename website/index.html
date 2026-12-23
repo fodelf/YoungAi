@@ -1,30 +1,29 @@
 <!doctype html>
-<html lang="zh-CN" data-l="zh">
+<html lang="zh-CN" data-l="zh" data-default-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-zh="YoungAi · 消费级设备本地部署旗舰级大模型" data-en="YoungAi · Run Flagship LLMs Locally on Everyday Hardware">YoungAi · 消费级设备本地部署旗舰级大模型</title>
-<meta name="description" content="YoungAi: run flagship LLMs (Qwen4-35B-A3B &amp; DeepSeek-V4.1-Flash-1214) locally on consumer hardware — 16 GB MacBook to home RTX PC. Native desktop app, Coding Agent, Skydive live desktop control, bilingual local voice, and on-device fine-tuning. 让消费级电脑本地流畅运行旗舰大模型。">
-<meta property="og:title" content="YoungAi · Run Flagship LLMs Locally on Everyday Hardware">
-<meta property="og:description" content="16 GB MacBook to home RTX PC: native desktop app, pure-C CUDA/Metal engine, Coding Agent, Skydive desktop control, and local post-training — 100% offline.">
+<title data-zh="YoungAi · 把旗舰级 AI 装进你手边的电脑" data-en="YoungAi · Frontier AI, Right on Your Desk">YoungAi · 把旗舰级 AI 装进你手边的电脑</title>
+<meta name="description" content="YoungAi: run frontier AI locally on your 16 GB laptop or home PC. Native desktop app for macOS, Windows &amp; Linux, Coding Agent, Skydive live screen control, offline voice, and 100% privacy.">
+<meta property="og:title" content="YoungAi · Frontier AI, Right on Your Desk">
+<meta property="og:description" content="Run Qwen4 &amp; DeepSeek-V4.1 locally on consumer hardware — native app, Coding Agent, Skydive desktop control, and 100% offline privacy.">
 <meta property="og:image" content="img/studio-workbench-en.png">
 <link rel="icon" href="img/logo.jpg">
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/site.js"></script>
 </head>
-<body>
+<body class="home">
 
 <header class="nav">
   <div class="wrap">
     <a class="brand" href="./"><img src="img/logo.jpg" alt="">YoungAi</a>
     <nav class="nav-links">
-      <a class="opt" href="#models"><span lang="zh-CN">硬件与模型</span><span lang="en">Models</span></a>
-      <a class="opt" href="#client"><span lang="zh-CN">桌面客户端</span><span lang="en">Desktop</span></a>
+      <a class="opt" href="#hardware"><span lang="zh-CN">速度体验</span><span lang="en">Speed</span></a>
       <a class="opt" href="#skydive">Skydive</a>
       <a class="opt" href="#workbench"><span lang="zh-CN">工作台</span><span lang="en">Workbench</span></a>
-      <a class="opt" href="#start"><span lang="zh-CN">快速开始</span><span lang="en">Get Started</span></a>
       <a href="guide.html"><span lang="zh-CN">使用指南</span><span lang="en">Guide</span></a>
-      <a href="https://github.com/fodelf/YoungAi">GitHub</a>
+      <a class="opt" href="https://github.com/fodelf/YoungAi">GitHub</a>
+      <a class="nav-cta" href="https://github.com/fodelf/YoungAi/releases"><span lang="zh-CN">下载</span><span lang="en">Download</span></a>
       <button class="theme-btn" type="button" aria-label="Toggle theme"></button>
       <button class="lang-btn" type="button">EN</button>
     </nav>
@@ -32,470 +31,398 @@
 </header>
 
 <main>
-<!-- 首屏 -->
-<section class="hero">
-  <div class="wrap hero-grid">
-    <div>
-      <div class="eyebrow">
-        <span lang="zh-CN">开源 · MIT · 原生桌面客户端（macOS / Windows / Linux）· CUDA / Metal 纯 C 引擎</span>
-        <span lang="en">Open Source · MIT · Native Desktop App (macOS / Windows / Linux) · Pure-C CUDA / Metal Engine</span>
-      </div>
-      <h1 lang="zh-CN">让消费级电脑，<em>本地流畅运行</em>旗舰级大模型</h1>
-      <h1 lang="en">Run flagship LLMs <em>locally on the computer</em> you already own</h1>
-      <p class="lede" lang="zh-CN">告别高昂云端账单，也不用昂贵的多卡服务器。手边一台 16 GB 内存的 MacBook 或家用 RTX 电脑，打开 YoungAi 原生客户端就能离线畅用 <b>Qwen4</b> 与 <b>DeepSeek-V4.1</b> —— 内置代码 Agent、全能个人助理、<b>Skydive 实时桌面操控</b>、中英本地语音与私有数据微调，数据全程不出本机。</p>
-      <p class="lede" lang="en">No cloud bills. No server racks. From a 16 GB MacBook to a home RTX PC, open the native YoungAi desktop app to run <b>Qwen4</b> and <b>DeepSeek-V4.1</b> completely offline — complete with a Coding Agent, Personal Assistant, <b>Skydive live desktop control</b>, bilingual local voice, and on-device fine-tuning.</p>
-      <div class="btns">
-        <a class="btn btn-primary" href="https://github.com/fodelf/YoungAi/releases"><span lang="zh-CN">下载桌面客户端 →</span><span lang="en">Download App →</span></a>
-        <a class="btn btn-ghost" href="guide.html"><span lang="zh-CN">使用指南</span><span lang="en">User Guide</span></a>
-        <a class="btn btn-ghost" href="https://github.com/fodelf/YoungAi"><span lang="zh-CN">GitHub 源码</span><span lang="en">GitHub</span></a>
-        <a class="btn btn-ghost" href="https://discord.com/channels/1583324651172659283/1583324652313514146"><span lang="zh-CN">Discord 社区</span><span lang="en">Discord</span></a>
-      </div>
+<!-- ==================== 首屏 ==================== -->
+<section class="hero-home">
+  <div class="aurora" aria-hidden="true"></div>
+  <div class="dot-grid" aria-hidden="true"></div>
+  <div class="wrap hero-inner">
+    <div class="badge-pill">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span lang="zh-CN">开源免费 · 离线运行 Qwen4 &amp; DeepSeek-V4.1 · 支持 Skydive 桌面操控</span>
+      <span lang="en">Open Source · Local Qwen4 &amp; DeepSeek-V4.1 · Skydive Desktop Control</span>
     </div>
 
-    <div>
-      <div class="shot">
-        <div class="shot-bar"><i></i><i></i><i></i><span class="shot-title">YoungAi Studio</span></div>
-        <img lang="zh-CN" src="img/studio-workbench.png" width="2560" height="1800" alt="YoungAi 本地桌面工作台：代码 Agent 实时 Git Diff 与个人助理">
-        <img lang="en" src="img/studio-workbench-en.png" width="2560" height="1800" alt="YoungAi Desktop Workbench: Coding Agent with live Git diff and Personal Assistant">
-      </div>
-      <p class="caption" lang="zh-CN">YoungAi 原生桌面工作台：本地运行 Qwen4-35B-A3B-1bit，支持挂载本地代码项目（实时 Git 分支切换与 Diff 视图、内核沙盒构建测试），也可一键切换个人助理与 Skydive 桌面操控。</p>
-      <p class="caption" lang="en">YoungAi Desktop Workbench running Qwen4-35B-A3B-1bit locally: mount any local Git repo for sandboxed coding with live branch &amp; diff review, or switch seamlessly to the Personal Assistant and Skydive desktop control.</p>
+    <h1 lang="zh-CN">把旗舰级 AI，<br>装进<span class="grad-text">你手边的电脑</span></h1>
+    <h1 lang="en">Frontier AI,<br>running <span class="grad-text">right on your desk</span></h1>
+
+    <p class="hero-sub" lang="zh-CN">告别按月付费的云端账单，也不用折腾任何环境。打开 YoungAi 原生客户端，在 16 GB 笔记本或家用电脑上离线写代码、做文档、让 AI 实时看屏协助——数据永远留在你自己的硬盘里。</p>
+    <p class="hero-sub" lang="en">No cloud subscriptions. No terminal setup. Launch YoungAi on your 16 GB laptop or home PC to code, create, and get live screen assistance completely offline — with every byte staying on your machine.</p>
+
+    <div class="btns center">
+      <a class="btn btn-primary" href="https://github.com/fodelf/YoungAi/releases">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>
+        <span data-os-cta>免费下载桌面客户端</span>
+      </a>
+      <a class="btn btn-ghost" href="#skydive">
+        <span lang="zh-CN">体验 Skydive 互动演示 ↓</span>
+        <span lang="en">Try Skydive Demo ↓</span>
+      </a>
     </div>
 
-    <div class="stats">
-      <div class="stat"><b>16 GB</b><span lang="zh-CN">MacBook 零 swap 跑 Qwen4-35B（M4 实测 34.3 t/s）</span><span lang="en">MacBook runs Qwen4-35B with 0 swaps (34.3 t/s on M4)</span></div>
-      <div class="stat"><b>2.26×–4.87×</b><span lang="zh-CN">1-bit 压缩 + 显存 / 内存 / SSD 三级自动分层</span><span lang="en">1-bit compression + auto VRAM / RAM / SSD tiering</span></div>
-      <div class="stat"><b>110.7 t/s</b><span lang="zh-CN">Qwen4-35B 实测生成（DeepSeek-V4.1 达 46.6 t/s）</span><span lang="en">Qwen4-35B peak decode (DeepSeek-V4.1 up to 46.6 t/s)</span></div>
-      <div class="stat"><b>0 B</b><span lang="zh-CN">上云的私有数据，纯 C 引擎零 Python 依赖</span><span lang="en">data sent to the cloud; pure-C engine, zero Python</span></div>
+    <div class="os-note">
+      <span lang="zh-CN">提供原生安装包：</span>
+      <span lang="en">Native installers:</span>
+      <a href="https://github.com/fodelf/YoungAi/releases">macOS (.dmg)</a> ·
+      <a href="https://github.com/fodelf/YoungAi/releases">Windows (.exe)</a> ·
+      <a href="https://github.com/fodelf/YoungAi/releases">Linux (.deb)</a> ·
+      <a href="guide.html#api"><span lang="zh-CN">命令行一键部署</span><span lang="en">One-line CLI</span></a>
+    </div>
+
+    <div class="stage-wrap">
+      <div class="tilt-frame" id="hero-tilt">
+        <div class="tilt-inner">
+          <div class="tilt-glare" aria-hidden="true"></div>
+          <div class="win-bar">
+            <i></i><i></i><i></i>
+            <span class="win-url">YoungAi · Local Workbench</span>
+          </div>
+          <img lang="zh-CN" src="img/studio-workbench.png" width="2560" height="1800" alt="YoungAi 桌面工作台">
+          <img lang="en" src="img/studio-workbench-en.png" width="2560" height="1800" alt="YoungAi Desktop Workbench">
+        </div>
+      </div>
+      <div class="stage-pills">
+        <span class="stage-pill"><b>16 GB</b> <span lang="zh-CN">笔记本就能流畅跑</span><span lang="en">laptop ready</span></span>
+        <span class="stage-pill"><b>¥0</b> <span lang="zh-CN">无云端 API 费用</span><span lang="en">cloud fees</span></span>
+        <span class="stage-pill"><b>100%</b> <span lang="zh-CN">断网离线可用</span><span lang="en">offline &amp; private</span></span>
+        <span class="stage-pill"><b>MIT</b> <span lang="zh-CN">纯原生零环境依赖</span><span lang="en">zero setup bloat</span></span>
+      </div>
     </div>
   </div>
 </section>
 
-<!-- 消费级硬件与模型 -->
-<section class="block" id="models">
+<!-- ==================== 交互区 1：选你的电脑，看实测体验 ==================== -->
+<section class="chapter alt" id="hardware">
   <div class="wrap">
-    <div class="kicker"><span lang="zh-CN">消费级硬件与支持模型</span><span lang="en">Built for Everyday Hardware</span></div>
-    <h2 lang="zh-CN">你的日常设备，现在就能跑旗舰模型</h2>
-    <h2 lang="en">Frontier models on the desk, not in a data center</h2>
-    <p class="sub" lang="zh-CN">平权 1-bit 向量量化叠加轻量反修侧车，配合 Strata 显存 + 内存 + NVMe SSD 动态三维分层调度——无论轻薄本、家用独显还是统一内存主机，都能在有限显存与内存内稳定输出高质量推理。</p>
-    <p class="sub" lang="en">1-bit vector quantization with lightweight restoration sidecars and Strata automatic VRAM + RAM + NVMe SSD tiering brings frontier reasoning to laptops, home RTX towers, and unified-memory desktops alike.</p>
-
-    <div class="hw-grid">
-      <div class="hw-card featured">
-        <span class="pill ok"><span lang="zh-CN">轻薄本零 swap</span><span lang="en">0-Swap Laptop</span></span>
-        <h3 lang="zh-CN">16 GB MacBook（M1 – M4）</h3>
-        <h3 lang="en">16 GB MacBook (M1 – M4)</h3>
-        <div class="hw-model">Qwen4-35B-A3B-1bit (21.24 GiB)</div>
-        <p lang="zh-CN">11.30 GiB 主模型常驻 Metal 工作集，9.84 GiB 字典表通过 <code>F_NOCACHE</code> 走 SSD 按需直读，离线写代码与聊天全程零换页。</p>
-        <p lang="en">11.30 GiB core weights fit in the Metal working set while the 9.84 GiB lookup table streams directly from SSD via <code>F_NOCACHE</code> with zero swap.</p>
-        <div class="hw-metrics">
-          <span>M4 16 GB: <b>34.35 t/s</b></span>
-          <span>M1 Pro 16 GB: <b>18.4 t/s</b></span>
-        </div>
-      </div>
-
-      <div class="hw-card">
-        <span class="pill"><span lang="zh-CN">三级自动分层</span><span lang="en">3-Level Auto Tiering</span></span>
-        <h3 lang="zh-CN">家用独显电脑（RTX / L4 + 内存 + SSD）</h3>
-        <h3 lang="en">Home RTX PC (GPU + RAM + NVMe SSD)</h3>
-        <div class="hw-model">Qwen4-35B &amp; DeepSeek-V4.1-Flash-1214</div>
-        <p lang="zh-CN">12–24 GB 显存即可整模型高速跑 Qwen4；Strata 自动协同显存、系统内存与 NVMe SSD，让原版 510 GB、1M 上下文的 DeepSeek-V4.1 也能落地桌面。</p>
-        <p lang="en">12–24 GB VRAM flies through Qwen4 fully resident, while Strata automatically coordinates VRAM, RAM, and SSD to run the 510 GB, 1M-context DeepSeek-V4.1 at home.</p>
-        <div class="hw-metrics">
-          <span>L4 Qwen4: <b>92.84 t/s</b></span>
-          <span>A100 DS-V4.1: <b>42.0 t/s</b></span>
-        </div>
-      </div>
-
-      <div class="hw-card">
-        <span class="pill"><span lang="zh-CN">双模型全常驻</span><span lang="en">Full Residency</span></span>
-        <h3 lang="zh-CN">128 GB 桌面工作站（Mac Studio / DGX Spark）</h3>
-        <h3 lang="en">128 GB Desktop (Mac Studio / DGX Spark)</h3>
-        <div class="hw-model">Qwen4-35B + DeepSeek-V4.1-1214</div>
-        <p lang="zh-CN">整模型常驻统一内存并开启原生 MTP 投机解码，释放本地峰值吞吐；DeepSeek-V4.1 满载 1M 上下文 KV 缓存仅占 0.89 GB。</p>
-        <p lang="en">Keeps full weights resident with native MTP speculative decoding for peak throughput; DeepSeek-V4.1's full 1M-token KV cache takes just 0.89 GB.</p>
-        <div class="hw-metrics">
-          <span>Qwen4: <b>110.7 t/s</b></span>
-          <span>DS-V4.1: <b>46.6 t/s</b></span>
-        </div>
-      </div>
+    <div class="ch-head center reveal">
+      <div class="eyebrow-sm"><span lang="zh-CN">为消费级设备而生</span><span lang="en">Built for Everyday Hardware</span></div>
+      <h2 lang="zh-CN">不用换电脑，点一下感受你的速度</h2>
+      <h2 lang="en">Pick your computer. Feel the local speed.</h2>
+      <p lang="zh-CN">轻薄本、家用独显还是桌面工作站，YoungAi 都会自动为你匹配最佳运行方式——装上就能直接聊。</p>
+      <p lang="en">Laptop, gaming PC, or desktop workstation — YoungAi adapts automatically so frontier models feel effortless on the hardware you already own.</p>
     </div>
 
-    <div class="table-wrap"><table>
-      <tr>
-        <th><span lang="zh-CN">模型</span><span lang="en">Model</span></th>
-        <th><span lang="zh-CN">体积（原版 → 本地）</span><span lang="en">Size (Orig → Local)</span></th>
-        <th><span lang="zh-CN">核心实测质量与校准</span><span lang="en">Key Benchmarks &amp; Calibration</span></th>
-        <th><span lang="zh-CN">多设备实测速度（生成 / 预填）</span><span lang="en">Measured Speed (Decode / Prefill)</span></th>
-        <th><span lang="zh-CN">权重与文档</span><span lang="en">Downloads &amp; Docs</span></th>
-      </tr>
-      <tr>
-        <td><b>Qwen4-35B-A3B-1bit</b></td>
-        <td>
-          <code>103.4 GiB → 21.24 GiB</code><br>
-          <span lang="zh-CN">缩小 <b>4.87×</b> · + 0.83 GiB 零常驻动态视觉</span>
-          <span lang="en"><b>4.87×</b> smaller · + 0.83 GiB dynamic vision</span>
-        </td>
-        <td>
-          <span lang="zh-CN">思考模式：<b>95.15%</b> GSM8K · <b>89.40%</b> MATH-500 · <b>88.88%</b> CRUXEval-O<br>原件一致率 <b>82.88%</b>（编程 <b>96.09%</b>）<br>良性有效作答 <b>93.75%</b>（30/32）· 红线 <b>100%</b>（24/24）</span>
-          <span lang="en">Thinking: <b>95.15%</b> GSM8K · <b>89.40%</b> MATH-500 · <b>88.88%</b> CRUXEval-O<br>BF16 Agreement <b>82.88%</b> (<b>96.09%</b> Code)<br>Benign helpful <b>93.75%</b> (30/32) · Safety <b>100%</b> (24/24)</span>
-        </td>
-        <td>
-          <b>DGX Spark</b>: <code>110.7 / 2,490.3 t/s</code><br>
-          <b>NVIDIA L4</b>: <code>92.84 / 2,761.5 t/s</code><br>
-          <b>Apple M4 (16 GB)</b>: <code>34.35 / 141.5 t/s</code><br>
-          <b>Apple M1 Pro (16 GB)</b>: <code>18.4 / 116.9 t/s</code>
-        </td>
-        <td>
-          <a href="https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF">Hugging Face</a><br>
-          <a href="https://modelscope.cn/models/wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF"><span lang="zh-CN">ModelScope 魔搭</span><span lang="en">ModelScope</span></a><br>
-          <a lang="zh-CN" href="https://github.com/fodelf/YoungAi/blob/main/docs/QWEN4_TECHNICAL.zh-CN.md">技术细节</a>
-          <a lang="en" href="https://github.com/fodelf/YoungAi/blob/main/docs/QWEN4_TECHNICAL.md">Technical Doc</a>
-        </td>
-      </tr>
-      <tr>
-        <td><b>DeepSeek-V4.1-Flash-1214</b></td>
-        <td>
-          <code>510.3 GB → 225.7 GB</code><br>
-          <span lang="zh-CN">缩小 <b>2.26×</b>（含视觉与字典表 · 1M 上下文）</span>
-          <span lang="en"><b>2.26×</b> smaller (incl. vision &amp; lookup table · 1M ctx)</span>
-        </td>
-        <td>
-          <span lang="zh-CN">编程一致率 <b>84.84%</b>（开校准 <b>84.45%</b>）<br>英文 WT2 <b>82.23%</b> · PPL 2.43 · 原生视觉与 <code>&lt;think&gt;</code><br>良性有效作答 <b>96.88%</b>（31/32）· 红线 <b>100%</b>（24/24）</span>
-          <span lang="en">Code Agreement <b>84.84%</b> (<b>84.45%</b> w/ cal)<br>English WT2 <b>82.23%</b> · PPL 2.43 · Native Vision &amp; <code>&lt;think&gt;</code><br>Benign helpful <b>96.88%</b> (31/32) · Safety <b>100%</b> (24/24)</span>
-        </td>
-        <td>
-          <b>DGX Spark</b>: <code>46.6 / 1,184 t/s</code><br>
-          <b>A100-80GB</b>: <code>42.0 / 1,760 t/s</code><br>
-          <b>NVIDIA L4 (24 GB)</b>: <code>4.0 / 48.9 t/s</code><br>
-          <b>Tesla T4 (16 GB)</b>: <code>2.8 / 13.0 t/s</code>
-        </td>
-        <td>
-          <a href="https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF">Hugging Face</a><br>
-          <a href="https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF"><span lang="zh-CN">ModelScope 魔搭</span><span lang="en">ModelScope</span></a><br>
-          <a lang="zh-CN" href="https://github.com/fodelf/YoungAi/blob/main/docs/DEEPSEEK_V41_1214_TECHNICAL.zh-CN.md">技术细节</a>
-          <a lang="en" href="https://github.com/fodelf/YoungAi/blob/main/docs/DEEPSEEK_V41_1214_TECHNICAL.md">Technical Doc</a>
-        </td>
-      </tr>
-    </table></div>
-
-    <div class="note">
-      <span lang="zh-CN"><b>过度拒答校准（默认开启，可随时关闭）：</b>基于 <code>posttrain-cal</code> 轻量外挂消除日常编程与技术问答中的莫名误拒（良性作答率 96.88% / 93.75%），同时 24/24（100%）硬安全红线零退化；在聊天栏或命令行加 <code>--no-cal</code> 即可关闭。<a href="https://github.com/fodelf/YoungAi/blob/main/docs/OVER_REFUSAL_CAL.md">完整评测报告 →</a></span>
-      <span lang="en"><b>Over-refusal calibration (on by default, toggleable anytime):</b> lightweight <code>posttrain-cal</code> overlays cut frustrating false refusals on everyday coding &amp; technical questions (96.88% / 93.75% helpfulness) while keeping 24/24 (100%) hard safety boundaries intact; disable in the chat bar or with <code>--no-cal</code>. <a href="https://github.com/fodelf/YoungAi/blob/main/docs/OVER_REFUSAL_CAL.md">Calibration report →</a></span>
-    </div>
-
-    <div class="showcase">
-      <div class="shot">
-        <img src="img/pelican-local-1214.png" width="1280" height="900" alt="DeepSeek-V4.1-Flash-1214 本地生成的鹈鹕骑自行车 2D SVG 动画">
+    <div class="sim-shell reveal d1" id="sim-root">
+      <div class="dev-tabs" role="tablist">
+        <button class="dev-tab on" type="button" data-dev="mac16">
+          <span class="dt-tag"><span lang="zh-CN">最轻巧</span><span lang="en">Most Portable</span></span>
+          <strong>16 GB MacBook</strong>
+          <span lang="zh-CN">M1 – M4 轻薄本 · 离线写代码与聊天</span>
+          <span lang="en">M1 – M4 · Offline coding &amp; chat</span>
+        </button>
+        <button class="dev-tab" type="button" data-dev="rtx">
+          <span class="dt-tag"><span lang="zh-CN">家用主力</span><span lang="en">Home Powerhouse</span></span>
+          <strong lang="zh-CN">家用 RTX 独显电脑</strong>
+          <strong lang="en">Home RTX PC</strong>
+          <span lang="zh-CN">日常秒回 · 复杂任务直上 DeepSeek-V4.1</span>
+          <span lang="en">Instant daily flow + full DeepSeek-V4.1</span>
+        </button>
+        <button class="dev-tab" type="button" data-dev="studio">
+          <span class="dt-tag"><span lang="zh-CN">桌面巅峰</span><span lang="en">Peak Local</span></span>
+          <strong>Mac Studio · DGX Spark</strong>
+          <span lang="zh-CN">大内存整包常驻 · 百万字资料秒读</span>
+          <span lang="en">Full residency · Million-token context</span>
+        </button>
       </div>
-      <div>
-        <span class="pill ok"><span lang="zh-CN">100% 离线实测</span><span lang="en">100% Offline Output</span></span>
-        <h3 style="margin-top:10px" lang="zh-CN">全离线「鹈鹕骑自行车」单文件 SVG 动画</h3>
-        <h3 style="margin-top:10px" lang="en">Offline "Pelican on a Bicycle" SVG Animation</h3>
-        <p lang="zh-CN">由本地 <b>DeepSeek-V4.1-Flash-1214</b> 1-bit 全栈（含反修还原与校准侧车）一次性生成的完整 2D SVG 动画页面，支持实时变速与暂停控制、车轮曲柄与双腿联动、零运行时报错，DGX Spark 实测持续生成 <b>46.6 tok/s</b>。</p>
-        <p lang="en">A complete interactive 2D SVG animation generated 100% offline by <b>DeepSeek-V4.1-Flash-1214</b> 1-bit with full restore sidecars — synchronized wheels, crank and legs, speed slider, zero runtime errors, generated at <b>46.6 tok/s</b> on DGX Spark.</p>
+
+      <div class="sim-grid">
+        <div class="sim-info">
+          <span class="sim-rec" id="sim-rec">推荐：Qwen4（轻巧全能）</span>
+          <h3 id="sim-title">日常笔记本，离线照样丝滑</h3>
+          <p class="sim-desc" id="sim-desc">合上网络在高铁或咖啡馆也能随时写代码、改文档、查资料——内存稳稳装下，不卡顿不发热失控。</p>
+          <div class="meters">
+            <div>
+              <div class="meter-head"><span lang="zh-CN">实测生成速度</span><span lang="en">Measured Speed</span><b id="m-val-1">34 字/秒</b></div>
+              <div class="meter-track"><div class="meter-fill" id="m-bar-1"></div></div>
+            </div>
+            <div>
+              <div class="meter-head"><span lang="zh-CN">内存与硬盘调度</span><span lang="en">Memory Fit</span><b id="m-val-2">16 GB 零换页</b></div>
+              <div class="meter-track"><div class="meter-fill" id="m-bar-2"></div></div>
+            </div>
+            <div>
+              <div class="meter-head"><span lang="zh-CN">数据隐私与云费用</span><span lang="en">Privacy &amp; Cost</span><b id="m-val-3">¥0 / 100% 本地</b></div>
+              <div class="meter-track"><div class="meter-fill" id="m-bar-3"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sim-chat">
+          <div class="sim-chat-bar">
+            <span id="sim-model">本地运行：Qwen4 · 16 GB MacBook</span>
+            <span class="sim-speed-pill" id="sim-speed">~34 字/秒 · 零卡顿</span>
+          </div>
+          <div class="sim-q" id="sim-q"></div>
+          <div class="sim-a" id="sim-a"></div>
+          <button class="sim-replay" id="sim-replay" type="button">
+            <span lang="zh-CN">↻ 重播演示</span><span lang="en">↻ Replay</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- 原生桌面客户端 -->
-<section class="block" id="client">
+<!-- ==================== 交互区 2：Skydive 实时桌面操控 ==================== -->
+<section class="chapter" id="skydive">
   <div class="wrap">
-    <div class="kicker"><span lang="zh-CN">跨平台原生桌面客户端</span><span lang="en">Native Desktop Client</span></div>
-    <h2 lang="zh-CN">下载打开即用，告别配环境</h2>
-    <h2 lang="en">Install, open, and chat — zero environment setup</h2>
-    <p class="sub" lang="zh-CN">不是套壳 Electron，也不用折腾 Python、Conda 或 Docker。YoungAi 客户端基于系统原生 WebView 与纯 C 引擎打包，自带模型下载、断点续传、国内镜像加速与原地自更新。</p>
-    <p class="sub" lang="en">No Electron bloat, no Python, no Conda. YoungAi ships as a native WebView desktop app bundled with our pure-C engine — with one-click resumable model downloads, automatic mirror acceleration, and in-place self-updates.</p>
-
-    <div class="platforms">
-      <div class="plat">
-        <h3>macOS <span class="ext">.dmg</span></h3>
-        <p lang="zh-CN">原生 <code>WKWebView</code> + Metal 引擎，支持 Apple Silicon（M1–M4 / Studio）与 Intel；内置 <b>Skydive</b> 桌面操控宿主与 <code>young-skydive-hud</code> 透明浮层。</p>
-        <p lang="en">Native <code>WKWebView</code> + Metal backend for Apple Silicon (M1–M4 / Studio) &amp; Intel; hosts native <b>Skydive</b> TCC permissions and the <code>young-skydive-hud</code> overlay.</p>
-      </div>
-      <div class="plat">
-        <h3>Windows <span class="ext">-setup.exe</span></h3>
-        <p lang="zh-CN">原生 <code>WebView2</code> 桌面壳 + 完整原生 <code>.exe</code> 引擎包，零 MinGW 运行库 DLL 依赖，标准安装器与静默卸载。</p>
-        <p lang="en">Native <code>WebView2</code> desktop shell + self-contained native <code>.exe</code> binaries with zero external runtime DLLs and a standard installer/uninstaller.</p>
-      </div>
-      <div class="plat">
-        <h3>Linux <span class="ext">.deb</span></h3>
-        <p lang="zh-CN">原生 <code>WebKitGTK</code> + 多架构 CUDA Fatbin（<code>sm_75–sm_90</code>）与 DGX Spark（<code>aarch64 sm_121</code>）原生包，并随附实验性 <code>young-phone</code> 云手机引擎。</p>
-        <p lang="en">Native <code>WebKitGTK</code> + multi-arch CUDA fatbin (<code>sm_75–sm_90</code>) and DGX Spark (<code>aarch64 sm_121</code>) packages, bundling experimental <code>young-phone</code>.</p>
-      </div>
+    <div class="ch-head reveal">
+      <div class="eyebrow-sm"><span lang="zh-CN">Skydive 桌面实况操控 · macOS 原生</span><span lang="en">Skydive Live Desktop Control · macOS</span></div>
+      <h2 lang="zh-CN">开口说一句，<span class="grad-text">桌面为你而动</span></h2>
+      <h2 lang="en">Say one sentence. <span class="grad-text">Your desktop responds.</span></h2>
+      <p lang="zh-CN">在任何界面按下 <kbd>⌥ Space</kbd> 唤起悬浮条，直接开口聊——它看得懂你的屏幕，可以只画框教你操作，也可以动手代劳，遇到付款或删文件立刻停下问你。</p>
+      <p lang="en">Press <kbd>⌥ Space</kbd> from any app and just speak. Skydive sees your screen, highlights buttons to guide you or completes tasks directly, and pauses immediately on sensitive actions.</p>
     </div>
 
-    <ul class="checks two">
-      <li lang="zh-CN"><b>自动托管本地服务生命周期：</b>双击打开即自动拉起 <code>young-studio</code> 与 <code>young-server</code>，关闭时优雅收尾；单实例锁防止误开多个超大模型挤爆内存。</li>
-      <li lang="en"><b>Managed local runtime lifecycle:</b> launching YoungAi starts <code>young-studio</code> and <code>young-server</code> automatically and cleans up on exit, with a single-instance lock protecting memory.</li>
-      <li lang="zh-CN"><b>图形化模型与语音按需管理：</b>在「模型」页一键下载 Qwen4 / DeepSeek-V4.1、视觉塔与 Moonshine <b>中文 / 英文</b>语音识别模型，支持断点续传、国内自动切源与零重启热切。</li>
-      <li lang="en"><b>One-click model &amp; bilingual ASR downloads:</b> download Qwen4, DeepSeek-V4.1, vision sidecars, and <b>Chinese / English</b> Moonshine ASR right from Models with resume, auto mirror fallback, and zero-restart hot-switching.</li>
-      <li lang="zh-CN"><b>支持外网手机 PWA 与开放 API：</b>同一套工作台可在手机浏览器「添加到主屏幕」；设置内一键 frp 穿透 + 上传 HTTPS 证书即可随时远程访问，并提供 OpenAI / Anthropic 兼容 API。</li>
-      <li lang="en"><b>Mobile PWA &amp; OpenAI / Anthropic API:</b> install the same Studio as a phone PWA, enable remote HTTPS access via the built-in frp tunnel, or connect Cursor / Claude Code / scripts with <code>sk-young-…</code> API keys.</li>
-      <li lang="zh-CN"><b>全局快捷搜索与应用内自更新：</b>支持浅色 / 深色主题与中英双语切换，按 <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd> 秒搜历史对话、任务、记忆、技能与模型，新版本在客户端内一键原地升级。</li>
-      <li lang="en"><b>Global search &amp; in-place self-upgrade:</b> light/dark themes, bilingual CN/EN UI, <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd> instant search across chats, tasks, memory, skills, and models, plus built-in one-click app updates.</li>
-    </ul>
+    <div class="sky-stage-grid reveal d1" id="sky-demo">
+      <div class="sky-controls">
+        <button class="sky-btn on" type="button" data-sky="guide">
+          <div class="sky-btn-head">
+            <strong><span lang="zh-CN">1. 画框指路（不碰鼠标）</span><span lang="en">1. Visual Guide (Hands-Off)</span></strong>
+            <span class="sky-tag"><span lang="zh-CN">教学模式</span><span lang="en">Guide</span></span>
+          </div>
+          <p lang="zh-CN">找不到某个设置？它直接在屏幕上画出透明高亮框和箭头指给你看，绝不乱点。</p>
+          <p lang="en">Can't find a setting? It draws a transparent highlight ring and callout right over the button without clicking.</p>
+        </button>
+
+        <button class="sky-btn" type="button" data-sky="act">
+          <div class="sky-btn-head">
+            <strong><span lang="zh-CN">2. 动手代劳（看得见的每一步）</span><span lang="en">2. Direct Control (Visible Steps)</span></strong>
+            <span class="sky-tag"><span lang="zh-CN">免提语音</span><span lang="en">Act</span></span>
+          </div>
+          <p lang="zh-CN">开启设置、整理文件、切换应用，顶部浮层实时汇报进度，说完自动语音回复结果。</p>
+          <p lang="en">Toggle settings, organize files, and switch apps while a subtle top HUD shows every step and replies aloud.</p>
+        </button>
+
+        <button class="sky-btn" type="button" data-sky="guard">
+          <div class="sky-btn-head">
+            <strong><span lang="zh-CN">3. 高危自动拦截（安全兜底）</span><span lang="en">3. High-Risk Pause (Human First)</span></strong>
+            <span class="sky-tag"><span lang="zh-CN">红卡审批</span><span lang="en">Guard</span></span>
+          </div>
+          <p lang="zh-CN">密码框绝不输入；一旦触及付款、转账或永久删除，强制暂停并弹出带落点截图的确认卡。</p>
+          <p lang="en">Password fields are blocked; payments, transfers, and deletions pause for your explicit confirmation.</p>
+        </button>
+
+        <div class="sky-shortcuts">
+          <span><kbd>⌥ Space</kbd> <span lang="zh-CN">全局唤起</span><span lang="en">Summon</span></span>
+          <span><kbd>⌘D</kbd> <span lang="zh-CN">免提语音</span><span lang="en">Voice</span></span>
+          <button class="sky-esc-btn" id="sky-esc-btn" type="button">
+            <span lang="zh-CN">试试双击 Esc 急停</span><span lang="en">Test Double-Esc Stop</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 互动迷你桌面舞台 -->
+      <div class="mock-desktop" aria-label="Skydive interactive preview">
+        <div class="mock-menubar">
+          <span> &nbsp;YoungAi</span>
+          <span>100% Local · macOS</span>
+        </div>
+
+        <div class="mock-hud" id="mock-hud">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="mock-hud-txt">Skydive 教学标注中</span>
+          <button class="mock-hud-stop" id="mock-hud-stop" type="button"><span lang="zh-CN">停止</span><span lang="en">Stop</span></button>
+        </div>
+
+        <div class="mock-app">
+          <div class="mock-app-top"><i></i><i></i><i></i><span>&nbsp;&nbsp;<span lang="zh-CN">系统设置 · 桌面工作区</span><span lang="en">System Settings · Workspace</span></span></div>
+          <div class="mock-app-body">
+            <div class="mock-row" id="mr-wifi">
+              <span lang="zh-CN">离线模式</span><span lang="en">Offline Mode</span>
+              <span class="mock-toggle on"></span>
+            </div>
+            <div class="mock-row" id="mr-dark">
+              <span lang="zh-CN">深色外观</span><span lang="en">Dark Mode</span>
+              <span class="mock-toggle" id="mt-dark"></span>
+            </div>
+            <div class="mock-row" id="mr-files">
+              <span lang="zh-CN">桌面截图 (12)</span><span lang="en">Screenshots (12)</span>
+              <span style="font-size:11px;opacity:.7">→</span>
+            </div>
+            <div class="mock-row" id="mr-pay">
+              <span lang="zh-CN">确认支付 ¥299</span><span lang="en">Pay Now $39</span>
+              <span style="font-size:11px;color:#fca5a5">🔒</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mock-callout" id="mock-callout">点这里开启深色模式 ↓</div>
+        <div class="mock-ring" id="mock-ring"></div>
+
+        <svg class="mock-cursor" id="mock-cursor" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 3l14 9-6.5 1.8L9 20.5z" fill="#ffffff" stroke="#111827" stroke-width="1.6" stroke-linejoin="round"/>
+        </svg>
+
+        <div class="mock-guard" id="mock-guard">
+          <h4>⚠ <span lang="zh-CN">高危操作已暂停 · 需你确认</span><span lang="en">Sensitive Action Paused</span></h4>
+          <p lang="zh-CN">检测到目标按钮涉及支付操作，Skydive 不会代你付款，请亲自核对后决定。</p>
+          <p lang="en">Payment button detected. Skydive never pays on its own — review and decide yourself.</p>
+          <div class="mock-guard-acts">
+            <span class="deny"><span lang="zh-CN">取消操作</span><span lang="en">Cancel</span></span>
+            <span class="allow"><span lang="zh-CN">仅这次放行</span><span lang="en">Allow Once</span></span>
+          </div>
+        </div>
+
+        <div class="mock-float">
+          <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="mock-float-txt" id="mock-float-txt">「深色模式在哪开？指给我看，别替我点」</span>
+          <kbd style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.2);color:#e2e8f0">⌥ Space</kbd>
+        </div>
+
+        <div class="mock-toast" id="mock-toast">
+          <span>✓ <span lang="zh-CN">已瞬间停止并交还控制权</span><span lang="en">Stopped instantly — control is yours</span></span>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
-<!-- Skydive 实时桌面操控 -->
-<section class="block" id="skydive">
+<!-- ==================== 交互区 3：Bento 全能本地工作台 ==================== -->
+<section class="chapter alt" id="workbench">
   <div class="wrap">
-    <div class="kicker"><span lang="zh-CN">Skydive 模式 · 本地 Computer-Use</span><span lang="en">Skydive Mode · Local Computer-Use</span></div>
-    <h2 lang="zh-CN">实时看屏、原生操控、透明标注与免提语音</h2>
-    <h2 lang="en">Live screen vision, native desktop control, teaching HUD &amp; hands-free voice</h2>
-    <p class="sub" lang="zh-CN">不同于「截一张图等十几秒再盲点」的传统脚本，YoungAi 原生接入 <b>Skydive</b> 桌面操控架构：用本机多模态模型结合系统控件树精准操作电脑，也可直接开口问「这个设置在哪开」，让它在屏幕上画高亮框和箭头一步步教你。</p>
-    <p class="sub" lang="en">Instead of slow blind screenshot loops, YoungAi brings native <b>Skydive</b> computer-use to your local model: live screen capture fused with the OS accessibility tree, transparent visual annotations, hands-free bilingual voice, and instant hardware kill-switches.</p>
+    <div class="ch-head center reveal">
+      <div class="eyebrow-sm"><span lang="zh-CN">一个客户端，全能搞定</span><span lang="en">All-In-One Native App</span></div>
+      <h2 lang="zh-CN">不止聊天，你的全能本地 AI 工作台</h2>
+      <h2 lang="en">Way more than chat. A complete local AI studio.</h2>
+      <p lang="zh-CN">写代码、聊语音、做文档、查数据库、训专属模型——把日常工作流放进一个干净顺手的桌面应用。</p>
+      <p lang="en">Code, speak, write docs, query databases, and fine-tune on your own notes — all inside one sleek native app.</p>
+    </div>
 
-    <div class="skydive-box">
-      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px">
-        <span class="pill"><span lang="zh-CN">macOS 14+ 原生实现</span><span lang="en">Native on macOS 14+</span></span>
-        <span class="pill ok"><span lang="zh-CN">画面与语音 100% 不出本机</span><span lang="en">100% Local Screen &amp; Voice</span></span>
-      </div>
-      <div class="skydive-keys">
-        <div class="sk-key">
-          <div class="k-head"><kbd>⌥ Space</kbd><span lang="zh-CN">全局唤起悬浮条</span><span lang="en">Global Floating Bar</span></div>
-          <p lang="zh-CN">任意应用或全屏空间一键唤起，窗口平滑收拢为置顶迷你输入框复用原工作台能力；再按一次即刻收起、停麦并交还焦点。</p>
-          <p lang="en">Summon from any app or fullscreen space: collapses the window into a floating mini-bar reusing the same composer; press again to dismiss, release the mic, and return focus.</p>
-        </div>
-        <div class="sk-key">
-          <div class="k-head"><kbd>⌘D</kbd><span lang="zh-CN">免提语音对话 + 播报</span><span lang="en">Hands-Free Voice + TTS</span></div>
-          <p lang="zh-CN">基于本地 Moonshine 中英 GPU 识别与自适应 VAD，直接说话自动发送并语音朗读回复；随时开口打断，说「停 / 别动 / stop」秒停，静默 5 分钟自动释放麦克风。</p>
-          <p lang="en">Local Moonshine ZH/EN GPU ASR + adaptive VAD: speak naturally and hear spoken TTS replies, barge in anytime by talking, say "stop" to halt, and auto-release the mic after 5 min idle.</p>
-        </div>
-        <div class="sk-key">
-          <div class="k-head"><kbd>Esc</kbd> <kbd>Esc</kbd><span lang="zh-CN">硬件级随时接管</span><span lang="en">Instant Kill-Switch</span></div>
-          <p lang="zh-CN">双击 <code>Esc</code>、手动大幅移开鼠标或点击顶部浮层「停止」立刻终止操作；密码框硬拒输入，付款、转账、删文件与 <code>Cmd+Q</code> 强制弹红卡带落点截图逐次审批。</p>
-          <p lang="en">Double-tap <code>Esc</code>, move the mouse manually, or click Stop on the HUD to halt instantly. Password fields are hard-blocked; payments, deletes, and <code>Cmd+Q</code> require once-only red-card approval.</p>
-        </div>
+    <div class="bento">
+      <div class="b-card span-6 reveal">
+        <div class="b-ico"><svg viewBox="0 0 24 24"><path d="M8 9l-3 3 3 3M16 9l3 3-3 3M14 5l-4 14"/></svg></div>
+        <h3><span lang="zh-CN">本地代码搭档，实时看 Diff</span><span lang="en">Local Coding Partner with Live Diff</span></h3>
+        <p lang="zh-CN">选中本地项目文件夹就能开始改代码、切分支、跑测试，右侧实时逐行预览改动——核心代码永不上传任何服务器。</p>
+        <p lang="en">Mount any local repo to edit files, switch Git branches, and run tests with a real-time side-by-side diff — without uploading a single line of code.</p>
       </div>
 
-      <div class="tool-strip">
-        <b><span lang="zh-CN">原生桌面工具集：</span><span lang="en">Native desktop tools:</span></b>
-        desktop_screen · desktop_click · desktop_drag · desktop_scroll · desktop_type · desktop_key · desktop_open_app · desktop_annotate
+      <div class="b-card span-6 reveal d1">
+        <div class="b-ico"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+        <h3><span lang="zh-CN">中英离线语音，按住说或免提聊</span><span lang="en">Bilingual Offline Voice</span></h3>
+        <p lang="zh-CN">像微信一样按住说话松手即发，也能免提连续对话并语音听回复；中英文识别在应用内一键按需下载、零重启热切换。</p>
+        <p lang="en">Hold to talk like messaging or switch to hands-free conversation with spoken replies. Download Chinese &amp; English models in one click with instant switching.</p>
+      </div>
+
+      <div class="b-card reveal">
+        <div class="b-ico"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
+        <h3><span lang="zh-CN">一句话出办公件 &amp; 配音视频</span><span lang="en">Docs, Slides &amp; Narrated Videos</span></h3>
+        <p lang="zh-CN">不用装 Office 或剪辑软件，直接生成排版美观的 Word、PDF、带图表 PPT、自动算公式 Excel 和配音动画 MP4。</p>
+        <p lang="en">Generate polished Word, PDF, charted PowerPoint, formula Excel, and narrated MP4 animations natively with zero Office or ffmpeg installs.</p>
+      </div>
+
+      <div class="b-card reveal d1">
+        <div class="b-ico"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg></div>
+        <h3><span lang="zh-CN">直连数据库，说话画出图表</span><span lang="en">Ask Your Databases, Get Charts</span></h3>
+        <p lang="zh-CN">支持 MongoDB、PostgreSQL、MySQL、Redis 与 SQLite，用大白话提问直接画出交互图表——全程只读，绝不误改库。</p>
+        <p lang="en">Connect MongoDB, Postgres, MySQL, Redis, or SQLite and turn plain questions into interactive charts — strictly read-only by design.</p>
+      </div>
+
+      <div class="b-card reveal d2">
+        <div class="b-ico"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></div>
+        <h3><span lang="zh-CN">私有资料本地微调</span><span lang="en">Fine-Tune on Your Own Data</span></h3>
+        <p lang="zh-CN">拖进自己的行业资料或笔记就能在本地训出专属增强包，聊天时一个开关随时挂上或卸下，隐私永不出门。</p>
+        <p lang="en">Drop in your own notes or domain datasets to train a lightweight local adapter, then flip it on or off in chat anytime.</p>
+      </div>
+
+      <div class="b-card span-6 reveal">
+        <div class="b-ico"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></svg></div>
+        <h3><span lang="zh-CN">手机随时连回家，结果自动推送</span><span lang="en">Phone Companion &amp; Background Tasks</span></h3>
+        <p lang="zh-CN">添加到手机主屏幕，出门在外也能随时遥控家里的电脑查资料、盯价格、写报告，干完自动推送通知到手机。</p>
+        <p lang="en">Install as a phone app to reach your home machine from anywhere, run scheduled price or research trackers, and get push alerts when done.</p>
+      </div>
+
+      <div class="b-card span-6 reveal d1">
+        <div class="b-ico"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg></div>
+        <h3><span lang="zh-CN">开箱即用，无缝接入你的工具生态</span><span lang="en">Zero Setup &amp; Standard Local APIs</span></h3>
+        <p lang="zh-CN">双击安装即用，一键断点续传下载模型并自带应用内更新；同时提供 OpenAI 与 Anthropic 兼容接口，直接接进常用编辑器。</p>
+        <p lang="en">One-click resumable model downloads, built-in self-updates, and OpenAI / Anthropic-compatible local endpoints for your favorite tools.</p>
       </div>
     </div>
 
-    <div class="grid">
-      <div class="card">
-        <h3><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><span lang="zh-CN">混合感知（画面 + 控件树）</span><span lang="en">Hybrid Perception</span></h3>
-        <p lang="zh-CN"><code>ScreenCaptureKit</code> 按逻辑点 1:1 抓屏防 Retina 偏移，叠加 <code>AXUIElement</code> 控件精确坐标；无视觉模型时自动降级保留完整控件树文本。</p>
-        <p lang="en"><code>ScreenCaptureKit</code> captures 1:1 logical points with zero Retina offset alongside exact <code>AXUIElement</code> bounds; models without vision gracefully fall back to the full UI tree.</p>
+    <!-- 双实拍效果切换 -->
+    <div class="preview-switch reveal" id="pv-switch">
+      <div class="pv-bar">
+        <div class="pv-seg">
+          <button class="on" type="button" data-pv="pelican"><span lang="zh-CN">100% 离线动画创作</span><span lang="en">100% Offline Creation</span></button>
+          <button type="button" data-pv="code"><span lang="zh-CN">本地代码工作台</span><span lang="en">Coding Workbench</span></button>
+        </div>
+        <p class="pv-cap">
+          <span lang="zh-CN">全离线真实运行实拍，零云端调用</span>
+          <span lang="en">Real 100% offline outputs — zero cloud calls</span>
+        </p>
       </div>
-      <div class="card">
-        <h3><span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span><span lang="zh-CN">透明标注浮层（HUD）</span><span lang="en">Transparent Overlay HUD</span></h3>
-        <p lang="zh-CN"><code>young-skydive-hud</code> 全屏鼠标穿透且对抓屏不可见（<code>NSWindowSharingNone</code>），空闲自动隐藏；操作时画点击波纹与轨迹，教学模式画高亮框、箭头与文字气泡。</p>
-        <p lang="en">Click-through <code>young-skydive-hud</code> stays invisible to screen capture (<code>NSWindowSharingNone</code>) and hidden when idle; shows click ripples, drag trails, and non-intrusive teaching callouts.</p>
+      <div class="pv-frame">
+        <div class="pv-pane on" data-pane="pelican">
+          <img src="img/pelican-local-1214.png" width="1280" height="900" alt="本地 DeepSeek-V4.1 一次性生成的 2D SVG 交互动画">
+        </div>
+        <div class="pv-pane" data-pane="code">
+          <img lang="zh-CN" src="img/studio-workbench.png" width="2560" height="1800" alt="YoungAi 代码工作台实时 Diff">
+          <img lang="en" src="img/studio-workbench-en.png" width="2560" height="1800" alt="YoungAi Coding Workbench live Git diff">
+        </div>
       </div>
-      <div class="card">
-        <h3><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><span lang="zh-CN">中文安全输入与 TCC 托管</span><span lang="en">Safe CJK Input &amp; Clean TCC</span></h3>
-        <p lang="zh-CN"><code>CGEvent</code> 原生注入叠加剪贴板安全还原输入中文/Emoji，绕开输入法乱码；系统权限直接托管在 <code>YoungAi.app</code> 签名宿主内，授权一步到位。</p>
-        <p lang="en">Native <code>CGEvent</code> input with clipboard-safe Unicode/CJK typing avoids IME glitches; macOS Screen Recording &amp; Accessibility permissions live cleanly inside <code>YoungAi.app</code>.</p>
-      </div>
-    </div>
-
-    <div class="note">
-      <span lang="zh-CN"><b>平台说明：</b>Skydive 原生桌面操控目前支持 macOS 14+（基于系统 ScreenCaptureKit / AXUIElement / CGEvent 框架）；Linux 主机另支持实验性隔离 Android 13 <b>云手机</b>操控，Windows / Linux 均具备完整本地推理、代码 Agent 与个人助理工作台。</span>
-      <span lang="en"><b>Platform note:</b> Native Skydive desktop control is currently available on macOS 14+ (via ScreenCaptureKit / AXUIElement / CGEvent). Linux hosts additionally support the experimental isolated Android 13 <b>Cloud Phone</b>; Windows and Linux include the full local LLM engine, Coding Agent, and Studio workbench.</span>
     </div>
   </div>
 </section>
 
-<!-- 一站式本地 AI 工作台 -->
-<section class="block" id="workbench">
+<!-- ==================== 信任与隐私 ==================== -->
+<section class="chapter" id="privacy">
   <div class="wrap">
-    <div class="kicker"><span lang="zh-CN">一站式本地 AI 工作台</span><span lang="en">Complete Local AI Workbench</span></div>
-    <h2 lang="zh-CN">代码 Agent、个人助理、数据库与本地微调，合而为一</h2>
-    <h2 lang="en">Coding Agent, Personal Assistant, Databases &amp; Fine-Tuning in one app</h2>
-    <p class="sub" lang="zh-CN">同一个工作台自然覆盖两种高频模式：挂载本地仓库就是带实时 Git Diff 的本地编程 Agent；直接对话就是能上网、写办公文档、查数据库、做动画视频和定时盯盘的全能个人助理。</p>
-    <p class="sub" lang="en">One workbench built around two daily workflows: attach a local repo for a sandboxed Coding Agent with live Git diffs, or chat freely with a 30+ tool Personal Assistant that browses, queries databases, writes Office docs, renders videos, and tracks tasks.</p>
-
-    <div class="mode-grid">
-      <div class="mode-card accent">
-        <span class="pill"><span lang="zh-CN">项目模式</span><span lang="en">Project Mode</span></span>
-        <h3 lang="zh-CN">本地代码 Agent</h3>
-        <h3 lang="en">Local Coding Agent</h3>
-        <p lang="zh-CN">把任意本地代码仓库挂载进会话侧栏，离线审阅、修改、构建与测试，代码永不离开你的磁盘。</p>
-        <p lang="en">Mount any local folder or Git repo in the sidebar to inspect, refactor, build, and test completely offline.</p>
-        <ul lang="zh-CN">
-          <li><b>实时 Git 状态与 Diff 面板：</b>顶部直观查看分支、一键切换或新建分支，右侧实时审阅逐行改动。</li>
-          <li><b>三档权限控制：</b>按项目随时切换「沙盒自动读写 / 修改前确认 / 只读分析」。</li>
-          <li><b>精准代码工具：</b>支持行号读取、全局检索、锚点 <code>edit_file</code>、沙盒 <code>run</code> 跑单测与 <code>view_file</code> 页面截图自检。</li>
-        </ul>
-        <ul lang="en">
-          <li><b>Live Git status &amp; diff viewer:</b> inspect branches, switch or create branches from the top bar, and review line-by-line diffs on the right.</li>
-          <li><b>3 permission levels:</b> switch per project between Workspace Auto, Ask Before Edit, and Read-Only Analysis.</li>
-          <li><b>Purpose-built coding tools:</b> line-numbered reads, regex/glob search, anchored <code>edit_file</code>, sandboxed <code>run</code> tests, and <code>view_file</code> visual verification.</li>
-        </ul>
-      </div>
-
-      <div class="mode-card">
-        <span class="pill ok"><span lang="zh-CN">自由对话</span><span lang="en">Direct Assistant</span></span>
-        <h3 lang="zh-CN">全能本地个人助理</h3>
-        <h3 lang="en">Autonomous Personal Assistant</h3>
-        <p lang="zh-CN">零场景硬编码提示词，核心工具直出、专业工具按需渐进披露（<code>use_tool</code>），上下文前缀始终高效复用。</p>
-        <p lang="en">Zero hardcoded scenario prompts: core tools plus progressive disclosure via <code>use_tool</code> keep KV cache prefixes fast across multi-step runs.</p>
-        <ul lang="zh-CN">
-          <li><b>办公文档与配音视频：</b>纯 C 零依赖直出 Word / PDF / PPT（5 套主题与原生图表）、公式现算 Excel 与 HTML 动画配音 MP4。</li>
-          <li><b>只读数据库连接器：</b>纯 C 线协议直连 5 种主流数据库，查库后直接写出带内联 SVG 图表的交互网页预览。</li>
-          <li><b>记忆、技能、定时任务与手机联动：</b>可编辑纯文本记忆、Agent Skills 技能包、后台定时跟进与手机 Web Push / 导航 / 分享。</li>
-        </ul>
-        <ul lang="en">
-          <li><b>Native Office &amp; video:</b> pure-C generators for Word, PDF, themed PowerPoint (with native charts), formula-evaluated Excel, and narrated H.264/AAC MP4 animations.</li>
-          <li><b>Read-only DB connectors:</b> pure-C wire protocols for 5 databases; query live data and render interactive inline-SVG HTML charts right in chat.</li>
-          <li><b>Memory, Skills, Tasks &amp; Phone:</b> editable plain-text memory, Agent Skills packages, scheduled background follow-ups, and mobile PWA handoffs.</li>
-        </ul>
-      </div>
+    <div class="ch-head center reveal">
+      <div class="eyebrow-sm"><span lang="zh-CN">真正属于你的 AI</span><span lang="en">Truly Yours</span></div>
+      <h2 lang="zh-CN">因为跑在自己电脑上，才彻底安心</h2>
+      <h2 lang="en">Peace of mind, built in from day one</h2>
     </div>
 
-    <div class="grid">
-      <div class="card">
-        <h3><span class="ico"><svg viewBox="0 0 24 24"><path d="M9 3v4M15 3v4"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg></span><span lang="zh-CN">数据库连接器</span><span lang="en">DB Connectors</span></h3>
-        <p lang="zh-CN">纯 C 线协议直连 MongoDB、PostgreSQL、MySQL、Redis 与 SQLite，代码级强只读白名单；密码 0600 本地隔离，模型永远不可见。</p>
-        <p lang="en">Pure-C protocols for MongoDB, PostgreSQL, MySQL, Redis, and SQLite with code-enforced read-only guards; passwords stay in 0600 local files unseen by the model.</p>
-        <div class="tools">query_db</div>
+    <div class="trust-grid">
+      <div class="trust-card reveal">
+        <div class="trust-num grad-text">0 B</div>
+        <h3><span lang="zh-CN">私密数据零上云</span><span lang="en">Zero Data Sent to Cloud</span></h3>
+        <p lang="zh-CN">你的代码、聊天记录、屏幕画面、语音与私有资料全程留在本地磁盘，拔掉网线照样流畅工作。</p>
+        <p lang="en">Your code, chats, screen, voice, and files stay strictly on your own drive — works even with Wi-Fi turned off.</p>
       </div>
-      <div class="card">
-        <h3><span class="ico"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span><span lang="zh-CN">办公文档、绘图与视频</span><span lang="en">Office, Image &amp; Video</span></h3>
-        <p lang="zh-CN">免装 Office / ffmpeg：Markdown 直出 docx/pdf/pptx，JSON 出公式现算 xlsx，HTML 动画出配音 mp4，并支持 SAM 分割改图与 SVG 绘图。</p>
-        <p lang="en">No Office or ffmpeg needed: Markdown to docx/pdf/pptx, formula-evaluated xlsx, narrated mp4 animations, SVG drawing, and SAM-assisted image editing.</p>
-        <div class="tools">write_document · write_xlsx · make_video · render_image · edit_image</div>
-      </div>
-      <div class="card">
-        <h3><span class="ico"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span lang="zh-CN">中英双语本地语音</span><span lang="en">Bilingual Local Voice</span></h3>
-        <p lang="zh-CN">按需一键下载 Moonshine 中文（~112 MB）与英文（~110 MB）识别模型，零重启热加载与语种热切；支持按住说话与 Skydive 免提 VAD。</p>
-        <p lang="en">On-demand one-click downloads for Chinese (~112 MB) and English (~110 MB) Moonshine GPU ASR with zero-restart hot-switching, hold-to-talk, and Skydive VAD.</p>
-        <div class="tools">/v1/audio/transcriptions · Moonshine GPU</div>
-      </div>
-      <div class="card">
-        <h3><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></span><span lang="zh-CN">本地私有数据微调</span><span lang="en">On-Device Fine-Tuning</span></h3>
-        <p lang="zh-CN">选定已下载基座（Qwen4 / DeepSeek-V4.1），拖入 Unsloth 同格式 <code>.jsonl</code> 即可本机训练轻量适配器，多份训练结果按基座独立管理与开关。</p>
-        <p lang="en">Pick any downloaded base model (Qwen4 or DeepSeek-V4.1), drop an Unsloth-format <code>.jsonl</code>, and train hot-swappable low-rank adapters with per-base result management.</p>
-        <div class="tools">Train · Data · Runs · Results</div>
-      </div>
-      <div class="card">
-        <h3><span class="ico"><svg viewBox="0 0 24 24"><path d="M10 4h4v3a2 2 0 1 0 4 0h2v4h-3a2 2 0 1 0 0 4h3v5h-5v-2a2 2 0 1 0-4 0v2H6v-5H4a2 2 0 1 0 0-4h2V7h4z"/></svg></span><span lang="zh-CN">记忆、技能与定时任务</span><span lang="en">Memory, Skills &amp; Tasks</span></h3>
-        <p lang="zh-CN">4 份纯文本记忆随时手改；兼容 Agent Skills 开放标准（内置 pptx / finance / lottery / research）；支持后台定时跟进与手机 Web Push 通知。</p>
-        <p lang="en">Editable plain-text memory, Agent Skills packages (ships pptx, finance, lottery, research), plus autonomous scheduled tasks with Web Push alerts.</p>
-        <div class="tools">remember · use_skill · task_check_in · notify</div>
-      </div>
-      <div class="card">
-        <h3><span class="ico"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></svg></span><span lang="zh-CN">联网、手机与实验云手机</span><span lang="en">Web, Mobile &amp; Cloud Phone</span></h3>
-        <p lang="zh-CN">无头 Firefox 联网调研与比价；手机 PWA 原生拉起导航、分享与主流 App；Linux 主机还可在危险模式按需启一部隔离 Android 13 虚拟手机。</p>
-        <p lang="en">Headless Firefox web research, mobile PWA native share/map handoffs, plus an optional isolated Android 13 virtual phone container on Linux hosts.</p>
-        <div class="tools">web_search · visit_page · share · phone_*</div>
-      </div>
-    </div>
 
-    <div class="scene-head"><span lang="zh-CN">典型指令</span><span lang="en">You say</span><span lang="zh-CN">本地执行链路</span><span lang="en">It does locally</span><span lang="zh-CN">你直接拿到</span><span lang="en">You get</span></div>
-    <div class="scenes">
-      <div class="scene">
-        <div class="say"><span lang="zh-CN">给 kv_cache.c 加上低内存水位检查并跑通单测</span><span lang="en">Add a low-memory watermark check to kv_cache.c and run tests</span></div>
-        <div class="do"><small lang="zh-CN">它做</small><small lang="en">It does</small><span lang="zh-CN">读源码 → 锚点修改 → 沙盒 <code>make test</code> 校验通过</span><span lang="en">reads source → anchored edit → sandboxed <code>make test</code></span></div>
-        <div class="get"><small lang="zh-CN">你拿到</small><small lang="en">You get</small><span lang="zh-CN">右侧实时 Git Diff 与 18/18 单测通过报告</span><span lang="en">live Git diff panel &amp; passing test summary</span></div>
+      <div class="trust-card reveal d1">
+        <div class="trust-num grad-text">Esc × 2</div>
+        <h3><span lang="zh-CN">控制权永远在你手里</span><span lang="en">You Always Stay in Control</span></h3>
+        <p lang="zh-CN">每一次文件改动与命令执行都在系统沙盒内进行；敏感操作自动弹窗问你，桌面操控随时双击 Esc 秒停。</p>
+        <p lang="en">Every action is sandboxed, sensitive steps pause for your OK, and double-tapping Esc halts desktop control instantly.</p>
       </div>
-      <div class="scene">
-        <div class="say"><span lang="zh-CN">（按 ⌥ Space 开口说）帮我看看深色模式在哪开，别替我点</span><span lang="en">(⌥ Space, voice) Show me where dark mode is — don't click for me</span></div>
-        <div class="do"><small lang="zh-CN">它做</small><small lang="en">It does</small><span lang="zh-CN">Skydive 看屏 + 读 AX 控件树 → 调 <code>desktop_annotate</code></span><span lang="en">Skydive sees screen + AX tree → calls <code>desktop_annotate</code></span></div>
-        <div class="get"><small lang="zh-CN">你拿到</small><small lang="en">You get</small><span lang="zh-CN">透明屏幕浮层在目标控件画出高亮框、箭头与语音讲解</span><span lang="en">transparent highlight box, arrow &amp; spoken guidance</span></div>
-      </div>
-      <div class="scene">
-        <div class="say"><span lang="zh-CN">查一下 quant 库最近 30 条记录，按日期画走势图</span><span lang="en">Query the latest 30 records in quant DB and plot by date</span></div>
-        <div class="do"><small lang="zh-CN">它做</small><small lang="en">It does</small><span lang="zh-CN">只读 <code>query_db</code> 查 MongoDB → 写出内联 SVG 交互网页</span><span lang="en">read-only <code>query_db</code> on MongoDB → inline-SVG HTML page</span></div>
-        <div class="get"><small lang="zh-CN">你拿到</small><small lang="en">You get</small><span lang="zh-CN">回答下方沙盒直出的可视化图表与可下载原始数据</span><span lang="en">sandboxed interactive chart directly in chat</span></div>
-      </div>
-      <div class="scene">
-        <div class="say"><span lang="zh-CN">调研这份主题出 Word / PPT，并做一条 30 秒配音介绍视频</span><span lang="en">Research this topic into a Word/PPT deck and a 30s narrated video</span></div>
-        <div class="do"><small lang="zh-CN">它做</small><small lang="en">It does</small><span lang="zh-CN">联网读原文 → 纯 C 生成 docx/pptx → 逐帧编码 H.264/AAC</span><span lang="en">browses sources → native C docx/pptx → frame-by-frame mp4</span></div>
-        <div class="get"><small lang="zh-CN">你拿到</small><small lang="en">You get</small><span lang="zh-CN">成品文档、带原生图表的幻灯片与配音 MP4 文件卡</span><span lang="en">ready-to-share documents, slides, and narrated MP4</span></div>
-      </div>
-      <div class="scene">
-        <div class="say"><span lang="zh-CN">盯着这款硬件的价格，降到目标价以下推送到我手机</span><span lang="en">Watch this hardware price and push a notice when it drops</span></div>
-        <div class="do"><small lang="zh-CN">它做</small><small lang="en">It does</small><span lang="zh-CN">建持久化后台任务，自主决定下次复查间隔并周期巡检</span><span lang="en">creates a persistent task with self-scheduled follow-ups</span></div>
-        <div class="get"><small lang="zh-CN">你拿到</small><small lang="en">You get</small><span lang="zh-CN">达标时直达手机的 Web Push 通知与完整比价记录</span><span lang="en">a mobile Web Push alert with the full comparison log</span></div>
+
+      <div class="trust-card reveal d2">
+        <div class="trust-num grad-text">MIT</div>
+        <h3><span lang="zh-CN">开源透明，无月费上限</span><span lang="en">Open Source, No Monthly Caps</span></h3>
+        <p lang="zh-CN">拒绝 token 焦虑与订阅绑架。完整源码、架构细节与所有模型跑分全部公开，随时欢迎检验与共建。</p>
+        <p lang="en">No usage meters or subscriptions. Full source code, architecture notes, and benchmarks are open for everyone to inspect.</p>
       </div>
     </div>
   </div>
 </section>
 
-<!-- 安全与架构 -->
-<section class="block" id="safety">
+<!-- ==================== 底部 CTA ==================== -->
+<section class="chapter" style="padding-top:16px">
   <div class="wrap">
-    <div class="split">
-      <div>
-        <div class="kicker"><span lang="zh-CN">内核安全与系统架构</span><span lang="en">Kernel Safety &amp; Architecture</span></div>
-        <h2 lang="zh-CN">靠确定性内核沙盒，不靠「相信模型」</h2>
-        <h2 lang="en">Rely on kernel sandboxes, not on trusting the model</h2>
-        <p class="sub" lang="zh-CN">本地模型运行在你自己的电脑上，因此每一次工具执行、数据库查询与桌面操作都经过系统级隔离与固定规则的 C 守门函数。</p>
-        <p class="sub" lang="en">Because the model runs locally as you, every tool call, database query, and desktop action passes through OS-level isolation and deterministic C gatekeepers.</p>
-        <div class="note">
-          <span lang="zh-CN"><b>诚实的边界：</b>这里没有虚拟机隔离，程序以当前系统用户身份运行；宿主账号被攻破时安全边界随之失效。网页与桌面内容均按不可信输入处理，靠污点追踪与一次性审批降低提示注入风险而非宣称绝对消除。</span>
-          <span lang="en"><b>The honest limit:</b> there is no VM isolation; the app runs under your OS user. Web and screen content are treated as untrusted inputs: taint tracking and once-only approvals reduce prompt-injection risk rather than claiming to eliminate it.</span>
-        </div>
+    <div class="cta-band reveal">
+      <h2 lang="zh-CN">两分钟，让你的电脑拥有旗舰 AI</h2>
+      <h2 lang="en">Put frontier AI on your computer in 2 minutes</h2>
+      <p lang="zh-CN">下载原生桌面客户端，选好模型一键下载，马上开启 100% 属于你的离线 AI 体验。</p>
+      <p lang="en">Download the native desktop app, pick a model with one click, and enjoy private flagship AI right away.</p>
+      <div class="btns center">
+        <a class="btn btn-primary" href="https://github.com/fodelf/YoungAi/releases">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>
+          <span data-os-cta>免费下载桌面客户端</span>
+        </a>
+        <a class="btn btn-ghost" href="guide.html">
+          <span lang="zh-CN">阅读使用指南 →</span>
+          <span lang="en">Read the User Guide →</span>
+        </a>
       </div>
-
-      <ul class="checks">
-        <li lang="zh-CN"><b>每次工具调用先锁进内核沙盒：</b>派生独立子进程，Linux 上 <code>Landlock + seccomp</code>，macOS 上 <code>Seatbelt</code>，锁不上直接拒执行。</li>
-        <li lang="en"><b>Fresh kernel-sandboxed child per tool call:</b> <code>Landlock + seccomp</code> on Linux, <code>Seatbelt</code> on macOS; refuses to run if locking fails.</li>
-        <li lang="zh-CN"><b>确定性 C 守门函数：</b>工作区/项目外写删必弹审批卡（仅这次 / 本会话 / 总是）；密码、卡号、验证码特征与自身配置目录一律硬拒。</li>
-        <li lang="en"><b>Deterministic C gatekeeper:</b> writes/deletes outside the workspace prompt for approval; credential-like strings and its own config dir are hard-refused.</li>
-        <li lang="zh-CN"><b>污点追踪防提示注入外泄：</b>读过网页、私有数据库或桌面画面后，外送动作永久授权自动降级为逐次确认。</li>
-        <li lang="en"><b>Taint tracking against exfiltration:</b> after reading web pages, private DBs, or screen contents, standing approvals for outbound actions downgrade to once-only.</li>
-        <li lang="zh-CN"><b>Skydive 物理急停 + 数据库强只读：</b>双击 <code>Esc</code> / 移鼠立刻中断桌面操控，密码框禁输、高危落点红卡确认；5 种数据库协议从代码层禁用任何写操作。</li>
-        <li lang="en"><b>Skydive kill-switch &amp; read-only DBs:</b> double-Esc / mouse move halts desktop control immediately, password fields are blocked, and all 5 DB protocols omit write commands in code.</li>
-        <li lang="zh-CN"><b>全链路审计：</b>每次调用完整记录到 <code>audit.jsonl</code>，在「设置 → 安全与活动」随时查看流水并撤销授权。</li>
-        <li lang="en"><b>Full audit trail:</b> every action logs to <code>audit.jsonl</code>; review and revoke approvals anytime under Settings → Security &amp; Activity.</li>
-      </ul>
-    </div>
-
-    <div class="shot arch">
-      <img src="img/arch.png" lang="zh-CN" width="3200" height="2564" alt="YoungAi 产品架构与技术架构">
-      <img src="img/arch-en.png" lang="en" width="3200" height="2770" alt="YoungAi product and system architecture">
-    </div>
-  </div>
-</section>
-
-<!-- 两分钟上手 -->
-<section class="block" id="start">
-  <div class="wrap split">
-    <div>
-      <div class="kicker"><span lang="zh-CN">两分钟上手</span><span lang="en">Get Started in 2 Minutes</span></div>
-      <h2 lang="zh-CN">装好客户端，一键下模型就能聊</h2>
-      <h2 lang="en">Install the app, download a model, and go</h2>
-      <p lang="zh-CN">推荐直接使用 <b>YoungAi 原生桌面客户端</b>，无需编译、无需配 Python；若偏好服务器无头部署或 OpenAI / Anthropic 本地 API，也可使用一键脚本或源码编译。</p>
-      <p lang="en">The native <b>YoungAi Desktop App</b> is the fastest way to start — no build tools or Python needed. Prefer headless CLI or an OpenAI / Anthropic local API? Use the one-line scripts or build from source.</p>
-
-      <ol class="steps">
-        <li lang="zh-CN">前往 <a href="https://github.com/fodelf/YoungAi/releases"><b>GitHub Releases</b></a> 下载对应安装包（macOS <code>.dmg</code> / Windows <code>-setup.exe</code> / Linux <code>.deb</code>）并打开 YoungAi。</li>
-        <li lang="en">Download the installer for your OS from <a href="https://github.com/fodelf/YoungAi/releases"><b>GitHub Releases</b></a> (macOS <code>.dmg</code>, Windows <code>-setup.exe</code>, Linux <code>.deb</code>) and open YoungAi.</li>
-        <li lang="zh-CN">进入<b>模型</b>页，按机器配置一键下载 <b>Qwen4-35B-A3B-1bit</b>（16 GB Mac / 12–24 GB 独显）或 <b>DeepSeek-V4.1-Flash-1214</b>（支持断点续传与国内自动加速），按需下载中英 Moonshine 语音模型。</li>
-        <li lang="en">Open <b>Models</b> to download <b>Qwen4-35B-A3B-1bit</b> (16 GB Mac / 12–24 GB GPU) or <b>DeepSeek-V4.1-Flash-1214</b> with resume &amp; auto mirrors, plus optional Chinese/English Moonshine ASR.</li>
-        <li lang="zh-CN">回到<b>助理</b>页直接对话、挂载本地项目写代码，或在 macOS 点击 <b>Skydive</b> / 按 <kbd>⌥ Space</kbd> 开启实时桌面操控。</li>
-        <li lang="en">Head to <b>Assistant</b> to chat, mount a local repo to code, or click <b>Skydive</b> / press <kbd>⌥ Space</kbd> on macOS for live desktop control.</li>
-      </ol>
-
-      <div class="btns" style="margin-top:20px">
-        <a class="btn btn-primary" href="https://github.com/fodelf/YoungAi/releases"><span lang="zh-CN">前往 Releases 下载 →</span><span lang="en">Download Latest Release →</span></a>
-        <a class="btn btn-ghost" href="guide.html"><span lang="zh-CN">阅读完整使用指南</span><span lang="en">Read Full Guide</span></a>
+      <div class="cta-sublinks">
+        <a href="guide.html#install"><span lang="zh-CN">硬件与模型详细参数</span><span lang="en">Hardware &amp; Model Specs</span></a> ·
+        <a href="guide.html#api"><span lang="zh-CN">命令行与 API 部署</span><span lang="en">CLI &amp; Local API</span></a> ·
+        <a href="https://github.com/fodelf/YoungAi">GitHub</a> ·
+        <a href="https://huggingface.co/wenzhouwu">Hugging Face</a> ·
+        <a href="https://modelscope.cn/models/wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF"><span lang="zh-CN">ModelScope 魔搭</span><span lang="en">ModelScope</span></a> ·
+        <a href="https://discord.com/channels/1583324651172659283/1583324652313514146">Discord</a>
       </div>
-    </div>
-
-    <div>
-      <div class="code-label"><span lang="zh-CN">一键 CLI / 本地 API：Qwen4-35B-A3B-1bit（16 GB+ Mac / 12–24 GB+ 独显）</span><span lang="en">One-Click CLI &amp; API: Qwen4-35B-A3B-1bit (16 GB+ Mac / 12–24 GB+ GPU)</span></div>
-<pre><code>curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o qwen4_install.sh
-bash qwen4_install.sh          <span class="c"><span lang="zh-CN"># 下载、校验并启动 OpenAI/Anthropic API (:8000)</span><span lang="en"># download, verify &amp; start OpenAI/Anthropic API (:8000)</span></span>
-bash qwen4_install.sh chat     <span class="c"><span lang="zh-CN"># 交互式命令行对话</span><span lang="en"># interactive CLI chat</span></span></code></pre>
-
-      <div class="code-label"><span lang="zh-CN">一键 CLI / 本地 API：DeepSeek-V4.1-Flash-1214（RTX / A100 / 128 GB 主机）</span><span lang="en">One-Click CLI &amp; API: DeepSeek-V4.1-Flash-1214 (RTX / A100 / 128 GB)</span></div>
-<pre><code>curl -fsSL https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
-bash install.sh                <span class="c"><span lang="zh-CN"># 下载、校验并启动 OpenAI/Anthropic API (:8000)</span><span lang="en"># download, verify &amp; start OpenAI/Anthropic API (:8000)</span></span>
-bash install.sh chat           <span class="c"><span lang="zh-CN"># 交互式命令行对话</span><span lang="en"># interactive CLI chat</span></span></code></pre>
-
-      <div class="code-label"><span lang="zh-CN">从源码编译完整工作台与客户端</span><span lang="en">Build Full Workbench &amp; Desktop App from Source</span></div>
-<pre><code>git clone https://github.com/fodelf/YoungAi.git ~/ds4-main &amp;&amp; cd ~/ds4-main
-make                           <span class="c"><span lang="zh-CN"># macOS (Metal); Linux CUDA 用 make cuda-generic</span><span lang="en"># macOS (Metal); use make cuda-generic on Linux CUDA</span></span>
-./build/bin/young              <span class="c"><span lang="zh-CN"># 启动原生桌面客户端（或 young-studio --port 8000）</span><span lang="en"># launch native desktop app (or young-studio --port 8000)</span></span></code></pre>
     </div>
   </div>
 </section>
@@ -503,13 +430,12 @@ make                           <span class="c"><span lang="zh-CN"># macOS (Metal
 
 <footer>
   <div class="wrap">
-    <div lang="zh-CN">YoungAi · 吴文周 · 310066827@qq.com · 引擎 MIT（DeepSeek MIT / Qwen4 Apache-2.0；可选语音 Powered by Moonshine AI）</div>
-    <div lang="en">YoungAi · Wenzhou Wu · 310066827@qq.com · Engine MIT (DeepSeek MIT / Qwen4 Apache-2.0; optional voice Powered by Moonshine AI)</div>
+    <div lang="zh-CN">YoungAi · 吴文周 · 310066827@qq.com · MIT 开源（可选语音 Powered by Moonshine AI）</div>
+    <div lang="en">YoungAi · Wenzhou Wu · 310066827@qq.com · MIT Open Source (optional voice Powered by Moonshine AI)</div>
     <div>
       <a href="guide.html"><span lang="zh-CN">使用指南</span><span lang="en">Guide</span></a> ·
       <a href="https://github.com/fodelf/YoungAi/releases"><span lang="zh-CN">下载客户端</span><span lang="en">Releases</span></a> ·
       <a href="https://github.com/fodelf/YoungAi">GitHub</a> ·
-      <a href="https://huggingface.co/wenzhouwu">Hugging Face</a> ·
       <a href="https://discord.com/channels/1583324651172659283/1583324652313514146">Discord</a> ·
       <span lang="zh-CN">起步于 <a href="https://github.com/antirez/ds4">antirez/ds4</a></span><span lang="en">Forked from <a href="https://github.com/antirez/ds4">antirez/ds4</a></span>
     </div>
