@@ -29,6 +29,16 @@ if [[ " $ACTUAL_LIPO " != *" $EXP_LIPO "* ]]; then
     echo "架构不匹配: young 是 '$ACTUAL_LIPO', 期望 '$EXP_LIPO'" >&2
     exit 1
 fi
+for bin in young young-studio young-server young-cli young-skydive-hud young-seg; do
+    [ -x "$BIN/$bin" ] || continue
+    [[ " $(lipo -archs "$BIN/$bin" 2>/dev/null || true) " == *" $EXP_LIPO "* ]] || continue
+    MINOS="$(otool -l "$BIN/$bin" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f && /minos/{print $2; exit}')"
+    MINOS_MAJ="${MINOS%%.*}"
+    if [ -n "$MINOS_MAJ" ] && [ "$MINOS_MAJ" -gt 13 ] 2>/dev/null; then
+        echo "macOS 最低系统版本不兼容: $BIN/$bin minos=$MINOS (要求 <= 13.0，请使用 -mmacosx-version-min=13.0 重新编译)" >&2
+        exit 1
+    fi
+done
 
 ICON_MASTER="$WORK/icon_1024.png"
 if command -v swift >/dev/null 2>&1 && swift - client/web/icon-512.png "$ICON_MASTER" >/dev/null 2>&1 <<'SWIFT'

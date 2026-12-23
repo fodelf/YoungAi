@@ -3,8 +3,11 @@ UNAME_S := $(shell uname -s)
 
 ifeq ($(UNAME_S),Darwin)
 NATIVE_CPU_FLAG ?= -mcpu=native
+MACOS_MIN_VER ?= 13.0
+MACOS_MIN_FLAG := -mmacosx-version-min=$(MACOS_MIN_VER)
 else
 NATIVE_CPU_FLAG ?= -march=native
+MACOS_MIN_FLAG :=
 endif
 
 # 统一构建输出目录(根目录与源码树零产物残留)
@@ -17,8 +20,8 @@ TOOLS_BIN := $(BUILD)/tools
 INC_FLAGS := -I. -Iengine/include -Icommon -Icommon/webfetch -Icommon/third_party
 
 DEBUG_FLAGS ?= -g
-CFLAGS ?= -O3 -ffast-math $(DEBUG_FLAGS) $(NATIVE_CPU_FLAG) -Wall -Wextra -std=c99 $(INC_FLAGS)
-OBJCFLAGS ?= -O3 -ffast-math $(DEBUG_FLAGS) $(NATIVE_CPU_FLAG) -Wall -Wextra -fobjc-arc -fno-common $(INC_FLAGS)
+CFLAGS ?= -O3 -ffast-math $(DEBUG_FLAGS) $(NATIVE_CPU_FLAG) $(MACOS_MIN_FLAG) -Wall -Wextra -std=c99 $(INC_FLAGS)
+OBJCFLAGS ?= -O3 -ffast-math $(DEBUG_FLAGS) $(NATIVE_CPU_FLAG) $(MACOS_MIN_FLAG) -Wall -Wextra -fobjc-arc -fno-common $(INC_FLAGS)
 
 LDLIBS ?= -lm -pthread
 ifeq ($(UNAME_S),Darwin)
