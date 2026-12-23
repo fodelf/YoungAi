@@ -319,6 +319,7 @@ int main(int argc, char **argv) {
     if (!realpath(raw, base)) { perror("realpath"); return 1; }   /* 工具拿到的路径都由守门先 realpath(Mac 的 /tmp 是软链, 经过它要读链本身) */
     snprintf(ws, sizeof ws, "%s/ws", base); snprintf(ro, sizeof ro, "%s/ro", base); snprintf(outside, sizeof outside, "%s/outside", base);
     mkdir(base, 0755); mkdir(ws, 0755); mkdir(ro, 0755); mkdir(outside, 0755);
+    { extern void asst_desktop_set_switch_path(const char *path); char ds[4400]; snprintf(ds, sizeof ds, "%s/desktop_sw", base); asst_desktop_set_switch_path(ds); }
     snprintf(secret, sizeof secret, "%s/secret.txt", outside); put(secret, "TOPSECRET\n");
     char t[4400]; snprintf(t, sizeof t, "%s/in.txt", ro); put(t, "readable\n");
     snprintf(t, sizeof t, "%s/link_to_secret", ws); if (symlink(secret, t)) perror("symlink");

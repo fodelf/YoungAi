@@ -22,6 +22,11 @@ static EventHandlerRef g_hk_handler;
 static char g_hk_combo[32] = "opt+space";
 static bool g_hk_ok;
 static char g_hk_err[128];
+static id g_esc_mon;
+static NSTimeInterval g_esc_t0;
+
+extern void ds4_mac_skydive_host_start(void);
+extern void ds4_mac_skydive_host_stop(void);
 
 static void notify_hotkey_status(void) {
     WKWebView *wv = g_wv;
@@ -137,12 +142,30 @@ static void register_hotkey(const char *combo) {
 void ds4_mac_skydive_attach(NSWindow *win, WKWebView *wv) {
     g_win = win;
     g_wv = wv;
+    ds4_mac_skydive_host_start();
     register_hotkey(g_hk_combo);
+    if (!g_esc_mon) {
+        g_esc_mon = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^(NSEvent *ev) {
+            if (ev.keyCode != 53 /* Escape */) return;
+            NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+            if (now - g_esc_t0 <= 0.55) {
+                g_esc_t0 = 0;
+                WKWebView *v = g_wv;
+                if (v) dispatch_async(dispatch_get_main_queue(), ^{
+                    [v evaluateJavaScript:@"window.__skydiveAbort && window.__skydiveAbort('double_esc');" completionHandler:nil];
+                });
+            } else {
+                g_esc_t0 = now;
+            }
+        }];
+    }
 }
 
 void ds4_mac_skydive_detach(void) {
+    if (g_esc_mon) { [NSEvent removeMonitor:g_esc_mon]; g_esc_mon = nil; }
     if (g_hk_ref) { UnregisterEventHotKey(g_hk_ref); g_hk_ref = NULL; }
     if (g_hk_handler) { RemoveEventHandler(g_hk_handler); g_hk_handler = NULL; }
+    ds4_mac_skydive_host_stop();
     g_win = nil;
     g_wv = nil;
     g_floating = false;

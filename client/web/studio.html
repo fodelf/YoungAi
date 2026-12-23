@@ -401,52 +401,44 @@
   .c-pill .cp-chev { width: 12px; height: 12px; opacity: .7; }
   .c-pill span:not(.cp-ic) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .c-pill[hidden] { display: none; }
-  .c-pill.sk-on { background: var(--accent-soft); color: var(--accent-2); font-weight: 600; }
-  .c-pill .sk-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
-  .c-pill.sk-on .sk-dot { background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,.22); animation: pulse 1.6s infinite; }
-  .c-pill.sk-warn .sk-dot { background: var(--warn); }
-  .sk-bar { max-width: clamp(760px, 82%, 1120px); margin: 0 auto 8px; display: none; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; border: 1px solid var(--accent-line); background: var(--panel); box-shadow: var(--shadow-sm); font-size: 12px; }
-  .sk-bar.on { display: flex; flex-wrap: wrap; }
-  .sk-thumb { width: 64px; height: 40px; border-radius: 6px; object-fit: cover; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; flex: none; }
-  .sk-info { flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
-  .sk-info b { font-size: 12.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sk-info span { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sk-acts { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .sk-acts button { font-size: 11.5px; padding: 4px 8px; border-radius: 7px; }
-  .sk-acts button.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-2); font-weight: 600; }
-  .sk-acts button.warn { border-color: var(--warn-bd); color: var(--warn-fg); background: var(--panel-2); }
-  .sk-live-btn { display: inline-flex; align-items: center; gap: 5px; }
-  .sk-live-btn .ld { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
-  .sk-live-btn.on { background: rgba(16,185,129,.12); border-color: rgba(16,185,129,.45); color: #059669; font-weight: 600; }
-  .sk-live-btn.on .ld { background: #10b981; animation: pulse 1.5s infinite; }
-  .sk-live-btn.hear { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.45); color: var(--err); font-weight: 600; }
-  .sk-live-btn.hear .ld { background: var(--err); box-shadow: 0 0 0 3px rgba(239,68,68,.24); animation: pulse .7s infinite; }
-  .sk-live-btn.recog { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-2); font-weight: 600; }
-  .sk-live-btn.recog .ld { background: var(--accent); }
-  .sk-lvl { width: 34px; height: 5px; border-radius: 3px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; flex: none; }
-  .sk-lvl[hidden] { display: none; }
-  .sk-lvl i { display: block; height: 100%; width: 0; background: #10b981; transition: width .07s linear; }
-  .sk-lvl.hear i { background: var(--err); }
+  .c-pill.sdv-on { background: var(--accent-soft); color: var(--accent-2); font-weight: 600; }
+  .c-pill .sdv-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+  .c-pill.sdv-on .sdv-dot { background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,.22); animation: pulse 1.6s infinite; }
+  .c-pill.sdv-warn .sdv-dot { background: var(--warn); }
+  .composer .sdv-voice { display: none; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; margin: 2px 0; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); font-size: 13px; color: var(--text); }
+  .composer.sdv-live .sdv-voice { display: flex; }
+  .composer.sdv-live textarea, .composer.sdv-live .hold { display: none; }
+  .composer .sdv-voice .sdv-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; flex: none; animation: pulse 1.4s infinite; }
+  .composer .sdv-voice.hear { border-color: rgba(239,68,68,.45); background: rgba(239,68,68,.06); }
+  .composer .sdv-voice.hear .sdv-dot { background: var(--err); box-shadow: 0 0 0 3px rgba(239,68,68,.24); animation: pulse .7s infinite; }
+  .composer .sdv-voice.recog .sdv-dot { background: var(--accent); }
+  .composer .sdv-voice .sdv-vt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .sdv-perm-strip { max-width: clamp(760px, 82%, 1120px); margin: 0 auto 8px; display: none; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--warn-bd); background: var(--panel); font-size: 12px; color: var(--warn-fg); }
+  .sdv-perm-strip.on { display: flex; }
+  .sdv-perm-strip span { flex: 1; min-width: 0; }
+  .sdv-perm-strip button { font-size: 11.5px; padding: 3px 9px; border-radius: 7px; flex: none; }
+  .sdv-lvl { width: 52px; height: 5px; border-radius: 3px; background: var(--panel); border: 1px solid var(--border); overflow: hidden; flex: none; }
+  .sdv-lvl i { display: block; height: 100%; width: 0; background: #10b981; transition: width .07s linear; }
+  .composer .sdv-voice.hear .sdv-lvl i { background: var(--err); }
   .desk-hk-box { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
   .desk-hk-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
   .desk-hk-row select { padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 12.5px; }
-  .sk-kbd-hint { margin-top: 8px; font-size: 12px; color: var(--dim); }
-  .sk-float-head { display: none; align-items: center; gap: 8px; padding: 6px 12px 2px; font-size: 12px; color: var(--dim); user-select: none; -webkit-user-select: none; cursor: move; }
-  .sk-float-head .sk-fm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 500; }
-  .sk-float-head button { font-size: 11.5px; padding: 3px 8px; border-radius: 6px; }
+  .sdv-hint { margin-top: 8px; font-size: 12px; color: var(--dim); line-height: 1.5; }
+  .sdv-float-head { display: none; align-items: center; gap: 8px; padding: 6px 12px 2px; font-size: 12px; color: var(--dim); user-select: none; -webkit-user-select: none; cursor: move; }
+  .sdv-float-head .sdv-fm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 500; }
+  .sdv-float-head button { font-size: 11.5px; padding: 3px 8px; border-radius: 6px; }
   html[data-skydive-float="1"] #app-bar,
   html[data-skydive-float="1"] .rail,
   html[data-skydive-float="1"] #ws-side,
   html[data-skydive-float="1"] .topbar,
   html[data-skydive-float="1"] .chat-stage,
-  html[data-skydive-float="1"] .banner,
-  html[data-skydive-float="1"] .sk-bar { display: none !important; }
+  html[data-skydive-float="1"] .banner { display: none !important; }
   html[data-skydive-float="1"] .workspace,
   html[data-skydive-float="1"] .main,
   html[data-skydive-float="1"] #v-chat { height: 100vh; min-height: 0; }
   html[data-skydive-float="1"] .composer { padding: 4px 10px 10px; flex: 1; display: flex; flex-direction: column; justify-content: center; }
   html[data-skydive-float="1"] .composer .box { max-width: 100%; width: 100%; }
-  html[data-skydive-float="1"] .sk-float-head { display: flex; }
+  html[data-skydive-float="1"] .sdv-float-head { display: flex; }
   .desk-perms { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
   .desk-perm-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); font-size: 13px; }
   .desk-perm-row .dp-txt { flex: 1; min-width: 0; }
@@ -1133,36 +1125,27 @@
     </div>
     <div class="composer">
       <div class="devnote" id="dev-note"></div>
-      <div class="sk-float-head" id="sk-float-head">
-        <span class="dot serving" id="sk-fdot"></span>
-        <span class="sk-fm" id="sk-float-msg">Skydive</span>
-        <span class="sk-lvl" id="sk-float-lvl" hidden><i></i></span>
-        <button type="button" class="ghost sk-live-btn" id="sk-float-live" hidden><span class="ld"></span><span class="lt"></span></button>
-        <button type="button" class="ghost" id="sk-float-clear" data-i18n="sk_clear">清标注</button>
-        <button type="button" class="ghost" id="sk-float-expand" data-i18n="sk_expand">展开</button>
+      <div class="sdv-float-head" id="sdv-float-head">
+        <span class="dot serving" id="sdv-fdot"></span>
+        <span class="sdv-fm" id="sdv-float-msg">Skydive</span>
+        <button type="button" class="ghost" id="sdv-float-expand" data-i18n="sk_expand">展开</button>
+        <button type="button" class="ghost" id="sdv-float-close" data-i18n-title="close">×</button>
       </div>
-      <div class="sk-bar" id="sk-bar">
-        <img class="sk-thumb" id="sk-thumb" alt="">
-        <div class="sk-info"><b id="sk-app">Skydive</b><span id="sk-meta"></span></div>
-        <div class="sk-acts">
-          <button type="button" class="warn" id="sk-perm-btn" hidden data-i18n="sk_grant_btn">授权权限</button>
-          <button type="button" class="ghost sk-live-btn" id="sk-live" hidden><span class="ld"></span><span class="lt"></span></button>
-          <button type="button" class="ghost" id="sk-auto-snap" data-i18n="sk_autosnap">自动看屏</button>
-          <button type="button" class="ghost" id="sk-tts" data-i18n="sk_tts">语音播报</button>
-          <button type="button" class="ghost" id="sk-clear" data-i18n="sk_clear">清标注</button>
-          <button type="button" class="ghost" id="sk-float" hidden data-i18n="sk_float">悬浮窗</button>
-        </div>
+      <div class="sdv-perm-strip" id="sdv-perm-strip">
+        <span id="sdv-perm-txt" data-i18n="sk_meta_noperm"></span>
+        <button type="button" class="ghost" id="sdv-perm-btn" data-i18n="sk_grant_btn">前往授权</button>
       </div>
       <div class="mic-ov" id="mic-ov"><div class="lvl"><i id="mic-lvl"></i></div><div class="t" id="mic-ov-t"></div><div class="s" id="mic-ov-s"></div></div>
       <div class="box">
         <div class="attach" id="attach-list"></div>
         <textarea id="input" rows="1"></textarea>
         <button class="hold" id="btn-hold" type="button"></button>
+        <div class="sdv-voice" id="sdv-voice-bar"><span class="sdv-dot"></span><span class="sdv-vt" id="sdv-voice-txt"></span><span class="sdv-lvl" id="sdv-lvl"><i></i></span></div>
         <div class="tools">
           <button class="ghost c-icon" id="btn-attach" data-i18n-title="p_attach"><svg class="i" viewBox="0 0 24 24"><path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg></button><input type="file" id="attach-in" multiple style="display:none">
           <button type="button" class="ghost c-pill" id="btn-ws-pick"><span class="cp-ic" id="ws-pick-ic"></span><span id="ws-pick-lbl"></span><svg class="i cp-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
           <button type="button" class="ghost c-pill" id="btn-perm-pick" hidden><span id="perm-pick-lbl"></span><svg class="i cp-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
-          <button type="button" class="ghost c-pill" id="btn-skydive" hidden><span class="sk-dot"></span><span id="sk-pill-lbl" data-i18n="sk_pill">Skydive</span></button>
+          <button type="button" class="ghost c-pill" id="btn-skydive" hidden><span class="sdv-dot"></span><span id="sdv-pill-lbl" data-i18n="sk_pill">Skydive</span></button>
           <label id="pt-sw" class="switch" style="display:none"><input type="checkbox" id="pt-on"><span class="knob"></span><span data-i18n="pt">自定义微调</span></label><span class="muted" id="plug-st" style="font-size:12px"></span>
           <div class="spacer"></div>
           <button class="primary" id="btn-send"></button>
@@ -1623,6 +1606,7 @@
           <div class="desk-perms" id="desk-perms">
             <div class="desk-perm-row"><div class="dp-txt"><b data-i18n="sk_perm_sc">屏幕录制权限</b><small data-i18n="sk_perm_sc_sub"></small></div><span class="badge" id="desk-sc-b">–</span><button type="button" class="ghost" id="desk-req-sc" data-i18n="sk_req_btn">前往授权</button></div>
             <div class="desk-perm-row"><div class="dp-txt"><b data-i18n="sk_perm_ax">辅助功能权限</b><small data-i18n="sk_perm_ax_sub"></small></div><span class="badge" id="desk-ax-b">–</span><button type="button" class="ghost" id="desk-req-ax" data-i18n="sk_req_btn">前往授权</button></div>
+            <div class="srow"><button type="button" class="ghost" id="desk-recheck" data-i18n="sk_recheck">重新检测权限</button><span class="muted" id="desk-perm-tip" style="font-size:12px"></span></div>
           </div>
           <div class="desk-hk-box" id="desk-hk-box" hidden>
             <div class="desk-hk-row">
@@ -1636,12 +1620,8 @@
               </select>
               <span class="badge" id="desk-hk-b">–</span>
             </div>
-            <div class="desk-hk-row">
-              <label class="switch"><input type="checkbox" id="desk-hk-voice"><span class="knob"></span><span data-i18n="sk_hk_voice">热键唤起时自动开启免提对话</span></label>
-            </div>
           </div>
-          <div class="sk-kbd-hint" data-i18n="sk_kbd_hint"></div>
-          <div class="srow" style="margin-top:10px"><button type="button" class="ghost" id="desk-test-hud" data-i18n="sk_test_hud">测试透明浮层标注</button><span class="muted" id="desk-hud-st"></span></div>
+          <div class="sdv-hint" data-i18n="sk_kbd_hint"></div>
           <div class="serr" id="desk-err"></div>
         </div>
       </div>
@@ -1856,26 +1836,22 @@ const I18N = {
     set_btn: "设置", set_t: "设置", set_sub: "系统配置、远程访问与安全策略", close: "关闭", ask_no: "取消", ask_yes: "确定", ask_del: "删除", ask_stop: "停止",
     set_sub_server: "云服务器", set_sub_tunnel: "内网穿透", set_sub_cert: "HTTPS 证书", set_sub_security: "安全与活动", set_sub_amap: "地图服务", set_sub_desktop: "屏幕操控 (Skydive)", set_sub_phone: "云手机",
     set_desk: "屏幕实况操控 (Skydive)", set_desk_sub: "参考 OpenAI Skydive：结合实时看屏（ScreenCaptureKit）、原生控件树（AXUIElement）、键鼠操控与透明屏幕标注浮层，直接复用工作台输入框与本地语音识别/播报。双击 Esc、手动大幅移动鼠标或点浮层「停止」随时秒停；密码框拒输，付款/删除等高危操作弹红卡逐次确认。",
-    sk_pill: "Skydive", sk_pill_on: "Skydive 已开", sk_pill_perm: "Skydive 待授权",
-    sk_autosnap: "自动看屏", sk_autosnap_title: "发消息/说话时自动附带当前桌面画面，模型首轮即可看屏决策",
-    sk_tts: "语音播报", sk_tts_title: "用本地语音模型自动朗读助理回复；说话或停止时立刻打断",
-    sk_clear: "清标注", sk_float: "悬浮窗", sk_expand: "展开工作台", sk_grant_btn: "授权权限",
-    sk_perm_sc: "屏幕录制权限 (ScreenCaptureKit)", sk_perm_sc_sub: "允许本地模型查看实时桌面画面（数据不出本机，不上传云端）",
-    sk_perm_ax: "辅助功能权限 (AXUIElement / CGEvent)", sk_perm_ax_sub: "允许读取控件精确坐标、执行点击/输入及监听全局双击 Esc 急停",
-    sk_perm_ok: "已授权", sk_perm_no: "未授权", sk_req_btn: "前往授权", sk_test_hud: "测试透明浮层标注",
-    sk_hud_on: "透明浮层运行中", sk_hud_off: "透明浮层未启动", sk_st_on: "已开启 · {0}×{1}", sk_st_off: "已关闭", sk_st_unsup: "当前主机({0})不支持原生桌面操控",
-    sk_meta_ready: "{0}×{1} · 复用语音/输入框 · 双击 Esc 随时急停", sk_meta_noperm: "缺少 macOS 系统权限，请点击右侧「授权权限」开启屏幕录制与辅助功能",
-    sk_confirm: "开启 Skydive 屏幕操控模式？本地模型将能查看屏幕画面、绘制屏幕指引，并按你的语音/文字指令点击和输入。双击 Esc 或手动移开鼠标可随时急停。",
-    sk_enabled_toast: "Skydive 已开启，可直接打字或按住说话操控桌面", sk_disabled_toast: "Skydive 已关闭", sk_hud_tested: "已在屏幕中央绘制示例标注（5 秒后自动淡出）",
-    sk_aborted: "Skydive 已急停（{0}）", sk_thumb_tip: "点击刷新实时桌面缩略图", cls_desktop: "桌面操控",
-    sk_live: "免提对话", sk_live_listen: "聆听中…", sk_live_hear: "正在听…", sk_live_recog: "识别中…",
-    sk_live_title: "免按住连续语音对话（本地 VAD 自动开口收音、停顿发送、说话打断播报；关闭立刻释放麦克风；快捷键 ⌘D）",
-    sk_live_on_toast: "免提对话已开启：直接说话即可，停顿自动发送", sk_live_off_toast: "免提对话已关闭，麦克风已释放",
-    sk_live_idle_toast: "5 分钟无语音，免提麦克风已自动休眠释放", sk_live_no_model: "请先加载大模型后再开启免提对话",
+    sk_pill: "Skydive", sk_pill_on: "Skydive", sk_pill_perm: "Skydive 待授权",
+    sk_expand: "展开", sk_grant_btn: "前往授权", sk_recheck: "重新检测权限",
+    sk_perm_sc: "屏幕录制权限", sk_perm_sc_sub: "允许本地模型实时查看桌面画面（数据不出本机）",
+    sk_perm_ax: "辅助功能权限", sk_perm_ax_sub: "允许读取控件坐标、执行点击/输入及双击 Esc 急停",
+    sk_perm_ok: "已授权", sk_perm_no: "未授权", sk_req_btn: "前往授权",
+    sk_perm_restart_tip: "若已在系统设置勾选仍未生效，请先移除列表中旧版 YoungAi 条目或重启应用。",
+    sk_recheck_ok: "权限已全部就绪", sk_recheck_miss: "仍缺少系统权限，请在系统设置勾选后重启 YoungAi",
+    sk_st_on: "已开启 · {0}×{1}", sk_st_off: "已关闭", sk_st_unsup: "当前主机({0})不支持原生桌面操控",
+    sk_meta_noperm: "Skydive 需要屏幕录制与辅助功能权限",
+    sk_enabled_toast: "Skydive 已开启，打字或点右侧麦克风（⌘D）即可语音操控", sk_disabled_toast: "Skydive 已关闭",
+    sk_aborted: "Skydive 已停止（{0}）", cls_desktop: "桌面操控",
+    sk_live_listen: "聆听中 — 直接说话，按 ⌘D 或点右侧键盘切回打字", sk_live_hear: "正在听你说话…", sk_live_recog: "正在识别…",
+    sk_live_idle_toast: "5 分钟无语音，已自动切回打字并释放麦克风", sk_live_no_model: "请先加载大模型后再使用语音对话",
     sk_live_barge_stop: "已通过语音停止当前任务",
     sk_hk_lbl: "全局唤起快捷键", sk_hk_off: "关闭", sk_hk_ok: "已生效", sk_hk_conflict: "快捷键冲突",
-    sk_hk_voice: "热键唤起时自动开启免提对话（再按一次立刻停麦收起）",
-    sk_kbd_hint: "快捷键：⌘D 开关免提语音 · 双击 Esc 随时急停（客户端内全局唤起默认 ⌥ Space，可在上方自定义）",
+    sk_kbd_hint: "快捷键：⌥ Space 全局唤起/收起 · ⌘D 语音/打字切换（语音提问自动播报回复，说话即打断） · 双击 Esc 急停",
     set_srv: "云服务器", set_srv_sub: "填一台有公网 IP 的云服务器的 SSH 账号。开穿透时用它把 frp 服务端装上去; 密码只存在本机 {0}(权限 0600), 页面拿不回原文。",
     set_pub: "公网端口", set_pub_hint: "手机访问用的端口, 留空 = 有证书用 443 / 没证书用页面端口。服务器 443 被占, 或大陆服务器的域名没备案(云厂商会拦 80/443), 就换一个, 比如 8443。改了要去安全组放行新端口。",
     ne_bad_pub: "公网端口要在 1~65535, 或者留空", ne_pub_busy: "公网端口 {0} 在服务器上被别的程序占着 —— 设置里换个公网端口(或停掉那个程序)",
@@ -2104,26 +2080,22 @@ const I18N = {
     set_btn: "Settings", set_t: "Settings", set_sub: "System setup, remote access and security policy", close: "Close", ask_no: "Cancel", ask_yes: "OK", ask_del: "Delete", ask_stop: "Stop",
     set_sub_server: "Cloud server", set_sub_tunnel: "Public tunnel", set_sub_cert: "HTTPS certificate", set_sub_security: "Security & activity", set_sub_amap: "Maps service", set_sub_desktop: "Desktop (Skydive)", set_sub_phone: "Cloud phone",
     set_desk: "Live Desktop Control (Skydive)", set_desk_sub: "Inspired by OpenAI Skydive: combines live screen capture (ScreenCaptureKit), OS accessibility trees (AXUIElement), native input control and a transparent teaching HUD, directly reusing the workbench composer and local voice ASR/TTS. Double-tap Esc, move the mouse away, or click Stop on the HUD to interrupt anytime; password fields are blocked and destructive/payment actions require one-time approval.",
-    sk_pill: "Skydive", sk_pill_on: "Skydive On", sk_pill_perm: "Skydive Perms",
-    sk_autosnap: "Auto-Screen", sk_autosnap_title: "Attach a fresh desktop frame automatically on every voice or text turn",
-    sk_tts: "Voice Reply", sk_tts_title: "Read assistant replies aloud using local TTS; interrupts when you speak or stop",
-    sk_clear: "Clear HUD", sk_float: "Float Bar", sk_expand: "Expand", sk_grant_btn: "Grant Perms",
-    sk_perm_sc: "Screen Recording (ScreenCaptureKit)", sk_perm_sc_sub: "Lets the local model see your live desktop (100% local, never leaves this machine)",
-    sk_perm_ax: "Accessibility (AXUIElement / CGEvent)", sk_perm_ax_sub: "Lets the agent read exact UI bounds, click/type, and listen for double-Esc abort",
-    sk_perm_ok: "Granted", sk_perm_no: "Missing", sk_req_btn: "Grant", sk_test_hud: "Test Overlay HUD",
-    sk_hud_on: "Overlay HUD running", sk_hud_off: "Overlay HUD inactive", sk_st_on: "Enabled · {0}×{1}", sk_st_off: "Off", sk_st_unsup: "Native desktop control is unavailable on this host ({0})",
-    sk_meta_ready: "{0}×{1} · Composer & Voice ready · Double-Esc to stop", sk_meta_noperm: "Missing macOS permissions — click Grant Perms to enable Screen Recording & Accessibility",
-    sk_confirm: "Enable Skydive desktop control? The local model will be able to see your screen, draw visual guides, and click or type following your voice/text instructions. Double-tap Esc or move your mouse away to stop anytime.",
-    sk_enabled_toast: "Skydive enabled — type or hold to speak to control your desktop", sk_disabled_toast: "Skydive disabled", sk_hud_tested: "Drew a sample annotation on screen (auto-fades in 5s)",
-    sk_aborted: "Skydive interrupted ({0})", sk_thumb_tip: "Click to refresh live desktop preview", cls_desktop: "Desktop",
-    sk_live: "Live Voice", sk_live_listen: "Listening…", sk_live_hear: "Hearing…", sk_live_recog: "Recognizing…",
-    sk_live_title: "Hands-free continuous voice (local VAD auto-capture & barge-in; releases mic immediately when off; shortcut ⌘D)",
-    sk_live_on_toast: "Live Voice on — speak naturally, pauses send automatically", sk_live_off_toast: "Live Voice off — microphone released",
-    sk_live_idle_toast: "Live Voice slept after 5 min of silence; microphone released", sk_live_no_model: "Load a model first before starting Live Voice",
+    sk_pill: "Skydive", sk_pill_on: "Skydive", sk_pill_perm: "Skydive Perms",
+    sk_expand: "Expand", sk_grant_btn: "Grant", sk_recheck: "Re-check",
+    sk_perm_sc: "Screen Recording", sk_perm_sc_sub: "Lets the local model see your desktop (100% local)",
+    sk_perm_ax: "Accessibility", sk_perm_ax_sub: "Lets the agent read UI bounds, click/type, and stop on double-Esc",
+    sk_perm_ok: "Granted", sk_perm_no: "Missing", sk_req_btn: "Grant",
+    sk_perm_restart_tip: "If already enabled in System Settings, remove any old YoungAi entry or reopen YoungAi.",
+    sk_recheck_ok: "All permissions granted", sk_recheck_miss: "Still missing permission — enable in System Settings and reopen YoungAi if needed",
+    sk_st_on: "Enabled · {0}×{1}", sk_st_off: "Off", sk_st_unsup: "Native desktop control is unavailable on this host ({0})",
+    sk_meta_noperm: "Skydive requires Screen Recording & Accessibility permissions",
+    sk_enabled_toast: "Skydive on — type or click the mic (⌘D) to talk hands-free", sk_disabled_toast: "Skydive off",
+    sk_aborted: "Skydive stopped ({0})", cls_desktop: "Desktop",
+    sk_live_listen: "Listening — speak naturally, press ⌘D or keyboard to type", sk_live_hear: "Hearing you…", sk_live_recog: "Recognizing…",
+    sk_live_idle_toast: "Switched back to keyboard after 5 min of silence; mic released", sk_live_no_model: "Load a model first before starting voice mode",
     sk_live_barge_stop: "Stopped current run by voice",
     sk_hk_lbl: "Global Summon Hotkey", sk_hk_off: "Off", sk_hk_ok: "Active", sk_hk_conflict: "Conflict",
-    sk_hk_voice: "Auto-start Live Voice on summon (press again to release mic & hide)",
-    sk_kbd_hint: "Shortcuts: ⌘D toggles Live Voice · Double-Esc aborts anytime (desktop app global summon defaults to ⌥ Space)",
+    sk_kbd_hint: "Shortcuts: ⌥ Space summon/hide · ⌘D voice/typing toggle (spoken queries reply aloud; speak to interrupt) · Double-Esc stop",
     set_srv: "Cloud server", set_srv_sub: "SSH account of a cloud server with a public IP. Turning on the tunnel uses it to install the frp server there; the password is stored only on this machine in {0} (mode 0600) and is never sent back to the page.",
     set_pub: "Public port", set_pub_hint: "Port used from the internet; empty = 443 with a certificate / the page port without. If 443 is taken on the server, or a mainland-China server's domain has no ICP filing (providers block 80/443), pick another such as 8443 and allow it in the security group.",
     ne_bad_pub: "Public port must be 1–65535, or empty", ne_pub_busy: "Public port {0} is used by another program on the server — pick another public port (or stop that program)",
@@ -4045,7 +4017,7 @@ async function send(voice) {
   const msg = voice != null ? voice : inputEl.value.trim(); if (!msg || inputEl.disabled || sending) return;
   if (busy()) { toast(t("ph_busy"), true); return; }
   if (typeof skStopAudio === "function") skStopAudio();
-  if (desk && desk.enabled && skTtsOn) skSpeakPending = true;
+  if (voice != null && desk && desk.enabled) skSpeakPending = true;
   cancelEdit();
   sending = true; sendBtn.disabled = true; if (voice == null) { inputEl.value = ""; autosize(); }
   /* 发出去先上屏: 服务端的 user 事件要等工人线程真开跑才写(asst_run.c run_one), 新对话还得先等回包再开流 ——
@@ -4096,7 +4068,7 @@ function deviceCaps() {   /* 只报真有的: 服务端按这张表给模型工�
   if (secure && navigator.clipboard) { if (navigator.clipboard.readText) c.push("clipboard_read"); if (navigator.clipboard.writeText) c.push("clipboard_write"); }
   if (secure && navigator.share) c.push("share");
   if (isApp()) { c.push("call"); if (deviceApps().length) c.push("open_app"); }
-  if (desk && desk.enabled) { c.push("skydive"); if (skAutoSnap) c.push("skydive_snap"); }
+  if (desk && desk.enabled) { c.push("skydive"); c.push("skydive_snap"); }
   return c;
 }
 function deviceInfo() { return { kind: isApp() ? "phone" : "desktop", tz: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language }; }
@@ -4191,14 +4163,16 @@ async function asrProbe() {
 }
 function rightMode() {
   if (busy()) return "stop";
-  if (voiceOn && asrInfo) return "kb";
+  if ((voiceOn || (typeof skLive !== "undefined" && skLive)) && asrInfo) return "kb";
   if (inputEl.value.trim() || !asrInfo) return "send";
   return "mic";
 }
 function renderRightBtn() {
   if (!holdBtn) return;
   const serving = status && status.mode === "serving" && !switching, m = rightMode(), b = busy();
-  composerEl.classList.toggle("voice", voiceOn && !!asrInfo);
+  const liveOn = typeof skLive !== "undefined" && !!skLive;
+  composerEl.classList.toggle("voice", voiceOn && !liveOn && !!asrInfo);
+  composerEl.classList.toggle("sdv-live", liveOn);
   if (m !== rightShown) { sendBtn.innerHTML = MIC_ICONS[m]; rightShown = m; }   /* 状态没变不换节点: 按下到抬起之间换节点会丢点击(10-12 同类实撞) */
   sendBtn.className = m === "stop" ? "danger" : m === "send" ? "primary" : "ghost";
   sendBtn.title = t({ stop: "stop", send: "send", mic: "mic_title", kb: "kb_title" }[m]); sendBtn.setAttribute("aria-label", sendBtn.title);
@@ -4207,6 +4181,18 @@ function renderRightBtn() {
   holdBtn.disabled = !press && (!serving || b || micUploading);
 }
 async function voiceMode(on) {
+  if (on && typeof desk !== "undefined" && desk && desk.enabled && typeof skStartLiveVoice === "function") {
+    inputEl.blur();
+    await skStartLiveVoice(true);
+    renderRightBtn();
+    return;
+  }
+  if (!on && typeof skLive !== "undefined" && skLive && typeof skStopLiveVoice === "function") {
+    skStopLiveVoice();
+    voiceOn = false; lsSet("ds4.asst.voice", "");
+    renderRightBtn(); autosize(); inputEl.focus();
+    return;
+  }
   if (on) {
     try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(tr => tr.stop()); }   /* 先把权限要了, 理由见段首 */
     catch (e) { toast(t(e && e.name === "NotAllowedError" ? "mic_denied" : "mic_fail", e && e.message || e), true); return; }
@@ -5941,10 +5927,9 @@ $("cert-del").onclick = async () => {
   net = j; renderNet();
 };
 
-/* ---------------- Skydive 桌面实况操控(复用了原有输入框、语音识别、附件与停止键; /api/desktop/*) ---------------- */
-var desk = null, skAutoSnap = lsGet("young.skydive.snap", true) !== false, skTtsOn = lsGet("young.skydive.tts", false) === true;
-var skHotkey = lsGet("young.skydive.hotkey", "opt+space") || "opt+space", skHkAutoVoice = lsGet("young.skydive.hk_voice", true) !== false, skHkState = null;
-var skFloatOn = false, skAudio = null, skAudioT0 = 0, skSpeakPending = false, skThumbUrl = "", skLastAbort = "", skLastEsc = 0;
+/* ---------------- Skydive 桌面实况操控(对齐 Codex/Skydive 极简交互: 复用原有输入框与语音入口, 零多余开关) ---------------- */
+var desk = null, skPermRequested = false, skHotkey = lsGet("young.skydive.hotkey", "opt+space") || "opt+space", skHkState = null;
+var skFloatOn = false, skAudio = null, skAudioT0 = 0, skSpeakPending = false, skLastAbort = "", skLastEsc = 0;
 var skLive = null, skLiveBusy = false;
 function isMacNativeClient() { const c = window.__YOUNG_CLIENT__ || window.__DS4_CLIENT__; return !!(c && c.platform === "macos" && (window.youngClient || window.ds4Client)); }
 async function deskFetch(op, body) {
@@ -5978,24 +5963,18 @@ async function skSpeak(txt) {
 /* 免提连续语音(VAD): 复用现有 AudioWorklet + Blackman-sinc 重采样 + Moonshine ASR;
    关掉/收起悬浮条/急停/静默 5 分钟均立刻停掉 MediaStreamTrack 释放硬件麦克风, 绝不长期占麦导致蓝牙耳机切 HFP 或顶部橙点常驻。 */
 function skRenderLiveUi(rms) {
-  const can = !!(asrInfo && secure && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.AudioWorkletNode);
   const ph = skLive ? skLive.phase : "off";
-  const lbl = ph === "hear" ? t("sk_live_hear") : ph === "recog" ? t("sk_live_recog") : ph === "listen" ? t("sk_live_listen") : t("sk_live");
-  const cls = ph === "hear" ? "hear" : ph === "recog" ? "recog" : ph === "listen" ? "on" : "";
-  for (const id of ["sk-live", "sk-float-live"]) {
-    const b = $(id); if (!b) continue;
-    b.hidden = !can;
-    b.className = "ghost sk-live-btn" + (cls ? " " + cls : "");
-    b.title = t("sk_live_title");
-    const sp = b.querySelector(".lt"); if (sp) sp.textContent = lbl;
+  const vb = $("sdv-voice-bar"), vt = $("sdv-voice-txt"), lv = $("sdv-lvl");
+  if (vb) {
+    vb.classList.toggle("hear", ph === "hear");
+    vb.classList.toggle("recog", ph === "recog");
   }
-  const lv = $("sk-float-lvl");
+  if (vt && skLive) vt.textContent = ph === "hear" ? t("sk_live_hear") : ph === "recog" ? t("sk_live_recog") : t("sk_live_listen");
   if (lv) {
-    lv.hidden = !skLive;
-    lv.classList.toggle("hear", ph === "hear");
     const bar = lv.querySelector("i");
     if (bar) bar.style.width = skLive ? Math.min(100, Math.round((rms || 0) * 520)) + "%" : "0";
   }
+  if (typeof renderRightBtn === "function") renderRightBtn();
 }
 function skStopLiveVoice(why) {
   const st = skLive;
@@ -6006,8 +5985,7 @@ function skStopLiveVoice(why) {
   try { if (st.src) st.src.disconnect(); if (st.node) st.node.disconnect(); } catch (_) {}
   if (st.stream) st.stream.getTracks().forEach(tr => tr.stop());
   skRenderLiveUi(0);
-  if (why === "user") toast(t("sk_live_off_toast"));
-  else if (why === "idle") toast(t("sk_live_idle_toast"));
+  if (why === "idle") toast(t("sk_live_idle_toast"));
 }
 async function skLiveTranscribe(st, chunks, rate) {
   let text = "";
@@ -6088,7 +6066,7 @@ async function skStartLiveVoice(quiet) {
   if (!asrInfo) { await asrProbe(); if (!asrInfo) return false; }
   if (!status || status.mode !== "serving") { if (!quiet) toast(t("sk_live_no_model"), true); return false; }
   if (press) micEnd(press, "cancel");
-  if (voiceOn) voiceMode(false);   /* 免提模式下保留文字输入框可同步打字 */
+  if (voiceOn) { voiceOn = false; lsSet("ds4.asst.voice", ""); }
   skLiveBusy = true;
   micAudio().catch(() => {});
   if (micCtx) micCtx.resume().catch(() => {});
@@ -6112,7 +6090,6 @@ async function skStartLiveVoice(quiet) {
     }, 15000);
     skLiveBusy = false;
     skRenderLiveUi(0);
-    if (!quiet) toast(t("sk_live_on_toast"));
     return true;
   } catch (err) {
     skStopLiveVoice();
@@ -6120,13 +6097,13 @@ async function skStartLiveVoice(quiet) {
     return false;
   }
 }
-function skToggleLiveVoice() { if (skLive) skStopLiveVoice("user"); else skStartLiveVoice(false); }
 function skSyncHotkey() {
   const c = window.youngClient || window.ds4Client;
   if (!isMacNativeClient() || !c) return;
   c.postMessage({ type: "skydive_hotkey", combo: skHotkey });
 }
 window.__skydiveHotkeyStatus = st => { skHkState = st || null; renderDesktop(); };
+window.__skydiveAbort = why => { if (busy()) stopRun(why || "double_esc"); else skStopAudio(); };
 window.__skydiveHotkey = async act => {
   if ($("auth").classList.contains("on")) return;
   const c = window.youngClient || window.ds4Client;
@@ -6139,41 +6116,28 @@ window.__skydiveHotkey = async act => {
   }
   showTab("chat");
   if (!desk) await loadDesktop();
-  if (desk && desk.supported && !desk.enabled) await deskSetEnabled(true, true);
+  if (desk && desk.supported && !desk.enabled) await deskSetEnabled(true);
   if (isMacNativeClient()) skSetFloat(true);
-  if (skHkAutoVoice && asrInfo && status && status.mode === "serving") {
-    if (!skLive) await skStartLiveVoice(true);
-  } else {
-    setTimeout(() => { if (!voiceOn && inputEl && !inputEl.disabled) inputEl.focus(); }, 60);
-  }
+  setTimeout(() => { if (!voiceOn && !skLive && inputEl && !inputEl.disabled) inputEl.focus(); }, 60);
 };
 window.addEventListener("beforeunload", () => skStopLiveVoice());
 function skOnStreamText(txt) {
   if (!skFloatOn) return;
   const line = String(txt || "").replace(/\s+/g, " ").trim().slice(-90);
-  if (line) $("sk-float-msg").textContent = line;
+  if (line) $("sdv-float-msg").textContent = line;
 }
 function skOnStreamTool(name, args) {
   if (!skFloatOn) return;
-  $("sk-float-msg").textContent = name + (args ? " · " + String(args).slice(0, 60) : "");
+  $("sdv-float-msg").textContent = name + (args ? " · " + String(args).slice(0, 60) : "");
 }
 function skOnStreamEnd(v, reason) {
-  if (skFloatOn) $("sk-float-msg").textContent = reason === "stopped" ? t("a_end_stopped") : (desk && desk.front_app ? "Skydive · " + desk.front_app : "Skydive");
+  if (skFloatOn) $("sdv-float-msg").textContent = reason === "stopped" ? t("a_end_stopped") : (desk && desk.front_app ? "Skydive · " + desk.front_app : "Skydive");
   if (!skSpeakPending) return;
   skSpeakPending = false;
-  if (reason !== "done" || !desk || !desk.enabled || !skTtsOn) return;
+  if (reason !== "done" || !desk || !desk.enabled) return;
   for (let i = v.items.length - 1; i >= 0; i--) {
     if (v.items[i].kind === "asst" && v.items[i].content.trim()) { skSpeak(v.items[i].content); break; }
   }
-}
-async function skRefreshThumb() {
-  if (!desk || !desk.enabled || !desk.screen_perm) return;
-  const r = await deskFetch("screen");
-  if (!r || r.error || !r.blob) return;
-  const url = URL.createObjectURL(await r.blob());
-  if (skThumbUrl) URL.revokeObjectURL(skThumbUrl);
-  skThumbUrl = url;
-  $("sk-thumb").src = url;
 }
 function skSetFloat(on) {
   const c = window.youngClient || window.ds4Client;
@@ -6185,30 +6149,15 @@ function skSetFloat(on) {
   renderDesktop();
 }
 function renderDesktop() {
-  const d = desk, pill = $("btn-skydive"), bar = $("sk-bar");
+  const d = desk, pill = $("btn-skydive");
   if (!pill) return;
   pill.hidden = !d || !d.supported;
   const on = !!(d && d.enabled), permOk = !!(d && d.screen_perm && d.ax_perm);
-  pill.classList.toggle("sk-on", on);
-  pill.classList.toggle("sk-warn", on && !permOk);
-  text("sk-pill-lbl", on ? (permOk ? t("sk_pill_on") : t("sk_pill_perm")) : t("sk_pill"));
-  bar.classList.toggle("on", on && !skFloatOn);
-  if (on) {
-    const appTxt = d.front_app ? (d.front_app + (d.front_title ? " — " + d.front_title : "")) : "Skydive";
-    text("sk-app", appTxt);
-    text("sk-meta", permOk ? t("sk_meta_ready", d.width || 0, d.height || 0) : t("sk_meta_noperm"));
-    $("sk-perm-btn").hidden = permOk;
-    $("sk-auto-snap").classList.toggle("on", skAutoSnap);
-    $("sk-auto-snap").title = t("sk_autosnap_title");
-    $("sk-tts").hidden = !d.tts_available;
-    $("sk-tts").classList.toggle("on", skTtsOn);
-    $("sk-tts").title = t("sk_tts_title");
-    $("sk-float").hidden = !isMacNativeClient();
-    $("sk-float").classList.toggle("on", skFloatOn);
-    $("sk-thumb").hidden = !d.screen_perm;
-    $("sk-thumb").title = t("sk_thumb_tip");
-  }
-  skRenderLiveUi(0);
+  pill.classList.toggle("sdv-on", on);
+  pill.classList.toggle("sdv-warn", on && !permOk);
+  text("sdv-pill-lbl", on ? (permOk ? t("sk_pill_on") : t("sk_pill_perm")) : t("sk_pill"));
+  const pstrip = $("sdv-perm-strip");
+  if (pstrip) pstrip.classList.toggle("on", on && !permOk);
   const sw = $("set-desktop");
   if (sw && d) {
     sw.disabled = !d.supported;
@@ -6220,38 +6169,34 @@ function renderDesktop() {
     const scb = $("desk-sc-b"), axb = $("desk-ax-b");
     scb.className = "badge " + (d.screen_perm ? "green" : "amber"); scb.textContent = t(d.screen_perm ? "sk_perm_ok" : "sk_perm_no");
     axb.className = "badge " + (d.ax_perm ? "green" : "amber"); axb.textContent = t(d.ax_perm ? "sk_perm_ok" : "sk_perm_no");
+    if (permOk) skPermRequested = false;
+    text("desk-perm-tip", (!permOk && skPermRequested) ? t("sk_perm_restart_tip") : "");
     const hkb = $("desk-hk-box");
     if (hkb) {
       hkb.hidden = !isMacNativeClient();
       if (!hkb.hidden) {
         const sel = $("desk-hotkey"); if (document.activeElement !== sel) sel.value = skHotkey;
-        const cb = $("desk-hk-voice"); if (document.activeElement !== cb) cb.checked = skHkAutoVoice;
         const b = $("desk-hk-b");
         if (skHotkey === "off") { b.className = "badge"; b.textContent = t("sk_hk_off"); }
         else if (skHkState && skHkState.ok === false) { b.className = "badge amber"; b.textContent = t("sk_hk_conflict"); }
         else { b.className = "badge green"; b.textContent = t("sk_hk_ok"); }
       }
     }
-    $("desk-hud-st").textContent = d.hud_running ? t("sk_hud_on") : t("sk_hud_off");
-    $("desk-test-hud").disabled = !on;
-    $("desk-err").textContent = (skHkState && skHkState.ok === false && skHkState.err) ? skHkState.err : (d.err || "");
+    $("desk-err").textContent = (skHkState && skHkState.ok === false && skHkState.err) ? skHkState.err : "";
   }
 }
-async function deskSetEnabled(on, skipAsk) {
-  if (on && !skipAsk && !(await ask(t("sk_confirm"), false, t("ph_on")))) return false;
+async function deskSetEnabled(on) {
   const j = await deskFetch(on ? "enable" : "disable", {});
   if (j.error) { toast(t("fail", j.error), true); renderDesktop(); return false; }
   desk = j;
   if (!on) { skStopLiveVoice(); skStopAudio(); if (skFloatOn) skSetFloat(false); }
-  else if (desk.screen_perm) skRefreshThumb();
   renderDesktop();
   toast(t(on ? "sk_enabled_toast" : "sk_disabled_toast"));
   return true;
 }
-async function loadDesktop() {
-  const j = await deskFetch("status");
-  if (!j || j.error) return;
-  const prevOn = !!(desk && desk.enabled), prevSc = !!(desk && desk.screen_perm);
+async function loadDesktop(probe) {
+  const j = await deskFetch(probe ? "status?probe=1" : "status");
+  if (!j || j.error) return null;
   desk = j;
   if (desk.abort_reason && desk.abort_reason !== skLastAbort) {
     skLastAbort = desk.abort_reason;
@@ -6260,37 +6205,26 @@ async function loadDesktop() {
   }
   if (!desk.abort_reason) skLastAbort = "";
   renderDesktop();
-  if (desk.enabled && desk.screen_perm && (!prevOn || !prevSc || !skThumbUrl)) skRefreshThumb();
+  return desk;
 }
-$("btn-skydive").onclick = () => {
-  if (!desk) return;
-  if (desk.enabled && (!desk.screen_perm || !desk.ax_perm)) { openSettings("desktop"); return; }
-  deskSetEnabled(!desk.enabled, desk.enabled);
-};
+$("btn-skydive").onclick = () => { if (desk) deskSetEnabled(!desk.enabled); };
 $("set-desktop").onchange = async e => {
   const on = e.target.checked;
-  if (!(await deskSetEnabled(on, !on))) e.target.checked = !on;
+  if (!(await deskSetEnabled(on))) e.target.checked = !on;
 };
-$("sk-perm-btn").onclick = () => openSettings("desktop");
-$("sk-thumb").onclick = () => skRefreshThumb();
-$("sk-live").onclick = $("sk-float-live").onclick = () => skToggleLiveVoice();
-$("sk-auto-snap").onclick = () => { skAutoSnap = !skAutoSnap; lsSet("young.skydive.snap", skAutoSnap); renderDesktop(); };
-$("sk-tts").onclick = () => { skTtsOn = !skTtsOn; lsSet("young.skydive.tts", skTtsOn); if (!skTtsOn) skStopAudio(); renderDesktop(); };
-$("sk-clear").onclick = $("sk-float-clear").onclick = () => deskFetch("annotate", { action: "clear" });
-$("sk-float").onclick = () => skSetFloat(!skFloatOn);
-$("sk-float-expand").onclick = () => skSetFloat(false);
+$("sdv-perm-btn").onclick = () => openSettings("desktop");
+$("sdv-float-expand").onclick = () => skSetFloat(false);
+$("sdv-float-close").onclick = () => window.__skydiveHotkey("dismiss");
 $("desk-hotkey").onchange = e => { skHotkey = e.target.value || "opt+space"; lsSet("young.skydive.hotkey", skHotkey); skSyncHotkey(); renderDesktop(); };
-$("desk-hk-voice").onchange = e => { skHkAutoVoice = !!e.target.checked; lsSet("young.skydive.hk_voice", skHkAutoVoice); };
-$("sk-float-head").addEventListener("mousedown", e => {
+$("sdv-float-head").addEventListener("mousedown", e => {
   if (e.button !== 0 || e.target.closest("button")) return;
   const c = window.youngClient || window.ds4Client; if (c) c.postMessage({ type: "win_drag" });
 });
-$("desk-req-sc").onclick = async () => { const j = await deskFetch("request_perms", { which: "screen" }); if (!j.error) { desk = j; renderDesktop(); } };
-$("desk-req-ax").onclick = async () => { const j = await deskFetch("request_perms", { which: "accessibility" }); if (!j.error) { desk = j; renderDesktop(); } };
-$("desk-test-hud").onclick = async () => {
-  const w = (desk && desk.width) || 1440, h = (desk && desk.height) || 900;
-  const j = await deskFetch("annotate", { action: "show", duration_sec: 5, items: [{ kind: "box", x: Math.round(w / 2 - 140), y: Math.round(h / 2 - 48), w: 280, h: 96, text: "YoungAi Skydive Overlay Ready", color: "#2563eb" }] });
-  if (j.error) toast(t("fail", j.error), true); else toast(t("sk_hud_tested"));
+$("desk-req-sc").onclick = async () => { skPermRequested = true; const j = await deskFetch("request_perms", { which: "screen" }); if (!j.error) { desk = j; renderDesktop(); } };
+$("desk-req-ax").onclick = async () => { skPermRequested = true; const j = await deskFetch("request_perms", { which: "accessibility" }); if (!j.error) { desk = j; renderDesktop(); } };
+$("desk-recheck").onclick = async () => {
+  const d = await loadDesktop(true);
+  if (d) toast(t(d.screen_perm && d.ax_perm ? "sk_recheck_ok" : "sk_recheck_miss"), !(d.screen_perm && d.ax_perm));
 };
 
 /* ---------------- 起 ---------------- */
@@ -6310,8 +6244,8 @@ if ($("app-bar") && (window.__YOUNG_CLIENT__ || window.__DS4_CLIENT__) && (windo
 authBoot().then(() => {
   renderChat(); autosize(); loadProjects(); loadSessions(); if (curSid) openStream(curSid); loadData(); poll(); setInterval(poll, 2500); setInterval(loadData, 20000); loadPhone(); setInterval(loadPhone, 5000); loadDesktop(); setInterval(loadDesktop, 4000);
   setInterval(() => { if (document.visibilityState === "visible" && curTab() === "chat" && activeProjectId()) refreshActiveGit(false); }, 3000);
-  window.addEventListener("focus", () => { if (curTab() === "chat") { loadProjects(); if (activeProjectId()) refreshActiveGit(true); } });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && curTab() === "chat") { loadProjects(); if (activeProjectId()) refreshActiveGit(true); } });
+  window.addEventListener("focus", () => { loadDesktop(); if (curTab() === "chat") { loadProjects(); if (activeProjectId()) refreshActiveGit(true); } });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { loadDesktop(); if (curTab() === "chat") { loadProjects(); if (activeProjectId()) refreshActiveGit(true); } } });
   (async () => {
     for (let i = 0; i < 20 && (!status || !mdata) && failCount < 4; i++) await new Promise(r => setTimeout(r, 150));
     const def = status && status.busy ? "train" : (status && status.mode === "lobby" && mdata && (!mdata.local || !mdata.local.length) ? "models" : "chat");
@@ -6329,7 +6263,7 @@ window.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") {
     if ($("auth").classList.contains("on") || askDone || !asrInfo) return;
     e.preventDefault();
-    if (desk && desk.enabled) skToggleLiveVoice(); else voiceMode(!voiceOn);
+    voiceMode(!(voiceOn || skLive));
     return;
   }
   if (e.key !== "Escape") return;

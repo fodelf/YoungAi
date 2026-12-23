@@ -37,7 +37,7 @@ Skydive 以及开源实现（OpenSkydive / MiniSkydive / Spacedive）在 macOS �
 3. **透明屏幕浮层层（Overlay HUD & Teaching Annotations）**
    - 独立无 Dock 图标的 `NSApplicationActivationPolicyAccessory` 辅助进程（`young-skydive-hud`），永不抢占当前应用焦点：
      - **全屏鼠标穿透画布**（`NSPanel`，`ignoresMouseEvents = YES`，`NSScreenSaverWindowLevel`，`CanJoinAllSpaces | FullScreenAuxiliary`，`sharingType = NSWindowSharingNone`）：绘制点击脉冲光圈、拖拽箭头轨迹、教学高亮框/圆圈/箭头/文字标注。**关键细节**：`NSWindowSharingNone` 使浮层对人眼可见，但对 `ScreenCaptureKit` 抓屏不可见，不会污染模型看到的画面。
-     - **顶部胶囊状态条**（`NSWindowStyleMaskNonactivatingPanel`，`sharingType = NSWindowSharingNone`）：实时展示当前动作状态并提供一键“停止”按钮。
+     - **顶部胶囊状态条**（`NSWindowStyleMaskNonactivatingPanel`，`sharingType = NSWindowSharingNone`）：空闲时完全隐藏，仅在 Agent 实际执行桌面操控期间出现在屏幕顶部居中展示当前动作与一键「停止」按钮；点击停止、双击 `Esc`、手动移鼠或本轮结束时立刻隐藏并清屏。
 
 4. **人类主权与安全护栏层（Interruption & Guardrails）**
    - **全局急停（Kill-Switch）**：`NSEvent addGlobalMonitorForEventsMatchingMask` 监听两类硬件接管信号：
@@ -91,5 +91,5 @@ Skydive 以及开源实现（OpenSkydive / MiniSkydive / Spacedive）在 macOS �
 - `client/desktop/client_skydive_mac.m`：`young` macOS 客户端悬浮迷你输入框模式切换（`skydive_float`）
 - `client/sandbox/sbx_desktop_guard.c`：桌面安全守门（密码框拦截、高危词/敏感应用/破坏性快捷键审批）
 - `client/studio/studio_desktop.c`：`/api/desktop/*` REST 接口（`status/enable/disable/request_perms/screen/ui/annotate/stop/tts`）
-- `client/web/studio.html`：复用现有 `.composer` 的 Skydive 胶囊开关、实时看屏条、语音播报、悬浮窗切换与设置页
+- `client/web/studio.html`：对齐 Codex/Skydive 极简交互——复用原 `.composer`，仅保留 `Skydive` 开关、`免提`（`⌘D`）与原生端 `悬浮`（`⌥ Space`）三枚轻量入口；缺权限时自动显示单行授权条并在切回窗口时实时刷新权限状态
 - `tests/client/asst/t_asst_desktop.c`：离线单测（开关、工具表、元素解析/命中、守门拦截/审批、REST 接口、事实行）

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pack_mac_dmg.sh — 打包 macOS 原生可直接安装分发的 YoungAi-<ver>-macos-<arch>.dmg (内含签名 YoungAi.app + /Applications 快捷方式)。
-# 用法: bash client/packaging/pack_mac_dmg.sh <ver> [arm64|x64] [out_dir]
+# 用法: bash client/packaging/pack_mac_dmg.sh <ver> [arm64|x64] [out_dir] [sign_id]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$ROOT"
 BIN="$ROOT/build/bin"
@@ -9,6 +9,7 @@ VER="${1:-$(git describe --tags --abbrev=0 2>/dev/null || echo v0.6.0)}"
 ARCH="${2:-$(uname -m)}"
 [ "$ARCH" = "x86_64" ] && ARCH="x64"
 OUT="${3:-$ROOT/dist}"
+SIGN_ID="${4:-}"
 mkdir -p "$OUT"
 
 BVER="${VER#v}"
@@ -152,7 +153,41 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --deep --sign - "$APP"
+# 自动选择代码签名身份(正式 Developer ID → Apple Development → ad-hoc "-")
+SIGN_LABEL="ad-hoc (-)"
+SIGN_FLAGS=()
+if [ -z "$SIGN_ID" ] && command -v security >/dev/null 2>&1; then
+    IDS="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+    pick_id() {
+        local pat="$1"
+        local line
+        line="$(printf '%s\n' "$IDS" | grep -m1 -E "$pat" || true)"
+        if [ -n "$line" ]; then
+            SIGN_ID="$(printf '%s\n' "$line" | awk '{print $2}')"
+            SIGN_LABEL="$(printf '%s\n' "$line" | sed -E 's/.*"([^"]+)".*/\1/')"
+            return 0
+        fi
+        return 1
+    }
+    if pick_id '"Developer ID Application:'; then
+        SIGN_FLAGS=(--options runtime --timestamp)
+    elif pick_id '"Apple Development:'; then
+        :
+    else
+        SIGN_ID="-"
+    fi
+elif [ -n "$SIGN_ID" ]; then
+    SIGN_LABEL="$SIGN_ID"
+    [[ "$SIGN_ID" == Developer\ ID\ Application:* ]] && SIGN_FLAGS=(--options runtime --timestamp)
+else
+    SIGN_ID="-"
+fi
+
+echo "Signing YoungAi.app with: $SIGN_LABEL"
+for bin in "$RES/young-studio" "$RES/young-server" "$RES/young-cli" "$RES/young-seg" "$RES/young-skydive-hud"; do
+    [ -x "$bin" ] && codesign --force "${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"}" --sign "$SIGN_ID" "$bin"
+done
+codesign --force "${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"}" --sign "$SIGN_ID" "$APP"
 codesign --verify --deep --strict "$APP"
 ln -s /Applications "$DMG_STAGE/Applications"
 

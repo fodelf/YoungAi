@@ -17,6 +17,7 @@ void asst_desk_os_perms(bool *screen_perm, bool *ax_perm) {
     if (screen_perm) *screen_perm = false;
     if (ax_perm) *ax_perm = false;
 }
+void asst_desk_os_probe_screen(void) {}
 
 bool asst_desk_os_request_perms(const char *which, char *err, size_t errn) {
     (void)which;

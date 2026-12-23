@@ -17,12 +17,53 @@
 bool asst_desk_os_supported(void) { return true; }
 const char *asst_desk_os_platform(void) { return "macos"; }
 
-void asst_desk_os_perms(bool *screen_perm, bool *ax_perm) {
-    if (screen_perm) *screen_perm = CGPreflightScreenCaptureAccess();
+static bool g_sc_ok;
+
+static bool need_ax(char *err, size_t errn) {
+    if (AXIsProcessTrusted()) return true;
+    if (err && errn) snprintf(err, errn, "macOS Accessibility permission not granted");
+    return false;
+}
+
+static bool live_screen_perm(void) {
+    @autoreleasepool {
+        CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+        if (!list) return false;
+        const pid_t me = getpid();
+        bool ok = false;
+        for (NSDictionary *w in (__bridge NSArray *)list) {
+            pid_t pid = (pid_t)[w[(__bridge id)kCGWindowOwnerPID] intValue];
+            int layer = [w[(__bridge id)kCGWindowLayer] intValue];
+            NSString *owner = w[(__bridge id)kCGWindowOwnerName], *name = w[(__bridge id)kCGWindowName];
+            if (pid == me || layer != 0 || !name.length) continue;
+            if ([owner isEqualToString:@"Window Server"] || [owner isEqualToString:@"Dock"] ||
+                [owner isEqualToString:@"Control Center"] || [owner isEqualToString:@"SystemUIServer"]) continue;
+            ok = true; break;
+        }
+        CFRelease(list);
+        return ok;
+    }
+}
+
+void asst_desk_mac_probe_screen(void) {
+    if (CGPreflightScreenCaptureAccess() || live_screen_perm()) { g_sc_ok = true; return; }
+    @autoreleasepool {
+        if (@available(macOS 14.0, *)) {
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+            __block bool ok = false;
+            [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
+                completionHandler:^(SCShareableContent *c, NSError *e) { ok = (c && !e && c.displays.count > 0); dispatch_semaphore_signal(sem); }];
+            if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 1500LL * NSEC_PER_MSEC)) == 0) g_sc_ok = ok;
+        }
+    }
+}
+
+void asst_desk_mac_perms(bool *screen_perm, bool *ax_perm) {
+    if (screen_perm) { if (!g_sc_ok && (CGPreflightScreenCaptureAccess() || live_screen_perm())) g_sc_ok = true; *screen_perm = g_sc_ok; }
     if (ax_perm) *ax_perm = AXIsProcessTrusted();
 }
 
-bool asst_desk_os_request_perms(const char *which, char *err, size_t errn) {
+bool asst_desk_mac_request_perms(const char *which, char *err, size_t errn) {
     @autoreleasepool {
         if (!which || !which[0] || !strcmp(which, "screen")) {
             CGRequestScreenCaptureAccess();
@@ -40,7 +81,7 @@ bool asst_desk_os_request_perms(const char *which, char *err, size_t errn) {
     }
 }
 
-void asst_desk_os_screen_size(int *w, int *h, double *scale) {
+void asst_desk_mac_screen_size(int *w, int *h, double *scale) {
     CGDirectDisplayID d = CGMainDisplayID();
     CGRect b = CGDisplayBounds(d);
     if (w) *w = (int)b.size.width;
@@ -72,7 +113,7 @@ static bool ax_copy_str(AXUIElementRef el, CFStringRef attr, char *out, size_t n
     return ok;
 }
 
-void asst_desk_os_front_app(char *app, size_t an, char *bundle, size_t bn, char *title, size_t tn) {
+void asst_desk_mac_front_app(char *app, size_t an, char *bundle, size_t bn, char *title, size_t tn) {
     if (app && an) app[0] = 0;
     if (bundle && bn) bundle[0] = 0;
     if (title && tn) title[0] = 0;
@@ -95,7 +136,7 @@ void asst_desk_os_front_app(char *app, size_t an, char *bundle, size_t bn, char 
     }
 }
 
-bool asst_desk_os_focused_secure(void) {
+bool asst_desk_mac_focused_secure(void) {
     if (!AXIsProcessTrusted()) return false;
     AXUIElementRef sys = AXUIElementCreateSystemWide();
     if (!sys) return false;
@@ -130,12 +171,8 @@ static bool encode_png(CGImageRef img, ds4_buf *out) {
     return ok && out->len > 0;
 }
 
-bool asst_desk_os_capture_png(ds4_buf *png, int *w, int *h, double *scale, char *err, size_t errn) {
-    asst_desk_os_screen_size(w, h, scale);
-    if (!CGPreflightScreenCaptureAccess()) {
-        if (err && errn) snprintf(err, errn, "macOS Screen Recording permission not granted");
-        return false;
-    }
+bool asst_desk_mac_capture_png(ds4_buf *png, int *w, int *h, double *scale, char *err, size_t errn) {
+    asst_desk_mac_screen_size(w, h, scale);
     @autoreleasepool {
         if (@available(macOS 14.0, *)) {
             dispatch_semaphore_t sem = dispatch_semaphore_create(0);
@@ -177,9 +214,11 @@ bool asst_desk_os_capture_png(ds4_buf *png, int *w, int *h, double *scale, char 
                 return false;
             }
             if (!captured) {
+                g_sc_ok = false;
                 if (err && errn) snprintf(err, errn, "%s", cerr.length ? cerr.UTF8String : "ScreenCaptureKit returned no image");
                 return false;
             }
+            g_sc_ok = true;
             const bool ok = encode_png(captured, png);
             CGImageRelease(captured);
             if (!ok && err && errn) snprintf(err, errn, "PNG encode failed");
@@ -270,38 +309,28 @@ static void ax_walk(AXUIElementRef el, ax_walk_ctx *cx, int depth) {
     }
 }
 
-bool asst_desk_os_ui_tree(asst_desk_snap *snap, int max_elems, char *err, size_t errn) {
-    asst_desk_os_screen_size(&snap->width, &snap->height, &snap->scale);
-    asst_desk_os_front_app(snap->app, sizeof snap->app, snap->bundle, sizeof snap->bundle, snap->title, sizeof snap->title);
+bool asst_desk_mac_ui_tree(asst_desk_snap *snap, int max_elems, char *err, size_t errn) {
+    asst_desk_mac_screen_size(&snap->width, &snap->height, &snap->scale);
+    asst_desk_mac_front_app(snap->app, sizeof snap->app, snap->bundle, sizeof snap->bundle, snap->title, sizeof snap->title);
     CGEventRef ev = CGEventCreate(NULL);
     if (ev) { CGPoint p = CGEventGetLocation(ev); snap->cursor_x = (int)p.x; snap->cursor_y = (int)p.y; CFRelease(ev); }
-    if (!AXIsProcessTrusted()) {
-        if (err && errn) snprintf(err, errn, "macOS Accessibility permission not granted");
-        return false;
-    }
+    if (!need_ax(err, errn)) return false;
     @autoreleasepool {
         NSRunningApplication *fa = [[NSWorkspace sharedWorkspace] frontmostApplication];
         if (!fa) { if (err && errn) snprintf(err, errn, "no frontmost application"); return false; }
-        snap->focused_secure = asst_desk_os_focused_secure();
+        snap->focused_secure = asst_desk_mac_focused_secure();
         AXUIElementRef appEl = AXUIElementCreateApplication(fa.processIdentifier);
         if (!appEl) return false;
-        AXUIElementRef sys = AXUIElementCreateSystemWide();
-        CFTypeRef foc = NULL;
+        AXUIElementRef sys = AXUIElementCreateSystemWide(); CFTypeRef foc = NULL, win = NULL;
         if (sys) { AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute, &foc); CFRelease(sys); }
         ax_walk_ctx cx; memset(&cx, 0, sizeof cx);
         cx.elems = calloc((size_t)max_elems, sizeof *cx.elems);
         cx.max = max_elems; cx.sw = snap->width; cx.sh = snap->height; cx.focused = (AXUIElementRef)foc;
-        CFTypeRef win = NULL;
-        if (AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute, &win) == kAXErrorSuccess && win) {
-            ax_walk((AXUIElementRef)win, &cx, 0);
-            CFRelease(win);
-        } else {
-            ax_walk(appEl, &cx, 0);
-        }
+        if (AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute, &win) == kAXErrorSuccess && win) { ax_walk((AXUIElementRef)win, &cx, 0); CFRelease(win); }
+        else ax_walk(appEl, &cx, 0);
         if (foc) CFRelease(foc);
         CFRelease(appEl);
-        snap->elems = cx.elems;
-        snap->nelems = cx.n;
+        snap->elems = cx.elems; snap->nelems = cx.n;
         return true;
     }
 }
@@ -317,42 +346,33 @@ static CGEventFlags parse_mods(const char *s) {
     return f;
 }
 
-bool asst_desk_os_click(int x, int y, const char *button, int clicks, const char *mods, char *err, size_t errn) {
-    if (!AXIsProcessTrusted()) { if (err && errn) snprintf(err, errn, "macOS Accessibility permission not granted"); return false; }
-    if (clicks < 1) clicks = 1;
-    if (clicks > 3) clicks = 3;
-    const bool right = button && !strcasecmp(button, "right");
-    const bool mid = button && !strcasecmp(button, "middle");
+bool asst_desk_mac_click(int x, int y, const char *button, int clicks, const char *mods, char *err, size_t errn) {
+    if (!need_ax(err, errn)) return false;
+    if (clicks < 1) clicks = 1; else if (clicks > 3) clicks = 3;
+    const bool right = button && !strcasecmp(button, "right"), mid = button && !strcasecmp(button, "middle");
     const CGMouseButton mb = right ? kCGMouseButtonRight : (mid ? kCGMouseButtonCenter : kCGMouseButtonLeft);
     const CGEventType downT = right ? kCGEventRightMouseDown : (mid ? kCGEventOtherMouseDown : kCGEventLeftMouseDown);
     const CGEventType upT = right ? kCGEventRightMouseUp : (mid ? kCGEventOtherMouseUp : kCGEventLeftMouseUp);
-    const CGPoint pt = CGPointMake(x, y);
-    const CGEventFlags fl = parse_mods(mods);
+    const CGPoint pt = CGPointMake(x, y); const CGEventFlags fl = parse_mods(mods);
     CGEventRef mv = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, pt, kCGMouseButtonLeft);
     if (mv) { CGEventPost(kCGHIDEventTap, mv); CFRelease(mv); }
     usleep(25000);
     for (int i = 1; i <= clicks; i++) {
-        CGEventRef dn = CGEventCreateMouseEvent(NULL, downT, pt, mb);
-        CGEventRef up = CGEventCreateMouseEvent(NULL, upT, pt, mb);
+        CGEventRef dn = CGEventCreateMouseEvent(NULL, downT, pt, mb), up = CGEventCreateMouseEvent(NULL, upT, pt, mb);
         if (!dn || !up) { if (dn) CFRelease(dn); if (up) CFRelease(up); return false; }
-        CGEventSetIntegerValueField(dn, kCGMouseEventClickState, i);
-        CGEventSetIntegerValueField(up, kCGMouseEventClickState, i);
+        CGEventSetIntegerValueField(dn, kCGMouseEventClickState, i); CGEventSetIntegerValueField(up, kCGMouseEventClickState, i);
         if (fl) { CGEventSetFlags(dn, fl); CGEventSetFlags(up, fl); }
-        CGEventPost(kCGHIDEventTap, dn);
-        usleep(20000);
-        CGEventPost(kCGHIDEventTap, up);
+        CGEventPost(kCGHIDEventTap, dn); usleep(20000); CGEventPost(kCGHIDEventTap, up);
         CFRelease(dn); CFRelease(up);
         if (i < clicks) usleep(35000);
     }
     return true;
 }
 
-bool asst_desk_os_drag(int x1, int y1, int x2, int y2, int ms, char *err, size_t errn) {
-    if (!AXIsProcessTrusted()) { if (err && errn) snprintf(err, errn, "macOS Accessibility permission not granted"); return false; }
-    if (ms < 80) ms = 80;
-    if (ms > 3000) ms = 3000;
-    const int steps = 16;
-    CGPoint p0 = CGPointMake(x1, y1), p1 = CGPointMake(x2, y2);
+bool asst_desk_mac_drag(int x1, int y1, int x2, int y2, int ms, char *err, size_t errn) {
+    if (!need_ax(err, errn)) return false;
+    if (ms < 80) ms = 80; else if (ms > 3000) ms = 3000;
+    const int steps = 16; CGPoint p0 = CGPointMake(x1, y1), p1 = CGPointMake(x2, y2);
     CGEventRef mv = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, p0, kCGMouseButtonLeft);
     if (mv) { CGEventPost(kCGHIDEventTap, mv); CFRelease(mv); }
     usleep(25000);
@@ -361,8 +381,7 @@ bool asst_desk_os_drag(int x1, int y1, int x2, int y2, int ms, char *err, size_t
     for (int i = 1; i <= steps; i++) {
         usleep((useconds_t)(ms * 1000 / steps));
         const double t = (double)i / (double)steps;
-        CGPoint p = CGPointMake(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
-        CGEventRef dr = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseDragged, p, kCGMouseButtonLeft);
+        CGEventRef dr = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseDragged, CGPointMake(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t), kCGMouseButtonLeft);
         if (dr) { CGEventPost(kCGHIDEventTap, dr); CFRelease(dr); }
     }
     CGEventRef up = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp, p1, kCGMouseButtonLeft);
@@ -370,15 +389,14 @@ bool asst_desk_os_drag(int x1, int y1, int x2, int y2, int ms, char *err, size_t
     return true;
 }
 
-bool asst_desk_os_scroll(int x, int y, int dx, int dy, char *err, size_t errn) {
-    if (!AXIsProcessTrusted()) { if (err && errn) snprintf(err, errn, "macOS Accessibility permission not granted"); return false; }
+bool asst_desk_mac_scroll(int x, int y, int dx, int dy, char *err, size_t errn) {
+    if (!need_ax(err, errn)) return false;
     CGEventRef mv = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, CGPointMake(x, y), kCGMouseButtonLeft);
     if (mv) { CGEventPost(kCGHIDEventTap, mv); CFRelease(mv); }
     usleep(20000);
     CGEventRef sc = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 2, (int32_t)dy, (int32_t)dx);
     if (!sc) { if (err && errn) snprintf(err, errn, "scroll event failed"); return false; }
-    CGEventPost(kCGHIDEventTap, sc);
-    CFRelease(sc);
+    CGEventPost(kCGHIDEventTap, sc); CFRelease(sc);
     return true;
 }
 
@@ -401,19 +419,16 @@ static int mac_keycode(const char *k) {
 }
 
 static bool post_key(CGKeyCode kc, CGEventFlags fl) {
-    CGEventRef dn = CGEventCreateKeyboardEvent(NULL, kc, true);
-    CGEventRef up = CGEventCreateKeyboardEvent(NULL, kc, false);
+    CGEventRef dn = CGEventCreateKeyboardEvent(NULL, kc, true), up = CGEventCreateKeyboardEvent(NULL, kc, false);
     if (!dn || !up) { if (dn) CFRelease(dn); if (up) CFRelease(up); return false; }
     if (fl) { CGEventSetFlags(dn, fl); CGEventSetFlags(up, fl); }
-    CGEventPost(kCGHIDEventTap, dn);
-    usleep(18000);
-    CGEventPost(kCGHIDEventTap, up);
+    CGEventPost(kCGHIDEventTap, dn); usleep(18000); CGEventPost(kCGHIDEventTap, up);
     CFRelease(dn); CFRelease(up);
     return true;
 }
 
-bool asst_desk_os_key(const char *combo, char *err, size_t errn) {
-    if (!AXIsProcessTrusted()) { if (err && errn) snprintf(err, errn, "macOS Accessibility permission not granted"); return false; }
+bool asst_desk_mac_key(const char *combo, char *err, size_t errn) {
+    if (!need_ax(err, errn)) return false;
     char buf[128]; snprintf(buf, sizeof buf, "%s", combo ? combo : "");
     CGEventFlags fl = 0;
     int kc = -1;
@@ -430,38 +445,30 @@ bool asst_desk_os_key(const char *combo, char *err, size_t errn) {
     return post_key((CGKeyCode)kc, fl);
 }
 
-bool asst_desk_os_type(const char *text, bool submit, char *err, size_t errn) {
-    if (!AXIsProcessTrusted()) { if (err && errn) snprintf(err, errn, "macOS Accessibility permission not granted"); return false; }
+bool asst_desk_mac_type(const char *text, bool submit, char *err, size_t errn) {
+    if (!need_ax(err, errn)) return false;
     bool simple_ascii = strlen(text) <= 48;
     for (const unsigned char *p = (const unsigned char *)text; simple_ascii && *p; p++)
         if (*p < 0x20 || *p > 0x7E) simple_ascii = false;
     if (simple_ascii) {
         for (const char *p = text; *p; p++) {
             UniChar ch = (UniChar)(unsigned char)*p;
-            CGEventRef dn = CGEventCreateKeyboardEvent(NULL, 0, true);
-            CGEventRef up = CGEventCreateKeyboardEvent(NULL, 0, false);
+            CGEventRef dn = CGEventCreateKeyboardEvent(NULL, 0, true), up = CGEventCreateKeyboardEvent(NULL, 0, false);
             if (dn && up) {
-                CGEventKeyboardSetUnicodeString(dn, 1, &ch);
-                CGEventKeyboardSetUnicodeString(up, 1, &ch);
-                CGEventPost(kCGHIDEventTap, dn);
-                CGEventPost(kCGHIDEventTap, up);
+                CGEventKeyboardSetUnicodeString(dn, 1, &ch); CGEventKeyboardSetUnicodeString(up, 1, &ch);
+                CGEventPost(kCGHIDEventTap, dn); CGEventPost(kCGHIDEventTap, up);
             }
-            if (dn) CFRelease(dn);
-            if (up) CFRelease(up);
+            if (dn) CFRelease(dn); if (up) CFRelease(up);
             usleep(8000);
         }
     } else {
         /* 中文 / 多行 / Emoji 走剪贴板备份 → Cmd+V → 还原: 绕开中文输入法选词乱码 */
         @autoreleasepool {
             NSPasteboard *pb = [NSPasteboard generalPasteboard];
-            NSString *prev = [pb stringForType:NSPasteboardTypeString];
-            NSString *ns = [NSString stringWithUTF8String:text];
+            NSString *prev = [pb stringForType:NSPasteboardTypeString], *ns = [NSString stringWithUTF8String:text];
             if (!ns) { if (err && errn) snprintf(err, errn, "invalid UTF-8 text"); return false; }
-            [pb clearContents];
-            [pb setString:ns forType:NSPasteboardTypeString];
-            usleep(30000);
-            post_key(9 /* 'v' */, kCGEventFlagMaskCommand);
-            usleep(120000);
+            [pb clearContents]; [pb setString:ns forType:NSPasteboardTypeString];
+            usleep(30000); post_key(9 /* 'v' */, kCGEventFlagMaskCommand); usleep(120000);
             if (prev) { [pb clearContents]; [pb setString:prev forType:NSPasteboardTypeString]; }
         }
     }
@@ -469,31 +476,21 @@ bool asst_desk_os_type(const char *text, bool submit, char *err, size_t errn) {
     return true;
 }
 
-bool asst_desk_os_open_app(const char *app, char *err, size_t errn) {
+bool asst_desk_mac_open_app(const char *app, char *err, size_t errn) {
     @autoreleasepool {
         NSString *name = [NSString stringWithUTF8String:app];
         if (!name || !name.length) { if (err && errn) snprintf(err, errn, "empty app name"); return false; }
-        /* 先查已在运行的匹配应用直接切前台, 否则用 /usr/bin/open -a 启动 */
         for (NSRunningApplication *ra in [[NSWorkspace sharedWorkspace] runningApplications]) {
             if ((ra.localizedName && [ra.localizedName caseInsensitiveCompare:name] == NSOrderedSame) ||
                 (ra.bundleIdentifier && [ra.bundleIdentifier caseInsensitiveCompare:name] == NSOrderedSame)) {
-                [ra activateWithOptions:NSApplicationActivateAllWindows];
-                return true;
+                [ra activateWithOptions:NSApplicationActivateAllWindows]; return true;
             }
         }
-        NSTask *t = [NSTask new];
-        t.executableURL = [NSURL fileURLWithPath:@"/usr/bin/open"];
-        t.arguments = @[ @"-a", name ];
+        NSTask *t = [NSTask new]; t.executableURL = [NSURL fileURLWithPath:@"/usr/bin/open"]; t.arguments = @[ @"-a", name ];
         NSError *e = nil;
-        if (![t launchAndReturnError:&e]) {
-            if (err && errn) snprintf(err, errn, "%s", e ? e.localizedDescription.UTF8String : "open failed");
-            return false;
-        }
+        if (![t launchAndReturnError:&e]) { if (err && errn) snprintf(err, errn, "%s", e ? e.localizedDescription.UTF8String : "open failed"); return false; }
         [t waitUntilExit];
-        if (t.terminationStatus != 0) {
-            if (err && errn) snprintf(err, errn, "could not open app \"%s\"", app);
-            return false;
-        }
+        if (t.terminationStatus != 0) { if (err && errn) snprintf(err, errn, "could not open app \"%s\"", app); return false; }
         return true;
     }
 }

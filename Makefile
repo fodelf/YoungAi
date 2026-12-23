@@ -575,7 +575,7 @@ endif
 # ----------------------------------------------------------------------------
 # 跨平台纯 C 内嵌 WebView 桌面客户端 (client/desktop/)
 # ----------------------------------------------------------------------------
-DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.6.8)
+DS4_CLIENT_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.6.9)
 CLIENT_VER_FLAG := -DDS4_CLIENT_VERSION=\"$(DS4_CLIENT_VERSION)\"
 CLIENT_COMMON_SRCS := client/desktop/client_main.c client/desktop/client_backend.c client/desktop/client_backend_os.c \
                       client/desktop/client_runtime.c client/desktop/client_splash.c client/desktop/client_update.c \
@@ -594,9 +594,12 @@ $(OBJ)/client/desktop/client_wv_mac.o: client/desktop/client_wv_mac.m $(CLIENT_H
 $(OBJ)/client/desktop/client_skydive_mac.o: client/desktop/client_skydive_mac.m
 	@mkdir -p $(dir $@)
 	$(CC) $(OBJCFLAGS) -c -o $@ $<
-$(BIN)/young: $(CLIENT_COMMON_OBJS) $(OBJ)/client/desktop/client_wv_mac.o $(OBJ)/client/desktop/client_skydive_mac.o $(OBJ)/common/young_json.o $(OBJ)/common/young_sha256.o
+$(OBJ)/client/desktop/client_skydive_host_mac.o: client/desktop/client_skydive_host_mac.m client/assistant/asst_desktop.h common/young_paths.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $^ -framework Cocoa -framework WebKit -framework Carbon -lpthread
+	$(CC) $(OBJCFLAGS) -c -o $@ $<
+$(BIN)/young: $(CLIENT_COMMON_OBJS) $(OBJ)/client/desktop/client_wv_mac.o $(OBJ)/client/desktop/client_skydive_mac.o $(OBJ)/client/desktop/client_skydive_host_mac.o $(DESK_MAC_OBJ) $(OBJ)/common/young_json.o $(OBJ)/common/young_sha256.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $^ -framework Cocoa -framework WebKit -framework Carbon $(DESK_LDLIBS) -lpthread
 else
 $(BIN)/young: $(CLIENT_COMMON_OBJS) $(OBJ)/client/desktop/client_wv_linux.o $(OBJ)/common/young_json.o $(OBJ)/common/young_sha256.o
 	@mkdir -p $(dir $@)

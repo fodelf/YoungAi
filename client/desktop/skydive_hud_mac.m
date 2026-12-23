@@ -223,7 +223,7 @@ static void emit_abort(const char *reason) {
     ov.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary;
     SkydiveCanvasView *cv = [[SkydiveCanvasView alloc] initWithFrame:NSMakeRect(0, 0, full.size.width, full.size.height)];
     ov.contentView = cv;
-    [ov orderFrontRegardless];
+    [ov orderOut:nil];
     self.overlayWin = ov;
     self.canvas = cv;
 
@@ -277,31 +277,44 @@ static void emit_abort(const char *reason) {
     self.stopBtn = sb;
 
     pill.contentView = root;
-    [pill orderFrontRegardless];
+    [pill orderOut:nil];
     self.pillWin = pill;
+}
+
+- (void)syncVisibility {
+    if (self.agentActive) [self.pillWin orderFrontRegardless];
+    else [self.pillWin orderOut:nil];
+    BOOL needOv = self.agentActive || self.canvas.ripples.count || self.canvas.drags.count || self.canvas.annots.count;
+    if (needOv) [self.overlayWin orderFrontRegardless];
+    else [self.overlayWin orderOut:nil];
+}
+
+- (void)stopAndHide:(const char *)reason {
+    self.agentActive = NO;
+    self.hasAgentPt = NO;
+    self.canvas.activeBorder = NO;
+    [self.canvas.ripples removeAllObjects];
+    [self.canvas.drags removeAllObjects];
+    [self.canvas.annots removeAllObjects];
+    [self.canvas setNeedsDisplay:YES];
+    [self syncVisibility];
+    emit_abort(reason);
 }
 
 - (void)onStopClick:(id)sender {
     (void)sender;
-    self.agentActive = NO;
-    self.canvas.activeBorder = NO;
-    [self.canvas setNeedsDisplay:YES];
-    self.pillLabel.stringValue = @"Skydive · 已手动停止";
-    emit_abort("hud_stop");
+    [self stopAndHide:"hud_stop"];
 }
 
 - (void)setupMonitors {
     __weak SkydiveHUDApp *wself = self;
     self.keyMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^(NSEvent *ev) {
+        if (!wself.agentActive) return;
         if (ev.keyCode == 53 /* Escape */) {
             NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
             if (now - wself.lastEscTime <= 0.55) {
                 wself.lastEscTime = 0;
-                wself.agentActive = NO;
-                wself.canvas.activeBorder = NO;
-                [wself.canvas setNeedsDisplay:YES];
-                wself.pillLabel.stringValue = @"Skydive · 双击 Esc 已急停";
-                emit_abort("double_esc");
+                [wself stopAndHide:"double_esc"];
             } else {
                 wself.lastEscTime = now;
             }
@@ -317,14 +330,7 @@ static void emit_abort(const char *reason) {
         CGPoint cur = CGEventGetLocation(ce);
         CFRelease(ce);
         double dist = hypot(cur.x - wself.lastAgentPt.x, cur.y - wself.lastAgentPt.y);
-        if (dist > 95.0) {
-            wself.agentActive = NO;
-            wself.hasAgentPt = NO;
-            wself.canvas.activeBorder = NO;
-            [wself.canvas setNeedsDisplay:YES];
-            wself.pillLabel.stringValue = @"Skydive · 检测到手动移鼠已停止";
-            emit_abort("mouse_takeover");
-        }
+        if (dist > 95.0) [wself stopAndHide:"mouse_takeover"];
     }];
 }
 
@@ -349,6 +355,7 @@ static void emit_abort(const char *reason) {
     if (!kr.count && !kd.count && !ka.count) {
         [self.animTimer invalidate];
         self.animTimer = nil;
+        [self syncVisibility];
     }
 }
 
@@ -362,6 +369,7 @@ static void emit_abort(const char *reason) {
     if ([cmd isEqualToString:@"clear"]) {
         [self.canvas.annots removeAllObjects];
         [self.canvas setNeedsDisplay:YES];
+        [self syncVisibility];
         return;
     }
     if ([cmd isEqualToString:@"status"]) {
@@ -371,10 +379,9 @@ static void emit_abort(const char *reason) {
         if (!act) self.hasAgentPt = NO;
         self.canvas.activeBorder = act;
         [self.canvas setNeedsDisplay:YES];
-        self.pillDot.layer.backgroundColor = act
-            ? [NSColor colorWithSRGBRed:0.15 green:0.65 blue:1.0 alpha:1.0].CGColor
-            : [NSColor colorWithSRGBRed:0.18 green:0.80 blue:0.44 alpha:1.0].CGColor;
-        self.pillLabel.stringValue = txt.length ? [NSString stringWithFormat:@"Skydive · %@", txt] : @"Skydive · 就绪 · 双击 Esc 停止";
+        self.pillDot.layer.backgroundColor = [NSColor colorWithSRGBRed:0.15 green:0.65 blue:1.0 alpha:1.0].CGColor;
+        self.pillLabel.stringValue = txt.length ? [NSString stringWithFormat:@"Skydive · %@", txt] : @"Skydive · 运行中 · 双击 Esc 停止";
+        [self syncVisibility];
         return;
     }
     if ([cmd isEqualToString:@"ripple"]) {
@@ -386,6 +393,7 @@ static void emit_abort(const char *reason) {
         self.lastAgentMoveTime = now;
         self.hasAgentPt = YES;
         [self.canvas.ripples addObject:r];
+        [self syncVisibility];
         [self ensureTimer];
         [self.canvas setNeedsDisplay:YES];
         return;
@@ -399,6 +407,7 @@ static void emit_abort(const char *reason) {
         self.lastAgentMoveTime = now;
         self.hasAgentPt = YES;
         [self.canvas.drags addObject:d];
+        [self syncVisibility];
         [self ensureTimer];
         [self.canvas setNeedsDisplay:YES];
         return;
@@ -409,6 +418,7 @@ static void emit_abort(const char *reason) {
         if ([act isEqualToString:@"clear"]) {
             [self.canvas.annots removeAllObjects];
             [self.canvas setNeedsDisplay:YES];
+            [self syncVisibility];
             return;
         }
         double dur = [pay[@"duration_sec"] doubleValue];
@@ -429,6 +439,7 @@ static void emit_abort(const char *reason) {
             a.expireAt = now + dur;
             [self.canvas.annots addObject:a];
         }
+        [self syncVisibility];
         [self ensureTimer];
         [self.canvas setNeedsDisplay:YES];
     }

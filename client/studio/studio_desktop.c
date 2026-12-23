@@ -36,7 +36,11 @@ int tr_desktop_api(const tr_req *rq, ds4_buf *out, const char **ctype) {
     const char *op = rq->path + 13;
     const bool post = !strcmp(rq->method, "POST");
     char err[256] = "";
-    if (!strcmp(op, "status")) { status_json(out); return 200; }
+    if (!strcmp(op, "status")) {
+        if (rq->query[0] && strstr(rq->query, "probe=1")) asst_desk_os_probe_screen();
+        status_json(out);
+        return 200;
+    }
     if (!strcmp(op, "enable") || !strcmp(op, "disable")) {
         if (!post) return jerr(out, 405, "POST");
         const bool ok = !strcmp(op, "enable") ? asst_desktop_enable(err, sizeof err) : asst_desktop_disable(err, sizeof err);

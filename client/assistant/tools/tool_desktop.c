@@ -189,7 +189,8 @@ void asst_desktop_abort_run(const char *reason) {
         ds4_buf_free(&e);
         asst_run_stop(sid);
     }
-    asst_desk_hud_status(false, "Stopped");
+    asst_desk_hud_clear();
+    asst_desk_hud_status(false, "");
 }
 
 bool asst_desktop_tool(const char *name) { return name && !strncmp(name, "desktop_", 8); }

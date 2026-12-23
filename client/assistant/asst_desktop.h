@@ -92,6 +92,7 @@ void asst_desk_hud_clear(void);
 bool asst_desk_os_supported(void);
 const char *asst_desk_os_platform(void);
 void asst_desk_os_perms(bool *screen_perm, bool *ax_perm);
+void asst_desk_os_probe_screen(void);
 bool asst_desk_os_request_perms(const char *which, char *err, size_t errn);
 void asst_desk_os_screen_size(int *w, int *h, double *scale);
 void asst_desk_os_front_app(char *app, size_t an, char *bundle, size_t bn, char *title, size_t tn);
@@ -104,5 +105,23 @@ bool asst_desk_os_scroll(int x, int y, int dx, int dy, char *err, size_t errn);
 bool asst_desk_os_type(const char *text, bool submit, char *err, size_t errn);
 bool asst_desk_os_key(const char *key, char *err, size_t errn);
 bool asst_desk_os_open_app(const char *app, char *err, size_t errn);
+
+#ifdef __APPLE__
+/* 直接在当前进程执行 macOS 系统调用(供 YoungAi.app 宿主进程直接执行, 或无宿主时兜底) */
+void asst_desk_mac_perms(bool *screen_perm, bool *ax_perm);
+void asst_desk_mac_probe_screen(void);
+bool asst_desk_mac_request_perms(const char *which, char *err, size_t errn);
+void asst_desk_mac_screen_size(int *w, int *h, double *scale);
+void asst_desk_mac_front_app(char *app, size_t an, char *bundle, size_t bn, char *title, size_t tn);
+bool asst_desk_mac_focused_secure(void);
+bool asst_desk_mac_capture_png(ds4_buf *png, int *w, int *h, double *scale, char *err, size_t errn);
+bool asst_desk_mac_ui_tree(asst_desk_snap *snap, int max_elems, char *err, size_t errn);
+bool asst_desk_mac_click(int x, int y, const char *button, int clicks, const char *mods, char *err, size_t errn);
+bool asst_desk_mac_drag(int x1, int y1, int x2, int y2, int ms, char *err, size_t errn);
+bool asst_desk_mac_scroll(int x, int y, int dx, int dy, char *err, size_t errn);
+bool asst_desk_mac_type(const char *text, bool submit, char *err, size_t errn);
+bool asst_desk_mac_key(const char *key, char *err, size_t errn);
+bool asst_desk_mac_open_app(const char *app, char *err, size_t errn);
+#endif
 
 #endif
