@@ -397,7 +397,8 @@ job *dequeue(server *s);
 job *dequeue_try(server *s);
 bool queue_pending(server *s);
 void job_finish(job *j);
-/* 语音识别接口(server_asr.c, 2026-10-14): 开/关模型; route 认 /v1/audio/transcriptions(处理了返回 true); apply 在 worker 线程跑 GPU */
+/* 语音识别接口(server_asr.c, 2026-10-14): 初始化/开/关模型; route 认 /v1/audio/transcriptions(支持按需热加载); apply 在 worker 线程跑 GPU */
+void server_asr_init(server *s);
 bool server_asr_open(server *s, const char *dir);
 void server_asr_close(server *s);
 bool server_asr_route(server *s, int fd, const http_request *hr);

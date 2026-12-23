@@ -135,6 +135,16 @@ bool tr_gate_pick(const char *run_dir, const char *mdl, const char *zch, char *c
 /* 底座 GGUF 对应的 wt2 教师锚绝对路径(不查存在; 选法见 model_train_pick.c 该函数注释) */
 void tr_wt2_teacher(const char *mdl, char *out, size_t n);
 
+/* model_asr.c: 语音识别模型(moonshine-tiny-zh / moonshine-tiny, ~110 MB)按需下载、状态探测、切换与清理 */
+bool tr_asr_is_model_id(const char *id);
+bool tr_asr_ready_dir(char *out, size_t n);
+bool tr_asr_downloading(void);
+void tr_asr_emit_json(ds4_buf *b);
+bool tr_asr_download_start(const char *id, const char *endpoint, char *err, size_t errn);
+bool tr_asr_download_cancel(char *err, size_t errn);
+bool tr_asr_use(const char *id, int model_port, char *err, size_t errn);
+bool tr_asr_delete(const char *id, int model_port, char *err, size_t errn);
+
 /* model_catalog.c: 模型页路由; 不是 /api/models/ 开头返回 -1 */
 int tr_models_api(const tr_req *rq, ds4_buf *out, int serving, int port);
 /* model_hw.c: 内存 / 磁盘空间 / GPU 显存检测与模型包清理 */
@@ -149,6 +159,10 @@ typedef struct {
     int (*request)(const char *amp_dir, const char *pt_dir, const char *cal_dir, char *err, size_t errn);   /* 排一个切换任务就返回; 0 = 已排上 */
     /* 当前挂着的 ②③④(没挂给空串) + 有没有排着没做的切换 + 上一次切换失败的原因(成功是空串) */
     void (*status)(char *amp, size_t an, char *pt, size_t pn, char *cal, size_t cn, int *pending, char *err, size_t en);
+    /* 语音识别热加载状态与卸载钩子(server_asr.c) */
+    bool (*asr_loaded)(void);
+    void (*asr_loaded_id)(char *out, size_t n);
+    void (*asr_unload)(void);
 } tr_live_t;
 extern tr_live_t tr_live;
 /* model_plugins.c: ②/③/④ 发现、侧车指纹、serve_pick.txt 读写与目录校验 */

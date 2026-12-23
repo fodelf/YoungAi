@@ -119,7 +119,7 @@ TTS_LINK := $(TTS_OBJS) $(OBJ)/common/young_gguf.o $(OBJ)/common/young_quantfmt.
 MODEL_SRCS := client/model/model_api.c client/model/model_train_runs.c client/model/model_proc.c \
               client/model/model_catalog.c client/model/model_plugins.c client/model/model_child.c \
               client/model/model_serve.c client/model/model_train_job.c client/model/model_train_pick.c \
-              client/model/model_train_results.c client/model/model_hw.c
+              client/model/model_train_results.c client/model/model_hw.c client/model/model_asr.c
 MODEL_OBJS := $(patsubst %.c,$(OBJ)/%.o,$(MODEL_SRCS))
 MODEL_CLIENT_OBJS := $(OBJ)/client/model/model_llm.o
 

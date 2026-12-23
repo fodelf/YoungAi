@@ -447,6 +447,9 @@
   #btn-send { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
   #btn-send svg.i { width: 17px; height: 17px; }
   #btn-send.danger svg.i rect { fill: currentColor; }
+  #btn-send.mic-need { opacity: .68; }
+  #btn-send.mic-need:hover { opacity: 1; }
+  #btn-send.mic-dl { color: var(--accent-2); background: var(--accent-soft); animation: pulse 1.4s infinite; }
   /* 语音模式: 输入框换成"按住 说话"长条。长按不许弹系统菜单/选中文字/被当成滚动, 否则手机上按不住 */
   .composer { position: relative; }
   .composer .hold { display: none; width: 100%; min-height: 40px; margin: 2px 0; border-radius: 10px; font-weight: 600; background: var(--panel-2);
@@ -570,6 +573,16 @@
   .hero-model { width: 100%; max-width: min(100%, 1180px); margin: 0 auto; display: flex; flex-direction: column; gap: 18px; padding: clamp(20px, 2.4vw, 30px) clamp(20px, 2.6vw, 32px); }
   .hm-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .hm-head img { width: 54px; height: 54px; border-radius: 14px; box-shadow: var(--shadow-sm); flex: none; }
+  .hm-ico { width: 54px; height: 54px; border-radius: 14px; background: var(--accent-soft); color: var(--accent-2); border: 1px solid var(--accent-line); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .hm-ico svg.i { width: 26px; height: 26px; }
+  .asr-list { display: flex; flex-direction: column; gap: 10px; }
+  .asr-row { background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .asr-row-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .asr-row-meta { flex: 1; min-width: 190px; }
+  .asr-row-title { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .asr-row-sub { font-size: 12.5px; color: var(--dim); margin-top: 3px; }
+  .asr-row-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #ask .abtn { flex-wrap: wrap; }
   .hm-meta { flex: 1; min-width: 220px; }
   .hm-title { font-size: clamp(18px, 1.5vw, 22px); font-weight: 650; letter-spacing: .2px; }
   .hm-prog-row { display: flex; justify-content: space-between; gap: 10px; margin-top: 7px; font-size: 12.5px; color: var(--dim); flex-wrap: wrap; }
@@ -1463,7 +1476,7 @@
   <button class="primary" id="auth-go" type="submit"></button>
 </form></div>
 <!-- 确认框(脚本见 ask) -->
-<div id="ask"><div class="abox" role="alertdialog" aria-modal="true"><div class="amsg" id="ask-msg"></div><input id="ask-in" hidden><div class="abtn"><button class="ghost" id="ask-no" data-i18n="ask_no">取消</button><button class="primary" id="ask-yes"></button></div></div></div>
+<div id="ask"><div class="abox" role="alertdialog" aria-modal="true"><div class="amsg" id="ask-msg"></div><input id="ask-in" hidden><div class="abtn"><button class="ghost" id="ask-no" data-i18n="ask_no">取消</button><button id="ask-alt" hidden></button><button class="primary" id="ask-yes"></button></div></div></div>
 <!-- 目录选择弹窗(选择本地代码项目) -->
 <div id="dir-modal"><div class="dir-dialog" role="dialog" aria-modal="true">
   <div class="shead"><b data-i18n="p_dir_t">选择本地项目目录</b><button class="ghost" id="dir-close" data-i18n-title="close">×</button></div>
@@ -1768,6 +1781,22 @@ const I18N = {
     m_ready_hint: "模型已下载就绪，点击按钮即可启动对话", m_running_hint: "{0} 正在本机运行，点击「去对话」开始使用",
     dl_note: "一键下载全部所需权重并自动校验，支持断点续传。", dl_lastfail: "上次下载未完成: {0}",
     dl_started: "开始下载 {0}（支持断点续传）", dl_fail: "无法开始下载: {0}", dl_cancel_confirm: "取消下载? 已下载的内容会保留，之后可随时继续。", dl_cancelled: "已取消下载",
+    asr_title: "本地语音识别 (Moonshine)", asr_sub: "完全离线运行 · 按需下载中文或英文模型 · 供语音输入与 Skydive 免提操控使用",
+    asr_zh_name: "中文语音 (Moonshine Tiny ZH)", asr_zh_sub: "普通话语音识别 · 约 112 MB",
+    asr_en_name: "英文语音 (Moonshine Tiny EN)", asr_en_sub: "英语语音识别 · 约 110 MB",
+    asr_dl_zh: "下载中文版 (112 MB)", asr_dl_en: "下载英文版 (110 MB)", asr_use: "切换使用",
+    asr_del: "删除语音模型", asr_enabled_badge: "已启用", asr_active_badge: "当前默认",
+    asr_del_q: "删除 {0}？\n将释放约 {1} 磁盘空间，删后可随时重新下载。",
+    asr_del_done: "已删除 {0}，释放约 {1}",
+    asr_switched: "已切换语音识别为 {0}（免重启生效）",
+    asr_note: "可按需只下中文或英文，也可同时安装后一键热切换（均无需重启大模型），支持断点续传。",
+    asr_ep_auto: "自动选择（hf-mirror / HF）",
+    asr_ask_dl: "本地语音识别模型尚未下载。\n\n请选择要按需下载的语音语言（约 110 MB，支持断点续传，下载完成后自动启用麦克风，无需重启大模型）：",
+    asr_dl_started: "开始下载 {0}（支持断点续传）",
+    asr_dl_ready_toast: "语音识别模型已就绪，现在可以点击麦克风说话了",
+    asr_mic_need_title: "语音输入（点击按需下载中文 / 英文语音模型）",
+    asr_mic_dl_title: "语音模型下载中 ({0}%)，点击查看进度",
+    asr_need_model_toast: "语音模型已就绪，请先启动大模型后再使用语音输入",
     ld_confirm: "确认重启并切换到 {0}？大约需要 1~2 分钟，期间对话暂不可用。", ld_fail: "启动失败: {0}",
     ld_deferred: "正在训练中，将在训练完成后自动启动模型", ld_started: "正在启动模型(约 1~2 分钟)",
     pl_after: "这条回答结束后切换", pl_fail: "切换失败: {0}", pl_on: "已开启微调: {0}", pl_newer: "(有新结果: {0}，关再开切换)", pl_can: "可开启微调: {0}", pl_tip: "开启/关闭自己训练的微调结果",
@@ -2012,6 +2041,22 @@ const I18N = {
     m_ready_hint: "Downloaded and verified. Click Start model to chat.", m_running_hint: "{0} is running locally.",
     dl_note: "One-click resumable download with automatic SHA-256 verification.", dl_lastfail: "Last download didn't finish: {0}",
     dl_started: "Started downloading {0} (resumable)", dl_fail: "Download didn't start: {0}", dl_cancel_confirm: "Cancel the download? Progress is kept and can be resumed anytime.", dl_cancelled: "Cancelled",
+    asr_title: "Local Speech Recognition (Moonshine)", asr_sub: "100% offline · Download Chinese or English on demand · Powers voice input & Skydive",
+    asr_zh_name: "Chinese ASR (Moonshine Tiny ZH)", asr_zh_sub: "Mandarin speech recognition · ~112 MB",
+    asr_en_name: "English ASR (Moonshine Tiny EN)", asr_en_sub: "English speech recognition · ~110 MB",
+    asr_dl_zh: "Download Chinese (112 MB)", asr_dl_en: "Download English (110 MB)", asr_use: "Use",
+    asr_del: "Delete voice model", asr_enabled_badge: "Active", asr_active_badge: "Default",
+    asr_del_q: "Delete {0}?\nFrees ~{1} on disk. You can re-download anytime.",
+    asr_del_done: "Deleted {0}, freed ~{1}",
+    asr_switched: "Switched voice recognition to {0} (live, no restart)",
+    asr_note: "Download Chinese, English, or both and hot-switch anytime without restarting your LLM (resumable).",
+    asr_ep_auto: "Auto (hf-mirror / HF)",
+    asr_ask_dl: "No local speech recognition model is downloaded yet.\n\nChoose a language to download on demand (~110 MB, resumable; enables the mic automatically without restarting your LLM):",
+    asr_dl_started: "Started downloading {0} (resumable)",
+    asr_dl_ready_toast: "Voice recognition model ready — click the mic to talk",
+    asr_mic_need_title: "Voice input (click to download Chinese / English voice model)",
+    asr_mic_dl_title: "Downloading voice model ({0}%) — click to view",
+    asr_need_model_toast: "Voice model ready — start a chat model first to use voice input",
     ld_confirm: "Restart and switch to {0}? Takes ~1–2 min.", ld_fail: "Start failed: {0}",
     ld_deferred: "Training active; model will start after training finishes", ld_started: "Starting model (~1–2 min)",
     pl_after: "Will switch after this answer finishes", pl_fail: "Switch failed: {0}", pl_on: "Custom fine-tune on: {0}", pl_newer: " (newer available: {0})", pl_can: "Available fine-tune: {0}", pl_tip: "Toggle your custom fine-tune",
@@ -3993,7 +4038,7 @@ inputEl.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !imeEnter(e) 
 sendBtn.onclick = () => {
   const m = rightMode();
   if (m === "stop") stopRun("button");
-  else if (m === "mic") voiceMode(true);
+  else if (m === "mic") handleMicClick();
   else if (m === "kb") voiceMode(false);
   else send();
 };
@@ -4151,8 +4196,14 @@ var MIC_ICONS = {
   stop: '<svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>' };
 var MIC_MIN_S = 0.6, MIC_CANCEL_PX = 60;
 var asrInfo = null, asrProbed = false, voiceOn = lsGet("ds4.asst.voice", "") === "1", press = null, micUploading = false, micCtx = null, micMute = null, micReady = null, rightShown = "";
+function canVoiceCap() {
+  return !!(secure && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.AudioWorkletNode);
+}
+function asrState() { return (typeof mdata !== "undefined" && mdata && mdata.asr) ? mdata.asr : null; }
+function isAsrId(id) { return id === "moonshine-tiny-zh" || id === "moonshine-tiny"; }
+function asrLabel(id) { return id === "moonshine-tiny" ? t("asr_en_name") : t("asr_zh_name"); }
 async function asrProbe() {
-  if (asrProbed || !secure || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.AudioWorkletNode) return;
+  if (asrProbed || !canVoiceCap()) return;
   asrProbed = true;
   try {
     const r = await fetch("/v1/audio/transcriptions", { cache: "no-store" });
@@ -4164,21 +4215,67 @@ async function asrProbe() {
 function rightMode() {
   if (busy()) return "stop";
   if ((voiceOn || (typeof skLive !== "undefined" && skLive)) && asrInfo) return "kb";
-  if (inputEl.value.trim() || !asrInfo) return "send";
-  return "mic";
+  if (inputEl.value.trim()) return "send";
+  if (asrInfo || canVoiceCap()) return "mic";
+  return "send";
 }
 function renderRightBtn() {
   if (!holdBtn) return;
   const serving = status && status.mode === "serving" && !switching, m = rightMode(), b = busy();
   const liveOn = typeof skLive !== "undefined" && !!skLive;
+  const asr = asrState();
+  const asrDl = !!(asr && asr.downloading) || (typeof dlPendingId !== "undefined" && isAsrId(dlPendingId));
+  const asrInstalled = !!(asr && asr.installed) || !!asrInfo;
   composerEl.classList.toggle("voice", voiceOn && !liveOn && !!asrInfo);
   composerEl.classList.toggle("sdv-live", liveOn);
   if (m !== rightShown) { sendBtn.innerHTML = MIC_ICONS[m]; rightShown = m; }   /* 状态没变不换节点: 按下到抬起之间换节点会丢点击(10-12 同类实撞) */
-  sendBtn.className = m === "stop" ? "danger" : m === "send" ? "primary" : "ghost";
-  sendBtn.title = t({ stop: "stop", send: "send", mic: "mic_title", kb: "kb_title" }[m]); sendBtn.setAttribute("aria-label", sendBtn.title);
-  sendBtn.disabled = m !== "stop" && (!serving || (m === "send" && !inputEl.value.trim()));
+  if (m === "mic") {
+    const pct = asr && asr.bytes ? Math.floor(100 * (asr.have || 0) / asr.bytes) : 0;
+    sendBtn.className = asrDl ? "ghost mic-dl" : !asrInstalled ? "ghost mic-need" : "ghost";
+    sendBtn.title = asrDl ? t("asr_mic_dl_title", pct) : !asrInstalled ? t("asr_mic_need_title") : t("mic_title");
+    sendBtn.disabled = false;
+  } else {
+    sendBtn.className = m === "stop" ? "danger" : m === "send" ? "primary" : "ghost";
+    sendBtn.title = t({ stop: "stop", send: "send", kb: "kb_title" }[m]);
+    sendBtn.disabled = m !== "stop" && (!serving || (m === "send" && !inputEl.value.trim()));
+  }
+  sendBtn.setAttribute("aria-label", sendBtn.title);
   holdBtn.textContent = t(micUploading ? "mic_recog" : !serving ? "ph_noinput" : b ? "ph_busy" : press ? (press.cancel ? "mic_cancel_zone" : "mic_release") : "mic_hold");
   holdBtn.disabled = !press && (!serving || b || micUploading);
+}
+async function handleMicClick() {
+  const serving = status && status.mode === "serving" && !switching;
+  if (asrInfo && serving) { voiceMode(true); return; }
+  const asr = asrState();
+  const asrDl = !!(asr && asr.downloading) || (typeof dlPendingId !== "undefined" && isAsrId(dlPendingId));
+  if (asrDl) {
+    if (typeof skFloatOn !== "undefined" && skFloatOn) {
+      const pct = asr && asr.bytes ? Math.floor(100 * (asr.have || 0) / asr.bytes) : 0;
+      toast(t("asr_mic_dl_title", pct));
+    } else {
+      location.hash = "models";
+      setTimeout(() => { const el = $("asr-card"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 120);
+    }
+    return;
+  }
+  if (!(asr && asr.installed)) {
+    const primary = lang === "en" ? { id: "moonshine-tiny", label: t("asr_dl_en") } : { id: "moonshine-tiny-zh", label: t("asr_dl_zh") };
+    const secondary = lang === "en" ? { id: "moonshine-tiny-zh", label: t("asr_dl_zh") } : { id: "moonshine-tiny", label: t("asr_dl_en") };
+    const pick = await askChoice(t("asr_ask_dl"), secondary.label, primary.label);
+    if (!pick) return;
+    const chosenId = pick === "alt" ? secondary.id : primary.id;
+    const ok = await startAsrDownload(chosenId, lsGet("young.studio.ep.asr", ""));
+    if (ok && !(typeof skFloatOn !== "undefined" && skFloatOn)) {
+      location.hash = "models";
+      setTimeout(() => { const el = $("asr-card"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 120);
+    }
+    return;
+  }
+  if (!serving) { toast(t("asr_need_model_toast"), true); return; }
+  asrProbed = false;
+  await asrProbe();
+  if (asrInfo) voiceMode(true);
+  else toast(t("mic_fail", "ASR unavailable"), true);
 }
 async function voiceMode(on) {
   if (on && typeof desk !== "undefined" && desk && desk.enabled && typeof skStartLiveVoice === "function") {
@@ -5068,7 +5165,7 @@ $("k-copy").onclick = () => copyText($("k-new-key").textContent, $("k-copy"));
 document.querySelectorAll("#v-api .snip .copy").forEach(b => b.onclick = () => copyText($(b.dataset.snip).textContent, b));
 
 /* ---------------- 模型 (DeepSeek-V4.1-Flash-1214 & Qwen4-35B-A3B-1bit 卡片) ---------------- */
-let mdata = null, dlSamples = [], dlSpeed = 0, dlPendingId = "";
+let mdata = null, dlSamples = [], dlSpeed = 0, dlPendingId = "", prevAsrDl = false;
 const GB = b => (b / 1e9).toFixed(1) + " GB";
 const modelName = p => (p || "").split("/").pop().replace(/\.gguf$/, "");
 const MODEL_SPECS = [
@@ -5108,12 +5205,22 @@ async function loadModels(light) {
   } catch (e) { return; }
   noteAutoReload(); renderPlug(); renderTrainModels();
   const hubs = mdata.hubs && mdata.hubs.length ? mdata.hubs : (mdata.hub ? [mdata.hub] : []);
-  const ah = hubs.find(x => x.downloading) || null;
+  const asr = mdata.asr || null;
+  if (asr) {
+    if (prevAsrDl && !asr.downloading && asr.installed) toast(t("asr_dl_ready_toast"));
+    prevAsrDl = !!asr.downloading;
+    if (asr.installed && status && status.mode === "serving" && !switching && (!asrInfo || (asr.active && asrInfo.model && asrInfo.model !== asr.active))) {
+      asrProbed = false; asrProbe();
+    } else if (!asr.installed && asrInfo) { asrInfo = null; asrProbed = false; }
+  }
+  const asrDlItem = asr && asr.downloading ? ((asr.items || []).find(x => x.downloading) || { id: asr.dl_id || asr.id, bytes: asr.bytes, have: asr.have }) : null;
+  const ah = hubs.find(x => x.downloading) || (asrDlItem ? { id: asrDlItem.id, _asr: true, bytes: asrDlItem.bytes, have: asrDlItem.have } : null);
   if (ah) {
-    dlPendingId = "";
-    const tot = hubTot(ah), have = hubGot(ah), now = performance.now();
+    if (dlPendingId === ah.id) dlPendingId = "";
+    const tot = ah._asr ? (ah.bytes || 0) : hubTot(ah), have = ah._asr ? (ah.have || 0) : hubGot(ah), now = performance.now();
     const last = dlSamples.length ? dlSamples[dlSamples.length - 1] : null;
-    if (!last || last.id !== ah.id || have + 1048576 < last.have) {
+    const dropTol = ah._asr ? 65536 : 1048576;
+    if (!last || last.id !== ah.id || have + dropTol < last.have) {
       dlSamples = [{ id: ah.id, t: now, have }];
       dlSpeed = 0;
     } else if (have > last.have) {
@@ -5124,7 +5231,7 @@ async function loadModels(light) {
     } else if (now - last.t > 25000) {
       dlSpeed = 0;
     }
-    if (dlSpeed <= 0 && have > 0 && ah.log) {
+    if (!ah._asr && dlSpeed <= 0 && have > 0 && ah.log) {
       const ms = [...ah.log.matchAll(/([0-9.]+)\s*MB\/s/g)];
       if (ms.length) {
         const sp = parseFloat(ms[ms.length - 1][1]);
@@ -5134,10 +5241,11 @@ async function loadModels(light) {
     $("nav-dl").textContent = $("tab-dl").textContent = tot ? Math.floor(100 * have / tot) + "%" : "";
   } else {
     dlSpeed = 0; dlSamples = [];
-    if (!mdata.downloading) dlPendingId = "";
+    if (!mdata.downloading && !(asr && asr.downloading)) dlPendingId = "";
     $("nav-dl").textContent = $("tab-dl").textContent = "";
   }
   renderEngine();
+  renderRightBtn();
   if (curTab() === "models") renderModels();
 }
 function lastLines(t, n) { return t.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split(/\r|\n/).filter(x => x.trim()).slice(-n).join("\n"); }
@@ -5310,6 +5418,96 @@ function renderModels() {
     box.appendChild(card);
   });
 
+  if (d.asr) {
+    const asr = d.asr;
+    const items = Array.isArray(asr.items) && asr.items.length ? asr.items : [asr];
+    const anyAsrDl = !!asr.downloading || isAsrId(dlPendingId);
+    const card = node("div", "card hero-model"); card.id = "asr-card";
+    const head = node("div", "hm-head");
+    const ico = node("div", "hm-ico"); ico.innerHTML = MIC_ICONS.mic;
+    const meta = node("div", "hm-meta");
+    meta.appendChild(node("div", "hm-title", t("asr_title")));
+    meta.appendChild(node("div", "muted", t("asr_sub")));
+    const epSel = document.createElement("select");
+    [["", "asr_ep_auto"], ["https://hf-mirror.com", "m_ep_mirror"], ["https://huggingface.co", "m_ep_hf"]].forEach(([v, k]) => {
+      const o = document.createElement("option"); o.value = v; o.textContent = t(k); epSel.appendChild(o);
+    });
+    epSel.value = lsGet("young.studio.ep.asr", "");
+    epSel.onchange = () => lsSet("young.studio.ep.asr", epSel.value);
+    epSel.disabled = anyAsrDl;
+    head.appendChild(ico); head.appendChild(meta); head.appendChild(epSel);
+    card.appendChild(head);
+
+    const list = node("div", "asr-list");
+    items.forEach(it => {
+      const id = it.id || "moonshine-tiny-zh";
+      const isEn = it.lang === "en" || id === "moonshine-tiny";
+      const itDl = !!it.downloading || dlPendingId === id;
+      const itReady = !!it.installed && !itDl;
+      const itAct = itReady && !!it.active;
+      const itLive = itReady && (!!it.loaded || (serving && asrInfo && itAct));
+      const tot = it.bytes || (isEn ? 110375834 : 112163595), have = it.have || 0;
+      const row = node("div", "asr-row");
+      const top = node("div", "asr-row-top");
+      const rm = node("div", "asr-row-meta");
+      const rt = node("div", "asr-row-title");
+      rt.appendChild(node("span", null, t(isEn ? "asr_en_name" : "asr_zh_name")));
+      const bcls = itLive ? "blue" : itDl ? "blue" : itAct ? "green" : itReady ? "green" : "";
+      const bkey = itLive ? "asr_enabled_badge" : itDl ? "ms_downloading" : itAct ? "asr_active_badge" : itReady ? "ms_ready" : "ms_notdl";
+      rt.appendChild(node("span", "badge " + bcls, t(bkey)));
+      rm.appendChild(rt);
+      rm.appendChild(node("div", "asr-row-sub", t(isEn ? "asr_en_sub" : "asr_zh_sub")));
+      top.appendChild(rm);
+
+      const acts = node("div", "asr-row-acts");
+      if (!itReady && !itDl) {
+        const dlBtn = node("button", "primary", t(have > 0 ? "m_dl_resume" : (isEn ? "asr_dl_en" : "asr_dl_zh")));
+        dlBtn.disabled = anyAsrDl;
+        dlBtn.onclick = () => startAsrDownload(id, epSel.value);
+        acts.appendChild(dlBtn);
+      } else if (itDl) {
+        const canBtn = node("button", "danger", t("m_cancel"));
+        canBtn.onclick = () => cancelAsrDownload(id);
+        acts.appendChild(canBtn);
+      } else {
+        if (!itAct) {
+          const useBtn = node("button", "primary", t("asr_use"));
+          useBtn.onclick = () => useAsrModel(id);
+          acts.appendChild(useBtn);
+        } else {
+          const chatBtn = node("button", "ghost", t("m_go_chat"));
+          chatBtn.onclick = () => { location.hash = "chat"; };
+          acts.appendChild(chatBtn);
+        }
+        const delBtn = node("button", "ghost hm-del", "");
+        delBtn.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+        delBtn.title = t("asr_del"); delBtn.setAttribute("aria-label", delBtn.title);
+        delBtn.onclick = () => deleteAsrModel(id, tot);
+        acts.appendChild(delBtn);
+      }
+      top.appendChild(acts);
+      row.appendChild(top);
+
+      if (itDl || (!itReady && have > 0)) {
+        const pw = document.createElement("div");
+        const pr = node("div", "progress"), pb = document.createElement("div");
+        const pct = tot ? Math.min(100, 100 * have / tot) : 0;
+        const pctStr = have > 0 && pct < 0.1 ? "<0.1" : pct.toFixed(1);
+        pb.style.width = (have > 0 ? Math.max(0.8, pct) : 0) + "%"; pr.appendChild(pb); pw.appendChild(pr);
+        const prow = node("div", "hm-prog-row");
+        prow.appendChild(node("span", null, t("dl_prog", fmtDlSize(have), fmtDlSize(tot), pctStr)));
+        const stTxt = !itDl ? t("dl_paused") : (dlSpeed > 0 ? t("dl_ing_speed", (dlSpeed / 1e6).toFixed(1), fmtEta((tot - have) / dlSpeed)) : (have > 0 ? t("dl_downloading") : t("dl_ing")));
+        prow.appendChild(node("span", null, stTxt));
+        pw.appendChild(prow); row.appendChild(pw);
+      }
+      if (!itDl && !itReady && it.error) row.appendChild(node("div", "bad", t("dl_lastfail", it.error)));
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+    card.appendChild(node("div", "muted", anyAsrDl ? t("dl_dest_hint") : t("asr_note")));
+    box.appendChild(card);
+  }
+
   const showLog = anyDl ? hubTxt : (!serving && (loading || anyBadDl || loadTxt)) ? (loadTxt || hubTxt) : "";
   $("m-log-wrap").style.display = showLog ? "" : "none";
   $("m-log").textContent = showLog;
@@ -5338,6 +5536,67 @@ async function cancelDownload(modelId) {
   dlPendingId = "";
   try { const r = await getJSON("/api/models/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: modelId || "" }) }); toast(r.ok ? t("dl_cancelled") : t("fail", r.error), !r.ok); } catch (e) { toast(t("not_sent", e), true); }
   setTimeout(() => loadModels(false), 2000);
+}
+async function startAsrDownload(modelId, endpoint) {
+  const id = modelId || "moonshine-tiny-zh";
+  try {
+    const body = { model: id };
+    if (endpoint) body.endpoint = endpoint;
+    const r = await getJSON("/api/models/download", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.ok) {
+      dlPendingId = id;
+      prevAsrDl = true;
+      if (mdata && mdata.asr) {
+        mdata.asr.downloading = true; mdata.asr.dl_id = id;
+        const it = (mdata.asr.items || []).find(x => x.id === id);
+        if (it) { it.downloading = true; it.error = ""; }
+      }
+      renderRightBtn();
+      if (curTab() === "models") renderModels();
+      toast(t("asr_dl_started", asrLabel(id)));
+      setTimeout(() => loadModels(false), 600);
+      setTimeout(() => loadModels(false), 1800);
+      return true;
+    }
+    toast(t("dl_fail", r.error), true);
+  } catch (e) { toast(t("not_sent", e), true); }
+  return false;
+}
+async function cancelAsrDownload(modelId) {
+  if (!(await ask(t("dl_cancel_confirm"), true))) return;
+  if (isAsrId(dlPendingId)) dlPendingId = "";
+  try {
+    const r = await getJSON("/api/models/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: modelId || "asr" }) });
+    toast(r.ok ? t("dl_cancelled") : t("fail", r.error), !r.ok);
+  } catch (e) { toast(t("not_sent", e), true); }
+  setTimeout(() => loadModels(false), 1200);
+}
+async function useAsrModel(modelId) {
+  try {
+    const r = await getJSON("/api/models/asr/use", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: modelId }) });
+    if (r.ok) {
+      asrProbed = false;
+      if (status && status.mode === "serving") await asrProbe();
+      toast(t("asr_switched", asrLabel(modelId)));
+    } else toast(t("fail", r.error), true);
+  } catch (e) { toast(t("not_sent", e), true); }
+  loadModels(false);
+}
+async function deleteAsrModel(modelId, bytes) {
+  const id = modelId || "moonshine-tiny-zh";
+  const sz = fmtDlSize(bytes || 112163595);
+  if (!(await ask(t("asr_del_q", asrLabel(id), sz), true, t("ask_del")))) return;
+  try {
+    const r = await getJSON("/api/models/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: id }) });
+    if (r.ok) {
+      asrInfo = null; asrProbed = false;
+      voiceOn = false; lsSet("ds4.asst.voice", "");
+      if (typeof skStopLiveVoice === "function") skStopLiveVoice();
+      renderRightBtn();
+      toast(t("asr_del_done", asrLabel(id), sz));
+    } else toast(t("fail", r.error), true);
+  } catch (e) { toast(t("not_sent", e), true); }
+  loadModels(false);
 }
 async function stopModel() {
   try {
@@ -5480,19 +5739,31 @@ function ask(msg, danger, yes) {
   if (askDone) askDone(false);
   $("ask-msg").textContent = msg;
   $("ask-in").hidden = true;
+  $("ask-alt").hidden = true;
   const y = $("ask-yes"); y.className = danger ? "danger" : "primary"; y.textContent = yes || t("ask_yes");
   $("ask").classList.add("on"); y.focus();
   return new Promise(res => { askDone = v => { askDone = null; $("ask").classList.remove("on"); res(v); }; });
 }
+function askChoice(msg, altLbl, yesLbl) {
+  if (askDone) askDone(false);
+  $("ask-msg").textContent = msg;
+  $("ask-in").hidden = true;
+  const alt = $("ask-alt"); alt.hidden = false; alt.className = ""; alt.textContent = altLbl;
+  const y = $("ask-yes"); y.className = "primary"; y.textContent = yesLbl;
+  $("ask").classList.add("on"); y.focus();
+  return new Promise(res => { askDone = v => { askDone = null; alt.hidden = true; $("ask").classList.remove("on"); res(v === "alt" ? "alt" : v === true ? "yes" : false); }; });
+}
 function askInput(msg, defVal, yes) {
   if (askDone) askDone(false);
   $("ask-msg").textContent = msg;
+  $("ask-alt").hidden = true;
   const inp = $("ask-in"); inp.hidden = false; inp.value = defVal || "";
   const y = $("ask-yes"); y.className = "primary"; y.textContent = yes || t("ask_yes");
   $("ask").classList.add("on"); inp.focus(); inp.select();
   return new Promise(res => { askDone = v => { askDone = null; inp.hidden = true; $("ask").classList.remove("on"); res(v === true ? inp.value : null); }; });
 }
 $("ask-in").onkeydown = e => { if (e.key === "Enter" && !imeEnter(e)) { e.preventDefault(); askDone && askDone(true); } };
+$("ask-alt").onclick = () => askDone && askDone("alt");
 $("ask-yes").onclick = () => askDone && askDone(true);
 $("ask-no").onclick = () => askDone && askDone(false);
 $("ask").onclick = e => { if (e.target === $("ask") && askDone) askDone(false); };
@@ -6261,9 +6532,10 @@ window.addEventListener("keydown", e => {
     return;
   }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") {
-    if ($("auth").classList.contains("on") || askDone || !asrInfo) return;
+    if ($("auth").classList.contains("on") || askDone || !canVoiceCap()) return;
     e.preventDefault();
-    voiceMode(!(voiceOn || skLive));
+    if (voiceOn || skLive) voiceMode(false);
+    else handleMicClick();
     return;
   }
   if (e.key !== "Escape") return;

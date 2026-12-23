@@ -98,22 +98,7 @@ static void *watchdog(void *arg) {
     return NULL;
 }
 
-/* 语音识别模型目录: gguf/asr/ 下按名最小的、带 model.safetensors 的子目录(moonshine-tiny-zh 这类; 同名 -onnx 目录只有金标用的 .onnx, 自然排除)。
- * 没有 = 子进程不带 --asr, 接口答 404, 页面不出麦克风, 不报错。 */
-static bool asr_dir(char *out, size_t n) {
-    char base[TR_PATH + 16]; snprintf(base, sizeof base, "%s/gguf/asr", tr_root);
-    DIR *d = opendir(base); if (!d) return false;
-    char best[256] = ""; struct dirent *e;
-    while ((e = readdir(d))) {
-        if (e->d_name[0] == '.') continue;
-        char p[TR_PATH + 300]; snprintf(p, sizeof p, "%s/%s/model.safetensors", base, e->d_name);
-        if (access(p, R_OK) == 0 && (!best[0] || strcmp(e->d_name, best) < 0)) snprintf(best, sizeof best, "%s", e->d_name);
-    }
-    closedir(d);
-    if (!best[0]) return false;
-    snprintf(out, n, "%s/%s", base, best);
-    return true;
-}
+/* 语音识别模型目录由 model_asr.c 的 tr_asr_ready_dir 统一探测(校验全部必需文件, 避免半截目录拦住起服) */
 
 bool tr_model_start_sync(int model_port, FILE *log) {
     set_phase(TR_MODEL_STARTING);
@@ -179,7 +164,7 @@ bool tr_model_start_sync(int model_port, FILE *log) {
     argv[na++] = "--host"; argv[na++] = "127.0.0.1"; argv[na++] = "--port"; argv[na++] = ps;
     argv[na++] = "--trace"; argv[na++] = trace;
     char asr[TR_PATH + 300];
-    if (asr_dir(asr, sizeof asr)) { argv[na++] = "--asr"; argv[na++] = asr; }   /* 语音识别模型(docs/assistant_asr.md): 有就带上, 页面据此出麦克风 */
+    if (tr_asr_ready_dir(asr, sizeof asr)) { argv[na++] = "--asr"; argv[na++] = asr; }   /* 语音识别模型(docs/assistant_asr.md): 有就带上, 页面据此出麦克风 */
     /* 视觉塔不用在这里带: 引擎自己按名字接模型旁边的 <底座>.vision.gguf(core_engine_open.c, 10-18); 第 3 行起用户写了 --vision-gguf 照样透传 */
     for (int i = 0; extra[i] && na < 62; i++) argv[na++] = extra[i];   /* 第 3 行起原样透传(--engram-dir / 用户选的别的引擎参数) */
     argv[na] = NULL;

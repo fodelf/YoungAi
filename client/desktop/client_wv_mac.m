@@ -374,6 +374,8 @@ ds4_wv *ds4_wv_create(const ds4_wv_cfg *cfg, char *err, size_t err_len) {
         }
         wcfg.preferences.javaScriptCanOpenWindowsAutomatically = YES;
         wcfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+        @try { [wcfg.preferences setValue:@YES forKey:@"mediaDevicesEnabled"]; }
+        @catch (NSException *ex) { (void)ex; }
         if (cfg->devtools) {
             @try { [wcfg.preferences setValue:@YES forKey:@"developerExtrasEnabled"]; }
             @catch (NSException *ex) { (void)ex; }

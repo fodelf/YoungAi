@@ -190,6 +190,7 @@ int main(int argc, char **argv) {
         if (getcwd(cwd, sizeof cwd)) tr_init(cwd);
     }
     server_plugins_init(&s, cfg.engine.model_path);   /* 聊天页热切侧车的钩子(server_plugins.c); 要在 worker 起之前, 它读 s->engine */
+    server_asr_init(&s);   /* 语音识别热加载/卸载钩子(server_asr.c) */
     s.mon = mon_open(&s);   /* 监控数据面要先于 worker 存在: worker 一拿到 job 就打点 */
     if (cfg.asr_dir && !server_asr_open(&s, cfg.asr_dir)) { server_close_resources(&s); return 1; }   /* 给了 --asr 就必须能用: 静默没有麦克风比报错更难查 */
     if (s.batch_max >= 2 && !v41)

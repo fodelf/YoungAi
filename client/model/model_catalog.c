@@ -235,6 +235,7 @@ static int api_list(ds4_buf *b, bool with_hub) {
     for (int i = 0; i < s.n; i++) emit_model(b, i, s.v[i].abs, &s.v[i].st);
     free(s.v);
     ds4_buf_putc(b, ']');
+    tr_asr_emit_json(b);
     if (!with_hub) { ds4_buf_putc(b, '}'); return 200; }
     ds4_buf ds4_hub = {0};
     emit_hub_one(&ds4_hub, "deepseek-v41", "hf_install.sh", "hf_install.ps1", "gguf/hub", "hub_ds4_", p.dl_ds4);
@@ -258,10 +259,16 @@ static int reply(ds4_buf *out, bool ok, bool deferred, const char *err, int code
     return ok ? 200 : code_fail;
 }
 
-static int api_download(const tr_req *rq, ds4_buf *out) {
+static int api_download(const tr_req *rq, ds4_buf *out, int serving) {
     char mdl[64], ep[256], eg[TR_PATH], nx[16], hub[TR_PATH + 32], egabs[TR_PATH * 2 + 8];
+    if (serving) return reply(out, false, false, "这是模型子进程; 下载模型要从主进程操作", 409);
     tr_body_get(rq, "model", mdl, sizeof mdl);
     tr_body_get(rq, "endpoint", ep, sizeof ep); tr_body_get(rq, "engram_dir", eg, sizeof eg); tr_body_get(rq, "no_xet", nx, sizeof nx);
+    if (tr_asr_is_model_id(mdl)) {
+        char err[256] = "";
+        const bool ok = tr_asr_download_start(mdl, ep, err, sizeof err);
+        return reply(out, ok, false, err, ok ? 200 : (strstr(err, "镜像地址") || strstr(err, "不支持") ? 400 : 409));
+    }
     const bool q4 = !strcmp(mdl, "qwen4-35b");
     snprintf(hub, sizeof hub, "%s/gguf/%s", tr_root, q4 ? "hub-qwen4" : "hub");
     if (ep[0] && (strncmp(ep, "https://", 8) || !tr_clean(ep, ":/._-"))) return reply(out, false, false, "镜像地址要是 https://… 且只含字母数字与 : / . _ -", 400);
@@ -386,9 +393,14 @@ static int api_stop(ds4_buf *out, int serving) {
 
 /* 删本机模型(只在主进程): 只删 GGUF 本体(force 时先停运行并清 serve_pick.txt; clean_hub 时同步清理 hub 权重目录)。
  * 正在训练或加载中 / 下载包下载中, 一律拒 */
-static int api_delete(const tr_req *rq, ds4_buf *out, int serving) {
-    char g[TR_PATH], fstr[16] = "", chstr[16] = "", ga[TR_PATH * 2 + 8], err[256] = "";
+static int api_delete(const tr_req *rq, ds4_buf *out, int serving, int port) {
+    char g[TR_PATH], mdl[64] = "", fstr[16] = "", chstr[16] = "", ga[TR_PATH * 2 + 8], err[256] = "";
     if (serving) return reply(out, false, false, "这是模型子进程; 删模型要从主进程 ds4-train 的页面操作", 409);
+    tr_body_get(rq, "model", mdl, sizeof mdl);
+    if (tr_asr_is_model_id(mdl)) {
+        const bool ok = tr_asr_delete(mdl, TR_MODEL_PORT(port), err, sizeof err);
+        return reply(out, ok, false, err, ok ? 200 : (strstr(err, "正在下载") ? 409 : 400));
+    }
     tr_body_get(rq, "gguf", g, sizeof g);
     tr_body_get(rq, "force", fstr, sizeof fstr);
     tr_body_get(rq, "clean_hub", chstr, sizeof chstr);
@@ -429,17 +441,33 @@ int tr_models_api(const tr_req *rq, ds4_buf *out, int serving, int port) {
     char err[256] = "", hub[TR_PATH + 32], mdl[64] = "";
     if (!strcmp(op, "list")) { char h[8]; tr_query_get(rq->query, "hub", h, sizeof h); return api_list(out, strcmp(h, "0") != 0); }
     if (!post) { ds4_buf_puts(out, "{\"error\":\"要 POST\"}"); return 405; }
-    if (!strcmp(op, "download")) return api_download(rq, out);
+    if (!strcmp(op, "download")) return api_download(rq, out, serving);
     if (!strcmp(op, "cancel")) {
+        if (serving) return reply(out, false, false, "这是模型子进程; 取消下载要从主进程操作", 409);
         tr_body_get(rq, "model", mdl, sizeof mdl);
+        if (tr_asr_is_model_id(mdl)) {
+            const bool ok = tr_asr_download_cancel(err, sizeof err);
+            return reply(out, ok, false, err, 409);
+        }
         snprintf(hub, sizeof hub, "%s/gguf/%s", tr_root, !strcmp(mdl, "qwen4-35b") ? "hub-qwen4" : "hub");
         const bool ok = tr_cancel_download(hub, err, sizeof err);
         return reply(out, ok, false, err, 409);
     }
+    if (!strcmp(op, "asr/use")) {
+        if (serving) return reply(out, false, false, "这是模型子进程; 切换语音模型要从主进程操作", 409);
+        tr_body_get(rq, "model", mdl, sizeof mdl);
+        const bool ok = tr_asr_use(mdl, TR_MODEL_PORT(port), err, sizeof err);
+        return reply(out, ok, false, err, ok ? 200 : 400);
+    }
+    if (!strcmp(op, "asr/unload")) {
+        if (!serving) return reply(out, false, false, "只在模型子进程上可用", 409);
+        if (tr_live.asr_unload) tr_live.asr_unload();
+        return reply(out, true, false, "", 200);
+    }
     if (!strcmp(op, "load")) return api_load(rq, out, serving, port);
     if (!strcmp(op, "stop")) return api_stop(out, serving);
     if (!strcmp(op, "plugins")) return api_plugins(rq, out, serving);
-    if (!strcmp(op, "delete")) return api_delete(rq, out, serving);
+    if (!strcmp(op, "delete")) return api_delete(rq, out, serving, port);
     ds4_buf_puts(out, "{\"error\":\"没有这个路径\"}");
     return 404;
 }

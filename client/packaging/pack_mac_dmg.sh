@@ -142,6 +142,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>YoungAi 需要访问麦克风以进行本地离线语音识别和 Skydive 语音操控。</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>

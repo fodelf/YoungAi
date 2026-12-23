@@ -36,6 +36,11 @@ static int mock_req(const char *a, const char *p, const char *c, char *err, size
     snprintf(m_cal, sizeof m_cal, "%s", c ? c : "");
     return 0;
 }
+static bool m_asr_loaded = false;
+static char m_asr_id[64] = "";
+static bool mock_asr_loaded(void) { return m_asr_loaded; }
+static void mock_asr_loaded_id(char *out, size_t n) { snprintf(out, n, "%s", m_asr_loaded ? m_asr_id : ""); }
+static void mock_asr_unload(void) { m_asr_loaded = false; m_asr_id[0] = 0; }
 static void mock_status(char *a, size_t an, char *p, size_t pn, char *c, size_t cn, int *pend, char *err, size_t en) {
     snprintf(a, an, "%s", l_amp); snprintf(p, pn, "%s", l_pt);
     if (c && cn) snprintf(c, cn, "%s", l_cal);
@@ -404,6 +409,43 @@ int studio_models_test(const char *base) {
         CHECKM(tr_call("POST", "/api/train/results/toggle", "{\"path\":\"gguf/v41/posttrain/kd-b2/ckpt_e01\",\"enabled\":false}", 1, &out) == 200 && strstr(out.ptr, "\"applied_live\":true") && !m_pt[0], "live disable b2 clears posttrain");
         tr_live = live_save;
         unlink(qg);
+    }
+    /* 语音识别模型(moonshine-tiny-zh / moonshine-tiny, model_asr.c)按需下载探测/校验/切换/卸载/删除 */
+    {
+        char ad_zh[4600], ad_en[4600], fp[4700], ready[TR_PATH + 300] = "";
+        tr_req lr; memset(&lr, 0, sizeof lr);
+        snprintf(lr.method, sizeof lr.method, "GET"); snprintf(lr.path, sizeof lr.path, "/api/models/list"); snprintf(lr.query, sizeof lr.query, "hub=0");
+        snprintf(ad_zh, sizeof ad_zh, "%s/gguf/asr/moonshine-tiny-zh", d);
+        snprintf(ad_en, sizeof ad_en, "%s/gguf/asr/moonshine-tiny", d);
+        CHECKM(!tr_asr_ready_dir(ready, sizeof ready), "asr absent initially");
+        out.len = 0; CHECKM(tr_models_api(&lr, &out, 0, 18000) == 200 && out.ptr && strstr(out.ptr, "\"moonshine-tiny-zh\"") && strstr(out.ptr, "\"moonshine-tiny\"") && strstr(out.ptr, "\"installed\":false"), "list?hub=0 emits zh+en asr absent: %s", out.ptr ? out.ptr : "");
+        CHECKM(tr_call("POST", "/api/models/download", "{\"model\":\"moonshine-tiny\",\"endpoint\":\"http://bad.example\"}", 0, &out) == 400, "asr bad endpoint rejected: %s", out.ptr);
+        CHECKM(tr_call("POST", "/api/models/download", "{\"model\":\"moonshine-tiny-zh\"}", 1, &out) == 409, "asr download refused on serving child");
+        CHECKM(tr_call("POST", "/api/models/cancel", "{\"model\":\"moonshine-tiny\"}", 0, &out) == 409, "asr cancel when idle returns 409");
+        CHECKM(tr_call("POST", "/api/models/asr/unload", "{}", 0, &out) == 409, "asr unload refused on main process");
+        CHECKM(tr_call("POST", "/api/models/asr/use", "{\"model\":\"moonshine-tiny\"}", 0, &out) == 400, "asr use missing model returns 400");
+        mk_dir_p(ad_zh);
+        snprintf(fp, sizeof fp, "%s/model.safetensors.partdownload", ad_zh); write_str(fp, "1234567890");
+        CHECKM(!tr_asr_ready_dir(ready, sizeof ready), "partial partdownload not ready");
+        out.len = 0; CHECKM(tr_models_api(&lr, &out, 0, 18000) == 200 && out.ptr && strstr(out.ptr, "\"have\":10"), "partdownload bytes counted: %s", out.ptr);
+        unlink(fp);
+        static const char *const req_f[] = { "config.json", "preprocessor_config.json", "tokenizer.json", "model.safetensors" };
+        for (int i = 0; i < 4; i++) { snprintf(fp, sizeof fp, "%s/%s", ad_zh, req_f[i]); write_str(fp, "ok"); }
+        mk_dir_p(ad_en);
+        for (int i = 0; i < 4; i++) { snprintf(fp, sizeof fp, "%s/%s", ad_en, req_f[i]); write_str(fp, "ok"); }
+        CHECKM(tr_asr_ready_dir(ready, sizeof ready) && strstr(ready, "moonshine-tiny-zh"), "asr defaults to zh when both installed");
+        CHECKM(tr_call("POST", "/api/models/asr/use", "{\"model\":\"moonshine-tiny\"}", 0, &out) == 200, "switch active asr to en ok: %s", out.ptr);
+        CHECKM(tr_asr_ready_dir(ready, sizeof ready) && !strcmp(ready + strlen(ready) - 14, "moonshine-tiny"), "asr ready_dir follows .active en: %s", ready);
+        tr_live_t save_l = tr_live; m_asr_loaded = true; snprintf(m_asr_id, sizeof m_asr_id, "moonshine-tiny");
+        tr_live.asr_loaded = mock_asr_loaded; tr_live.asr_loaded_id = mock_asr_loaded_id; tr_live.asr_unload = mock_asr_unload;
+        out.len = 0; CHECKM(tr_models_api(&lr, &out, 1, 18000) == 200 && out.ptr && strstr(out.ptr, "\"active\":\"moonshine-tiny\"") && strstr(out.ptr, "\"loaded_id\":\"moonshine-tiny\""), "asr en active+loaded reported: %s", out.ptr);
+        CHECKM(tr_call("POST", "/api/models/asr/unload", "{}", 1, &out) == 200 && !m_asr_loaded, "asr unload hook invoked on serving child");
+        tr_live = save_l;
+        CHECKM(tr_call("POST", "/api/models/download", "{\"model\":\"moonshine-tiny\"}", 0, &out) == 409, "asr en already installed rejected");
+        CHECKM(tr_call("POST", "/api/models/delete", "{\"model\":\"moonshine-tiny\"}", 0, &out) == 200, "asr delete en ok: %s", out.ptr);
+        CHECKM(tr_asr_ready_dir(ready, sizeof ready) && strstr(ready, "moonshine-tiny-zh"), "deleting active en falls back to zh: %s", ready);
+        CHECKM(tr_call("POST", "/api/models/delete", "{\"model\":\"moonshine-tiny-zh\"}", 0, &out) == 200 && !tr_asr_ready_dir(ready, sizeof ready), "asr delete zh ok: %s", out.ptr);
+        CHECKM(tr_call("POST", "/api/models/delete", "{\"model\":\"moonshine-tiny-zh\"}", 0, &out) == 400, "second asr delete returns 400");
     }
     unlink(ln); unlink(b); unlink(pick);
     ds4_buf_free(&out);

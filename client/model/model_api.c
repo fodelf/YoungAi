@@ -84,7 +84,7 @@ static int api_status(ds4_buf *out, int serving, int port) {
     const char *mode = busy ? "training" : (serving || tr_model_live()) ? "serving" : (mp == TR_MODEL_STARTING || mp == TR_MODEL_STOPPING) ? "loading" : "lobby";
     static const char *const phase_name[] = { "", "stop_model", "train", "gate", "restart" };
     ds4_buf_printf(out, "{\"time\":%ld,\"mem_avail_mb\":%ld,\"port\":%d,\"mode\":\"%s\",\"busy\":%s,\"downloading\":%s,\"phase\":\"%s\",\"run\":",
-                   (long)time(NULL), tr_mem_avail_mb(), port, mode, busy ? "true" : "false", p.dl ? "true" : "false", phase_name[j.phase]);
+                   (long)time(NULL), tr_mem_avail_mb(), port, mode, busy ? "true" : "false", (p.dl || tr_asr_downloading()) ? "true" : "false", phase_name[j.phase]);
     ds4_json_escape(out, j.run);
     ds4_buf_printf(out, ",\"proc\":{\"scanned\":%s,\"script\":%s,\"ds4\":%s,\"judge\":%s,\"cycle\":%s,\"server\":%s},\"root\":",
                    p.scanned ? "true" : "false", j.phase == TR_JOB_TRAIN ? "true" : "false", (p.ds4 || j.child) ? "true" : "false",
