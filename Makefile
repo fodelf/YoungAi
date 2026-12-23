@@ -602,7 +602,7 @@ $(OBJ)/client/desktop/client_skydive_host_mac.o: client/desktop/client_skydive_h
 	$(CC) $(OBJCFLAGS) -c -o $@ $<
 $(BIN)/young: $(CLIENT_COMMON_OBJS) $(OBJ)/client/desktop/client_wv_mac.o $(OBJ)/client/desktop/client_skydive_mac.o $(OBJ)/client/desktop/client_skydive_host_mac.o $(DESK_MAC_OBJ) $(OBJ)/common/young_json.o $(OBJ)/common/young_sha256.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $^ -framework Cocoa -framework WebKit -framework Carbon $(DESK_LDLIBS) -lpthread
+	$(CC) $(CFLAGS) -o $@ $^ -framework Cocoa -framework WebKit -framework AVFoundation -framework Carbon $(DESK_LDLIBS) -lpthread
 else
 $(BIN)/young: $(CLIENT_COMMON_OBJS) $(OBJ)/client/desktop/client_wv_linux.o $(OBJ)/common/young_json.o $(OBJ)/common/young_sha256.o
 	@mkdir -p $(dir $@)

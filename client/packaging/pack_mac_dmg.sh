@@ -196,10 +196,21 @@ else
 fi
 
 echo "Signing YoungAi.app with: $SIGN_LABEL"
+ENT_FLAGS=()
+if [[ " ${SIGN_FLAGS[*]:-} " == *"--options runtime"* ]]; then
+    ENT_PLIST="$DMG_STAGE/.entitlements.plist"
+    cat > "$ENT_PLIST" <<'ENT'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/></dict></plist>
+ENT
+    ENT_FLAGS=(--entitlements "$ENT_PLIST")
+fi
 for bin in "$RES/young-studio" "$RES/young-server" "$RES/young-cli" "$RES/young-seg" "$RES/young-skydive-hud"; do
-    [ -x "$bin" ] && codesign --force "${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"}" --sign "$SIGN_ID" "$bin"
+    [ -x "$bin" ] && codesign --force "${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"}" "${ENT_FLAGS[@]+"${ENT_FLAGS[@]}"}" --sign "$SIGN_ID" "$bin"
 done
-codesign --force "${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"}" --sign "$SIGN_ID" "$APP"
+codesign --force "${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"}" "${ENT_FLAGS[@]+"${ENT_FLAGS[@]}"}" --sign "$SIGN_ID" "$APP"
+rm -f "$DMG_STAGE/.entitlements.plist"
 codesign --verify --deep --strict "$APP"
 ln -s /Applications "$DMG_STAGE/Applications"
 

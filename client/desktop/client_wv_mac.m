@@ -3,6 +3,7 @@
  * 文件/目录选择器(含 webkitdirectory)、blob/响应下载保存面板、同源弹窗、外链交系统浏览器、
  * 麦克风媒体权限自动授权(本机回环)、标准 Edit/View/Window 菜单栏与 SIGINT/SIGTERM 优雅退出。 */
 #import "client_internal.h"
+#import <AVFoundation/AVFoundation.h>
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import <signal.h>
@@ -143,11 +144,21 @@ static bool confirm_close_if_needed(struct ds4_wv *w) {
     decisionHandler:(void (^)(WKPermissionDecision))handler API_AVAILABLE(macos(12.0)) {
     (void)webView; (void)frame; (void)type;
     NSString *h = origin.host ?: @"";
-    if ([h isEqualToString:@"127.0.0.1"] || [h isEqualToString:@"localhost"]) {
-        handler(WKPermissionDecisionGrant);
-    } else {
+    if (![h isEqualToString:@"127.0.0.1"] && ![h isEqualToString:@"localhost"]) {
         handler(WKPermissionDecisionPrompt);
+        return;
     }
+    AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    if (st == AVAuthorizationStatusAuthorized) { handler(WKPermissionDecisionGrant); return; }
+    if (st == AVAuthorizationStatusDenied || st == AVAuthorizationStatusRestricted) {
+        handler(WKPermissionDecisionDeny);
+        return;
+    }
+    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL ok) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            handler(ok ? WKPermissionDecisionGrant : WKPermissionDecisionDeny);
+        });
+    }];
 }
 
 - (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)cfg

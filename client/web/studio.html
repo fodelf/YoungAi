@@ -244,9 +244,10 @@
   tr.sel td { background: var(--accent-soft) !important; } tr.click { cursor: pointer; }
   .ok { color: var(--ok-fg); } .bad { color: var(--err-fg); }
   pre.box { background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 11px 12px; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; max-height: 460px; overflow: auto; margin: 0; }
-  #toast { position: fixed; right: 20px; bottom: 20px; max-width: 420px; background: var(--panel); border: 1px solid var(--accent-line); border-radius: 10px; padding: 10px 14px; font-size: 13.5px; box-shadow: var(--shadow-md); opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; z-index: 50; }
-  #toast.on { opacity: 1; transform: none; }
-  #toast.err { border-color: var(--err-bd); }
+  #toast { position: fixed; top: 52px; left: 50%; max-width: min(380px, calc(100vw - 32px)); background: #18181b; color: #fafafa; border: 1px solid rgba(255,255,255,.10); border-radius: 999px; padding: 7px 15px; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-md); opacity: 0; transform: translate(-50%, -6px); transition: opacity .18s, transform .18s; pointer-events: none; z-index: 120; text-align: center; }
+  html[data-theme="dark"] #toast { background: #27272a; color: #f4f4f5; border-color: rgba(255,255,255,.14); }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); }
+  #toast.err { background: #dc2626; color: #fff; border-color: transparent; }
 
   /* ---------- 聊天 ---------- */
   #v-chat { padding: 0; }
@@ -405,21 +406,29 @@
   .c-pill .sdv-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
   .c-pill.sdv-on .sdv-dot { background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,.22); animation: pulse 1.6s infinite; }
   .c-pill.sdv-warn .sdv-dot { background: var(--warn); }
-  .composer .sdv-voice { display: none; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; margin: 2px 0; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); font-size: 13px; color: var(--text); }
+  .composer .sdv-voice { display: none; align-items: center; gap: 10px; min-height: 36px; padding: 2px 0; font-size: 13px; color: var(--text); }
   .composer.sdv-live .sdv-voice { display: flex; }
-  .composer.sdv-live textarea, .composer.sdv-live .hold { display: none; }
-  .composer .sdv-voice .sdv-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; flex: none; animation: pulse 1.4s infinite; }
-  .composer .sdv-voice.hear { border-color: rgba(239,68,68,.45); background: rgba(239,68,68,.06); }
-  .composer .sdv-voice.hear .sdv-dot { background: var(--err); box-shadow: 0 0 0 3px rgba(239,68,68,.24); animation: pulse .7s infinite; }
+  .composer.sdv-live textarea, .composer.sdv-live .tools { display: none; }
+  .composer .sdv-voice .sdv-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; flex: none; animation: pulse 1.5s infinite; }
+  .composer .sdv-voice.hear .sdv-dot { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); animation: pulse .75s infinite; }
   .composer .sdv-voice.recog .sdv-dot { background: var(--accent); }
-  .composer .sdv-voice .sdv-vt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .composer .sdv-voice .sdv-vt { color: var(--dim); font-size: 12.5px; font-weight: 500; white-space: nowrap; flex: none; }
+  .c-circle { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .c-circle svg.i { width: 16px; height: 16px; }
+  .c-circle[hidden] { display: none; }
+  .dict-inline { display: none; align-items: center; gap: 8px; width: 100%; height: 32px; }
+  .composer.dictating .tools > *:not(.dict-inline) { display: none !important; }
+  .composer.dictating .dict-inline { display: flex; }
+  .dict-inline.opening .wave, .dict-inline.recog .wave { opacity: .38; }
+  .dict-inline.recog #dict-ok svg { display: none; }
+  .dict-inline.recog #dict-ok::after { content: ""; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: pvspin .7s linear infinite; }
+  .wave { display: inline-flex; align-items: center; gap: 3px; height: 22px; flex: 1; min-width: 72px; justify-content: center; overflow: hidden; }
+  .wave i { display: block; width: 2.5px; height: 3px; border-radius: 99px; background: var(--text); opacity: .62; transition: height .06s linear; }
+  .composer .sdv-voice.hear .wave i { background: var(--accent); opacity: .88; }
   .sdv-perm-strip { max-width: clamp(760px, 82%, 1120px); margin: 0 auto 8px; display: none; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--warn-bd); background: var(--panel); font-size: 12px; color: var(--warn-fg); }
   .sdv-perm-strip.on { display: flex; }
   .sdv-perm-strip span { flex: 1; min-width: 0; }
   .sdv-perm-strip button { font-size: 11.5px; padding: 3px 9px; border-radius: 7px; flex: none; }
-  .sdv-lvl { width: 52px; height: 5px; border-radius: 3px; background: var(--panel); border: 1px solid var(--border); overflow: hidden; flex: none; }
-  .sdv-lvl i { display: block; height: 100%; width: 0; background: #10b981; transition: width .07s linear; }
-  .composer .sdv-voice.hear .sdv-lvl i { background: var(--err); }
   .desk-hk-box { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
   .desk-hk-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
   .desk-hk-row select { padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 12.5px; }
@@ -443,29 +452,21 @@
   .desk-perm-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); font-size: 13px; }
   .desk-perm-row .dp-txt { flex: 1; min-width: 0; }
   .desk-perm-row .dp-txt small { display: block; color: var(--dim); font-size: 11.5px; }
-  /* 输入条最右一个圆钮, 四种状态(语音方案稿 docs/assistant_asr.md §3): 空输入 = 麦克风, 语音模式 = 键盘, 有字 = 发送, 助理在跑 = 停止 */
+  /* 输入条右侧按钮: 麦克风(点击即录转文字) + 发送/实时语音/停止 */
+  #btn-dictate { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--dim); }
+  #btn-dictate:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  #btn-dictate svg.i { width: 17px; height: 17px; }
+  #btn-dictate.on { color: var(--err); background: rgba(239,68,68,.12); }
+  #btn-dictate.mic-need { opacity: .7; }
+  #btn-dictate.mic-dl { color: var(--accent-2); background: var(--accent-soft); animation: pulse 1.4s infinite; }
+  #btn-dictate[hidden] { display: none; }
   #btn-send { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
   #btn-send svg.i { width: 17px; height: 17px; }
   #btn-send.danger svg.i rect { fill: currentColor; }
   #btn-send.mic-need { opacity: .68; }
   #btn-send.mic-need:hover { opacity: 1; }
   #btn-send.mic-dl { color: var(--accent-2); background: var(--accent-soft); animation: pulse 1.4s infinite; }
-  /* 语音模式: 输入框换成"按住 说话"长条。长按不许弹系统菜单/选中文字/被当成滚动, 否则手机上按不住 */
   .composer { position: relative; }
-  .composer .hold { display: none; width: 100%; min-height: 40px; margin: 2px 0; border-radius: 10px; font-weight: 600; background: var(--panel-2);
-    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
-  .composer.voice .hold { display: block; }
-  .composer.voice textarea { display: none; }
-  .composer .hold.on { background: var(--accent-soft); border-color: var(--accent); }
-  .composer .hold.cancel { background: rgba(239,68,68,.18); border-color: var(--err); }
-  /* 录音时浮在输入条上方的提示: 音量条 + 提示语 + 秒数; 上滑进取消区变红 */
-  .mic-ov { display: none; position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); min-width: 200px; padding: 14px 18px 12px;
-    border-radius: 14px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 8px 28px rgba(0,0,0,.28); text-align: center; z-index: 30; pointer-events: none; }
-  .mic-ov.on { display: block; }
-  .mic-ov .lvl { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; margin-bottom: 10px; }
-  .mic-ov .lvl i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .08s linear; }
-  .mic-ov .t { font-size: 14px; font-weight: 600; } .mic-ov .s { font-size: 12px; color: var(--dim); margin-top: 4px; }
-  .mic-ov.cancel { border-color: var(--err); } .mic-ov.cancel .t { color: var(--err); } .mic-ov.cancel .lvl i { background: var(--err); }
   .sdot.waiting_device { background: var(--accent-2); animation: pulse .9s infinite; }
   @media (max-width: 760px) { .deliver { margin-left: 0; } }
   /* 任务页 = 一个任务一张卡(.row), 按钮排在卡底一行。以前按钮竖在右侧一列: 手机上那列窄, 四五个按钮叠成一摞把整行撑得很高(10-16 用户实撞) */
@@ -899,7 +900,7 @@
   [data-shell=app] .dlopts label.f { min-width: 0 !important; flex: 1 1 100%; }
   [data-shell=app] .mem-grid { gap: 14px; }
   [data-shell=app] textarea.memtxt { min-height: 42vh; }
-  [data-shell=app] #toast { left: 14px; right: 14px; bottom: calc(70px + env(safe-area-inset-bottom)); max-width: none; text-align: center; }
+  [data-shell=app] #toast { top: calc(12px + env(safe-area-inset-top)); bottom: auto; }
   /* iOS 弹键盘不缩布局视口, position: fixed 的东西仍按整屏高度摆: 登录框/确认框/设置页的下半截和提示条都压在键盘底下。
      --kb = 键盘挡住的高度(脚本按 visualViewport 算, 安卓布局视口自己会缩, 那边是 0), 底边抬到键盘上沿 */
   [data-shell=app] :is(#auth, #ask, #settings) { bottom: var(--kb, 0px); }
@@ -1148,12 +1149,16 @@
         <span id="sdv-perm-txt" data-i18n="sk_meta_noperm"></span>
         <button type="button" class="ghost" id="sdv-perm-btn" data-i18n="sk_grant_btn">前往授权</button>
       </div>
-      <div class="mic-ov" id="mic-ov"><div class="lvl"><i id="mic-lvl"></i></div><div class="t" id="mic-ov-t"></div><div class="s" id="mic-ov-s"></div></div>
       <div class="box">
         <div class="attach" id="attach-list"></div>
         <textarea id="input" rows="1"></textarea>
-        <button class="hold" id="btn-hold" type="button"></button>
-        <div class="sdv-voice" id="sdv-voice-bar"><span class="sdv-dot"></span><span class="sdv-vt" id="sdv-voice-txt"></span><span class="sdv-lvl" id="sdv-lvl"><i></i></span></div>
+        <div class="sdv-voice" id="sdv-voice-bar">
+          <span class="sdv-dot"></span>
+          <span class="sdv-vt" id="sdv-voice-txt"></span>
+          <span class="wave" id="sdv-wave"></span>
+          <button type="button" class="primary c-circle" id="sdv-voice-send" hidden data-i18n-title="send"><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
+          <button type="button" class="ghost c-circle" id="sdv-voice-end" data-i18n-title="sk_live_end"><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        </div>
         <div class="tools">
           <button class="ghost c-icon" id="btn-attach" data-i18n-title="p_attach"><svg class="i" viewBox="0 0 24 24"><path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg></button><input type="file" id="attach-in" multiple style="display:none">
           <button type="button" class="ghost c-pill" id="btn-ws-pick"><span class="cp-ic" id="ws-pick-ic"></span><span id="ws-pick-lbl"></span><svg class="i cp-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -1161,6 +1166,12 @@
           <button type="button" class="ghost c-pill" id="btn-skydive" hidden><span class="sdv-dot"></span><span id="sdv-pill-lbl" data-i18n="sk_pill">Skydive</span></button>
           <label id="pt-sw" class="switch" style="display:none"><input type="checkbox" id="pt-on"><span class="knob"></span><span data-i18n="pt">自定义微调</span></label><span class="muted" id="plug-st" style="font-size:12px"></span>
           <div class="spacer"></div>
+          <div class="dict-inline" id="dict-bar">
+            <span class="wave" id="dict-wave"></span>
+            <button type="button" class="ghost c-circle" id="dict-cancel" data-i18n-title="ask_no"><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+            <button type="button" class="primary c-circle" id="dict-ok" data-i18n-title="dict_done_t"><svg class="i" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></button>
+          </div>
+          <button type="button" class="ghost" id="btn-dictate" hidden></button>
           <button class="primary" id="btn-send"></button>
         </div>
       </div>
@@ -1739,7 +1750,7 @@ const I18N = {
     empty_sub: "它会上网，会读写文件，会自己写程序跑起来，所以能做的事没有清单。查资料、算表格、改图剪片、规划行程……说一句就行。",
     empty_sub_app: "它会上网，会读写文件，会自己写程序跑起来，所以能做的事没有清单。甩个合同 PDF 让它挑坑、一段视频剪成 15 秒、周末去哪玩连路线一起排好……说一句就行。",
     empty_note: "全程在你自己的机器上跑。记住的事随时能改，超出你允许范围的事先问你。",
-    ph_input: "输入消息, Enter 发送, Shift+Enter 换行", ph_noinput: "模型未启动，暂时无法发送消息",
+    ph_input: "输入消息…", ph_noinput: "请先启动模型",
     ban_switch: "正在切换模型，稍等…", ban_train: "模型正在训练中{0}，完成后自动恢复对话",
     ban_loading: "模型正在启动，完成后即可开始对话…", ban_lobby: "模型尚未启动，点击右侧按钮立即启动", ban_nolocal: "尚未下载模型，点击右侧按钮前往下载本地大模型",
     server_err: "服务端错误", gen_stopped: "已停止", gen_stats: "{0} token · {1} t/s · 首字 {2} s",
@@ -1781,22 +1792,22 @@ const I18N = {
     m_ready_hint: "模型已下载就绪，点击按钮即可启动对话", m_running_hint: "{0} 正在本机运行，点击「去对话」开始使用",
     dl_note: "一键下载全部所需权重并自动校验，支持断点续传。", dl_lastfail: "上次下载未完成: {0}",
     dl_started: "开始下载 {0}（支持断点续传）", dl_fail: "无法开始下载: {0}", dl_cancel_confirm: "取消下载? 已下载的内容会保留，之后可随时继续。", dl_cancelled: "已取消下载",
-    asr_title: "本地语音识别 (Moonshine)", asr_sub: "完全离线运行 · 按需下载中文或英文模型 · 供语音输入与 Skydive 免提操控使用",
-    asr_zh_name: "中文语音 (Moonshine Tiny ZH)", asr_zh_sub: "普通话语音识别 · 约 112 MB",
-    asr_en_name: "英文语音 (Moonshine Tiny EN)", asr_en_sub: "英语语音识别 · 约 110 MB",
-    asr_dl_zh: "下载中文版 (112 MB)", asr_dl_en: "下载英文版 (110 MB)", asr_use: "切换使用",
-    asr_del: "删除语音模型", asr_enabled_badge: "已启用", asr_active_badge: "当前默认",
-    asr_del_q: "删除 {0}？\n将释放约 {1} 磁盘空间，删后可随时重新下载。",
-    asr_del_done: "已删除 {0}，释放约 {1}",
-    asr_switched: "已切换语音识别为 {0}（免重启生效）",
-    asr_note: "可按需只下中文或英文，也可同时安装后一键热切换（均无需重启大模型），支持断点续传。",
-    asr_ep_auto: "自动选择（hf-mirror / HF）",
-    asr_ask_dl: "本地语音识别模型尚未下载。\n\n请选择要按需下载的语音语言（约 110 MB，支持断点续传，下载完成后自动启用麦克风，无需重启大模型）：",
-    asr_dl_started: "开始下载 {0}（支持断点续传）",
-    asr_dl_ready_toast: "语音识别模型已就绪，现在可以点击麦克风说话了",
-    asr_mic_need_title: "语音输入（点击按需下载中文 / 英文语音模型）",
-    asr_mic_dl_title: "语音模型下载中 ({0}%)，点击查看进度",
-    asr_need_model_toast: "语音模型已就绪，请先启动大模型后再使用语音输入",
+    asr_title: "语音识别", asr_sub: "离线语音转文字，按需下载",
+    asr_zh_name: "中文语音", asr_zh_sub: "约 112 MB",
+    asr_en_name: "英文语音", asr_en_sub: "约 110 MB",
+    asr_dl_zh: "中文", asr_dl_en: "English", asr_dl_btn: "下载", asr_use: "设为默认",
+    asr_del: "删除语音包", asr_enabled_badge: "使用中", asr_active_badge: "默认",
+    asr_del_q: "删除{0}（约 {1}）？",
+    asr_del_done: "已删除{0}",
+    asr_switched: "已切换为{0}",
+    asr_note: "可按需下载中文或英文，随时切换。",
+    asr_ep_auto: "自动源",
+    asr_ask_dl: "首次使用语音需下载语音包（约 110 MB）\n请选择语言：",
+    asr_dl_started: "正在下载语音包…",
+    asr_dl_ready_toast: "语音已就绪",
+    asr_mic_need_title: "语音输入",
+    asr_mic_dl_title: "语音包下载中 {0}%",
+    asr_need_model_toast: "请先启动模型",
     ld_confirm: "确认重启并切换到 {0}？大约需要 1~2 分钟，期间对话暂不可用。", ld_fail: "启动失败: {0}",
     ld_deferred: "正在训练中，将在训练完成后自动启动模型", ld_started: "正在启动模型(约 1~2 分钟)",
     pl_after: "这条回答结束后切换", pl_fail: "切换失败: {0}", pl_on: "已开启微调: {0}", pl_newer: "(有新结果: {0}，关再开切换)", pl_can: "可开启微调: {0}", pl_tip: "开启/关闭自己训练的微调结果",
@@ -1825,13 +1836,15 @@ const I18N = {
     pay_tag: "付款 · {0}", pay_amt: "屏幕上的金额: {0}", pay_noamt: "屏幕上没有金额字样", pay_secure: "这是 {0} 的安全窗口(登录/密码/支付页), 系统禁止截屏, 看不到这一页的画面; 拿不准就拒绝",
     pay_noshot: "现场截图没拿到", pay_unseen: "模型没看过这个屏幕(它上一眼是 {0} 秒前的另一页)", pay_unseen0: "模型没看过这个屏幕", pay_once: "付钱的这一步每次都要你批, 不会记住", pay_once_page: "批一次管这一页(密码/确认页)上后面的操作, 离开这页就失效; 密码模型打不了, 在云手机页签里你自己输", pay_before: "进这一页之前的最后一屏({0} 秒前): 看清给谁、多少钱", pay_loading: "截图加载中…",
     dec_auto: "自动放行", dec_once: "你批准了", dec_session: "本会话已允许", dec_always: "永久允许", dec_denied: "你拒绝了", dec_blocked: "规则拦下", dec_invalid: "参数不对", dec_cancelled: "已取消",
-    a_end_stopped: "已停止", a_end_error: "出错了", a_usage: "提示 {0} · 生成 {1} token", s_running: "进行中", s_waiting_approval: "等你批准", s_waiting_device: "等设备回答", s_queued: "排队中…", ph_busy: "助理正在干活, 点停止可打断",
+    a_end_stopped: "已停止", a_end_error: "出错了", a_usage: "提示 {0} · 生成 {1} token", s_running: "进行中", s_waiting_approval: "等你批准", s_waiting_device: "等设备回答", s_queued: "排队中…", ph_busy: "回复中…",
     dec_device: "设备答复了", dev_doing: "这台设备正在做…", dev_other: "在等发消息的那台设备回答; 它不在了就用这台:", dev_mine: "用这台设备回答", dev_tap_read_clipboard: "需要你点一下才能读剪贴板:", dev_tap_pick_file: "请选一个文件:", dev_tap_pick_photo: "请选一张照片:",
     dev_btn_read_clipboard: "读取剪贴板", dev_btn_pick_file: "选择文件", dev_btn_pick_photo: "选择照片", dev_tap_locate: "需要你点一下才能定位:", dev_btn_locate: "定位", dev_no_api: "这个浏览器不支持", dev_http: "位置、剪贴板、分享、麦克风这些能力浏览器只在 https(或本机地址)下开放; 现在是 http 打开的, 助理拿不到位置、读不了剪贴板、分享不了文件, 也没有语音输入",
     dl_download: "下载", dl_share: "分享", dl_preview: "预览", dl_open: "打开",file_fail: "取文件失败: {0}", share_fail: "分享没成: {0}", link_ready: "链接已生成, 再点一次「分享」发出去", link_copied: "链接已复制, 粘贴发给别人就能打开", share_type_blocked: "这个浏览器不让分享 .{0} 文件, 点文件卡上的「下载」, 再从文件夹里发", copied_answer: "回答已复制到剪贴板", attach_fail: "附件没传上: {0}", attach_title: "附件",
-    mic_title: "语音输入", kb_title: "切换到文字输入", mic_hold: "按住 说话", mic_release: "松开 发送", mic_cancel_zone: "松开 取消", mic_recog: "识别中…",
-    ov_hint: "松开发送, 上滑取消", ov_cancel: "松开手指, 取消发送", ov_left: "还能说 {0} 秒", mic_short: "说话时间太短",
-    mic_denied: "麦克风权限被拒了, 去浏览器设置里打开", mic_fail: "语音识别没成: {0}", mic_empty: "没听到话",
+    mic_title: "语音输入", kb_title: "结束", mic_recog: "识别中…",
+    dict_opening: "准备中…", dict_rec: "聆听中", dict_done_t: "完成", dict_no_audio: "没检测到声音，请检查麦克风",
+    live_voice_title: "语音对话", sk_live_end: "结束",
+    mic_short: "说话时间太短",
+    mic_denied: "请在系统设置中允许使用麦克风", mic_fail: "识别失败", mic_empty: "没听清",
     act_copy_text: "复制", act_share: "分享", act_open_url: "打开", act_navigate: "导航", act_call: "拨打", act_open_app: "打开",
     mem_profile: "关于你", mem_profile_sub: "助理记下的关于你本人的事(名字、家人、工作、住哪), 每行一条, 方括号里是记下的日期和会话号。删掉一行 = 让它忘掉; 改完点保存, 新开的对话生效。",
     mem_habits: "怎么做事", mem_habits_sub: "你说过的\"以后…\"\"默认…\": 助理以后照这样做。每行一条, 删掉一行 = 让它忘掉。",
@@ -1864,23 +1877,23 @@ const I18N = {
     more_install_http: "现在是 http 打开的, 浏览器只给 https 或本机地址装 PWA(见 docs/pwa.md)", more_installed: "已安装, 正以 App 方式运行",
     set_btn: "设置", set_t: "设置", set_sub: "系统配置、远程访问与安全策略", close: "关闭", ask_no: "取消", ask_yes: "确定", ask_del: "删除", ask_stop: "停止",
     set_sub_server: "云服务器", set_sub_tunnel: "内网穿透", set_sub_cert: "HTTPS 证书", set_sub_security: "安全与活动", set_sub_amap: "地图服务", set_sub_desktop: "屏幕操控 (Skydive)", set_sub_phone: "云手机",
-    set_desk: "屏幕实况操控 (Skydive)", set_desk_sub: "参考 OpenAI Skydive：结合实时看屏（ScreenCaptureKit）、原生控件树（AXUIElement）、键鼠操控与透明屏幕标注浮层，直接复用工作台输入框与本地语音识别/播报。双击 Esc、手动大幅移动鼠标或点浮层「停止」随时秒停；密码框拒输，付款/删除等高危操作弹红卡逐次确认。",
-    sk_pill: "Skydive", sk_pill_on: "Skydive", sk_pill_perm: "Skydive 待授权",
-    sk_expand: "展开", sk_grant_btn: "前往授权", sk_recheck: "重新检测权限",
-    sk_perm_sc: "屏幕录制权限", sk_perm_sc_sub: "允许本地模型实时查看桌面画面（数据不出本机）",
-    sk_perm_ax: "辅助功能权限", sk_perm_ax_sub: "允许读取控件坐标、执行点击/输入及双击 Esc 急停",
-    sk_perm_ok: "已授权", sk_perm_no: "未授权", sk_req_btn: "前往授权",
-    sk_perm_restart_tip: "若已在系统设置勾选仍未生效，请先移除列表中旧版 YoungAi 条目或重启应用。",
-    sk_recheck_ok: "权限已全部就绪", sk_recheck_miss: "仍缺少系统权限，请在系统设置勾选后重启 YoungAi",
-    sk_st_on: "已开启 · {0}×{1}", sk_st_off: "已关闭", sk_st_unsup: "当前主机({0})不支持原生桌面操控",
-    sk_meta_noperm: "Skydive 需要屏幕录制与辅助功能权限",
-    sk_enabled_toast: "Skydive 已开启，打字或点右侧麦克风（⌘D）即可语音操控", sk_disabled_toast: "Skydive 已关闭",
-    sk_aborted: "Skydive 已停止（{0}）", cls_desktop: "桌面操控",
-    sk_live_listen: "聆听中 — 直接说话，按 ⌘D 或点右侧键盘切回打字", sk_live_hear: "正在听你说话…", sk_live_recog: "正在识别…",
-    sk_live_idle_toast: "5 分钟无语音，已自动切回打字并释放麦克风", sk_live_no_model: "请先加载大模型后再使用语音对话",
-    sk_live_barge_stop: "已通过语音停止当前任务",
-    sk_hk_lbl: "全局唤起快捷键", sk_hk_off: "关闭", sk_hk_ok: "已生效", sk_hk_conflict: "快捷键冲突",
-    sk_kbd_hint: "快捷键：⌥ Space 全局唤起/收起 · ⌘D 语音/打字切换（语音提问自动播报回复，说话即打断） · 双击 Esc 急停",
+    set_desk: "桌面协助 (Skydive)", set_desk_sub: "允许助理查看屏幕并协助操作。双击 Esc 或移动鼠标可随时停止。",
+    sk_pill: "Skydive", sk_pill_on: "Skydive", sk_pill_perm: "Skydive 待开启",
+    sk_expand: "展开", sk_grant_btn: "去开启", sk_recheck: "重新检测",
+    sk_perm_sc: "屏幕录制", sk_perm_sc_sub: "查看当前屏幕画面（仅本机处理）",
+    sk_perm_ax: "辅助功能", sk_perm_ax_sub: "协助点击与输入",
+    sk_perm_ok: "已开启", sk_perm_no: "未开启", sk_req_btn: "去开启",
+    sk_perm_restart_tip: "勾选后若未生效，重启应用即可。",
+    sk_recheck_ok: "权限已就绪", sk_recheck_miss: "尚未完成授权",
+    sk_st_on: "已开启 · {0}×{1}", sk_st_off: "已关闭", sk_st_unsup: "当前系统暂不支持",
+    sk_meta_noperm: "需要屏幕录制和辅助功能权限",
+    sk_enabled_toast: "", sk_disabled_toast: "",
+    sk_aborted: "已停止", cls_desktop: "桌面协助",
+    sk_live_listen: "聆听中", sk_live_hear: "正在听…", sk_live_recog: "识别中…",
+    sk_live_idle_toast: "已暂停语音", sk_live_no_model: "请先启动模型",
+    sk_live_barge_stop: "已停止",
+    sk_hk_lbl: "全局快捷键", sk_hk_off: "关闭", sk_hk_ok: "已生效", sk_hk_conflict: "快捷键冲突",
+    sk_kbd_hint: "⌥ Space 唤起 · ⌘D 语音 · 双击 Esc 停止",
     set_srv: "云服务器", set_srv_sub: "填一台有公网 IP 的云服务器的 SSH 账号。开穿透时用它把 frp 服务端装上去; 密码只存在本机 {0}(权限 0600), 页面拿不回原文。",
     set_pub: "公网端口", set_pub_hint: "手机访问用的端口, 留空 = 有证书用 443 / 没证书用页面端口。服务器 443 被占, 或大陆服务器的域名没备案(云厂商会拦 80/443), 就换一个, 比如 8443。改了要去安全组放行新端口。",
     ne_bad_pub: "公网端口要在 1~65535, 或者留空", ne_pub_busy: "公网端口 {0} 在服务器上被别的程序占着 —— 设置里换个公网端口(或停掉那个程序)",
@@ -1999,7 +2012,7 @@ const I18N = {
     empty_sub: "It browses the web, reads and writes files, and writes and runs its own programs, so there's no fixed list of what it can do. Research, spreadsheets, editing photos and video, planning a trip… just ask.",
     empty_sub_app: "It browses the web, reads and writes files, and writes and runs its own programs, so there's no fixed list of what it can do. Send a contract PDF to find the catches, cut a video down to 15 seconds, plan your weekend down to the route… just ask.",
     empty_note: "Runs entirely on your own machine. You can see and edit everything it remembers, and it asks before going beyond what you've allowed.",
-    ph_input: "Type a message; Enter to send, Shift+Enter for a new line", ph_noinput: "Model not running yet, cannot send right now",
+    ph_input: "Ask anything…", ph_noinput: "Start a model first",
     ban_switch: "Switching model, hold on…", ban_train: "Training in progress{0}; chat resumes when finished",
     ban_loading: "Starting the model; chat opens automatically once ready…", ban_lobby: "Model not started yet. Click Start model to begin.", ban_nolocal: "Model not downloaded yet. Click Download model to get a local model.",
     server_err: "Server error", gen_stopped: "Stopped", gen_stats: "{0} tokens · {1} t/s · first token {2} s",
@@ -2041,22 +2054,22 @@ const I18N = {
     m_ready_hint: "Downloaded and verified. Click Start model to chat.", m_running_hint: "{0} is running locally.",
     dl_note: "One-click resumable download with automatic SHA-256 verification.", dl_lastfail: "Last download didn't finish: {0}",
     dl_started: "Started downloading {0} (resumable)", dl_fail: "Download didn't start: {0}", dl_cancel_confirm: "Cancel the download? Progress is kept and can be resumed anytime.", dl_cancelled: "Cancelled",
-    asr_title: "Local Speech Recognition (Moonshine)", asr_sub: "100% offline · Download Chinese or English on demand · Powers voice input & Skydive",
-    asr_zh_name: "Chinese ASR (Moonshine Tiny ZH)", asr_zh_sub: "Mandarin speech recognition · ~112 MB",
-    asr_en_name: "English ASR (Moonshine Tiny EN)", asr_en_sub: "English speech recognition · ~110 MB",
-    asr_dl_zh: "Download Chinese (112 MB)", asr_dl_en: "Download English (110 MB)", asr_use: "Use",
-    asr_del: "Delete voice model", asr_enabled_badge: "Active", asr_active_badge: "Default",
-    asr_del_q: "Delete {0}?\nFrees ~{1} on disk. You can re-download anytime.",
-    asr_del_done: "Deleted {0}, freed ~{1}",
-    asr_switched: "Switched voice recognition to {0} (live, no restart)",
-    asr_note: "Download Chinese, English, or both and hot-switch anytime without restarting your LLM (resumable).",
-    asr_ep_auto: "Auto (hf-mirror / HF)",
-    asr_ask_dl: "No local speech recognition model is downloaded yet.\n\nChoose a language to download on demand (~110 MB, resumable; enables the mic automatically without restarting your LLM):",
-    asr_dl_started: "Started downloading {0} (resumable)",
-    asr_dl_ready_toast: "Voice recognition model ready — click the mic to talk",
-    asr_mic_need_title: "Voice input (click to download Chinese / English voice model)",
-    asr_mic_dl_title: "Downloading voice model ({0}%) — click to view",
-    asr_need_model_toast: "Voice model ready — start a chat model first to use voice input",
+    asr_title: "Voice Recognition", asr_sub: "Offline speech-to-text, downloaded on demand",
+    asr_zh_name: "Chinese Voice", asr_zh_sub: "~112 MB",
+    asr_en_name: "English Voice", asr_en_sub: "~110 MB",
+    asr_dl_zh: "中文", asr_dl_en: "English", asr_dl_btn: "Download", asr_use: "Set Default",
+    asr_del: "Delete voice pack", asr_enabled_badge: "Active", asr_active_badge: "Default",
+    asr_del_q: "Delete {0} (~{1})?",
+    asr_del_done: "Deleted {0}",
+    asr_switched: "Switched to {0}",
+    asr_note: "Download Chinese, English, or both and switch anytime.",
+    asr_ep_auto: "Auto",
+    asr_ask_dl: "Download a voice pack (~110 MB) to use voice input:\nChoose a language:",
+    asr_dl_started: "Downloading voice pack…",
+    asr_dl_ready_toast: "Voice ready",
+    asr_mic_need_title: "Dictate",
+    asr_mic_dl_title: "Downloading voice {0}%",
+    asr_need_model_toast: "Start a model first",
     ld_confirm: "Restart and switch to {0}? Takes ~1–2 min.", ld_fail: "Start failed: {0}",
     ld_deferred: "Training active; model will start after training finishes", ld_started: "Starting model (~1–2 min)",
     pl_after: "Will switch after this answer finishes", pl_fail: "Switch failed: {0}", pl_on: "Custom fine-tune on: {0}", pl_newer: " (newer available: {0})", pl_can: "Available fine-tune: {0}", pl_tip: "Toggle your custom fine-tune",
@@ -2085,13 +2098,15 @@ const I18N = {
     pay_tag: "Payment · {0}", pay_amt: "Amount on screen: {0}", pay_noamt: "No amount on screen", pay_secure: "This is a secure window of {0} (login, password or payment page); the system forbids screenshots, so nothing can be shown here. Deny if unsure",
     pay_noshot: "Could not take a screenshot", pay_unseen: "The model has not seen this screen (its last look was {0} s ago, on another page)", pay_unseen0: "The model has not seen this screen", pay_once: "The step that pays is approved every time and never remembered", pay_once_page: "One approval covers the rest of this page (password / confirm page) and ends when it closes; the model cannot type passwords, type it yourself in the Phone tab", pay_before: "The last screen before this page ({0} s ago): check who gets how much", pay_loading: "Loading screenshot…",
     dec_auto: "Auto-allowed", dec_once: "You allowed it", dec_session: "Allowed for this chat", dec_always: "Always allowed", dec_denied: "You denied it", dec_blocked: "Blocked by rules", dec_invalid: "Invalid arguments", dec_cancelled: "Cancelled",
-    a_end_stopped: "Stopped", a_end_error: "Error", a_usage: "prompt {0} · generated {1} tokens", s_running: "Running", s_waiting_approval: "Waiting for you", s_waiting_device: "Waiting for your device", s_queued: "Queued…", ph_busy: "The assistant is working; press Stop to interrupt",
+    a_end_stopped: "Stopped", a_end_error: "Error", a_usage: "prompt {0} · generated {1} tokens", s_running: "Running", s_waiting_approval: "Waiting for you", s_waiting_device: "Waiting for your device", s_queued: "Queued…", ph_busy: "Working…",
     dec_device: "Answered by your device", dev_doing: "This device is doing it…", dev_other: "Waiting for the device that sent the message; if it's gone, use this one:", dev_mine: "Answer from this device", dev_tap_read_clipboard: "Tap to let it read the clipboard:", dev_tap_pick_file: "Pick a file:", dev_tap_pick_photo: "Pick a photo:",
     dev_btn_read_clipboard: "Read clipboard", dev_btn_pick_file: "Choose file", dev_btn_pick_photo: "Choose photo", dev_tap_locate: "Tap to share your position:", dev_btn_locate: "Locate", dev_no_api: "Not supported by this browser", dev_http: "Browsers only expose location, clipboard, sharing and the microphone over https (or this machine's own address); this page was opened over http, so the assistant can't get your location, read the clipboard, share files, or take voice input",
     dl_download: "Download", dl_share: "Share", dl_preview: "Preview", dl_open: "Open",file_fail: "Could not fetch the file: {0}", share_fail: "Share failed: {0}", link_ready: "Link is ready; tap Share again to send it", link_copied: "Link copied; anyone you send it to can open it", share_type_blocked: "This browser won't share .{0} files; use Download on the file card and send it from your files", copied_answer: "Answer copied to the clipboard", attach_fail: "Upload failed: {0}", attach_title: "Attach",
-    mic_title: "Voice input", kb_title: "Switch to keyboard", mic_hold: "Hold to talk", mic_release: "Release to send", mic_cancel_zone: "Release to cancel", mic_recog: "Recognizing…",
-    ov_hint: "Release to send, slide up to cancel", ov_cancel: "Release to cancel", ov_left: "{0} s left", mic_short: "Too short",
-    mic_denied: "Microphone access was denied; allow it in the browser settings", mic_fail: "Speech recognition failed: {0}", mic_empty: "Didn't hear anything",
+    mic_title: "Dictate", kb_title: "End", mic_recog: "Transcribing…",
+    dict_opening: "Starting…", dict_rec: "Listening", dict_done_t: "Done", dict_no_audio: "No microphone input detected",
+    live_voice_title: "Voice", sk_live_end: "End",
+    mic_short: "Too short",
+    mic_denied: "Allow microphone in System Settings", mic_fail: "Recognition failed", mic_empty: "Didn't catch that",
     act_copy_text: "Copy", act_share: "Share", act_open_url: "Open", act_navigate: "Directions", act_call: "Call", act_open_app: "Open",
     mem_profile: "About you", mem_profile_sub: "What the assistant saved about you yourself (name, family, work, where you live), one per line; the brackets show the date and conversation. Delete a line to make it forget; save, and new conversations pick it up.",
     mem_habits: "How to work", mem_habits_sub: "What you said with \"from now on…\" or \"by default…\": the assistant works that way later. One per line; delete a line to make it forget.",
@@ -2124,23 +2139,23 @@ const I18N = {
     more_install_http: "Opened over http; browsers only install PWAs from https or this machine's own address (see docs/pwa.md)", more_installed: "Installed, running as an app",
     set_btn: "Settings", set_t: "Settings", set_sub: "System setup, remote access and security policy", close: "Close", ask_no: "Cancel", ask_yes: "OK", ask_del: "Delete", ask_stop: "Stop",
     set_sub_server: "Cloud server", set_sub_tunnel: "Public tunnel", set_sub_cert: "HTTPS certificate", set_sub_security: "Security & activity", set_sub_amap: "Maps service", set_sub_desktop: "Desktop (Skydive)", set_sub_phone: "Cloud phone",
-    set_desk: "Live Desktop Control (Skydive)", set_desk_sub: "Inspired by OpenAI Skydive: combines live screen capture (ScreenCaptureKit), OS accessibility trees (AXUIElement), native input control and a transparent teaching HUD, directly reusing the workbench composer and local voice ASR/TTS. Double-tap Esc, move the mouse away, or click Stop on the HUD to interrupt anytime; password fields are blocked and destructive/payment actions require one-time approval.",
-    sk_pill: "Skydive", sk_pill_on: "Skydive", sk_pill_perm: "Skydive Perms",
-    sk_expand: "Expand", sk_grant_btn: "Grant", sk_recheck: "Re-check",
-    sk_perm_sc: "Screen Recording", sk_perm_sc_sub: "Lets the local model see your desktop (100% local)",
-    sk_perm_ax: "Accessibility", sk_perm_ax_sub: "Lets the agent read UI bounds, click/type, and stop on double-Esc",
-    sk_perm_ok: "Granted", sk_perm_no: "Missing", sk_req_btn: "Grant",
-    sk_perm_restart_tip: "If already enabled in System Settings, remove any old YoungAi entry or reopen YoungAi.",
-    sk_recheck_ok: "All permissions granted", sk_recheck_miss: "Still missing permission — enable in System Settings and reopen YoungAi if needed",
-    sk_st_on: "Enabled · {0}×{1}", sk_st_off: "Off", sk_st_unsup: "Native desktop control is unavailable on this host ({0})",
-    sk_meta_noperm: "Skydive requires Screen Recording & Accessibility permissions",
-    sk_enabled_toast: "Skydive on — type or click the mic (⌘D) to talk hands-free", sk_disabled_toast: "Skydive off",
-    sk_aborted: "Skydive stopped ({0})", cls_desktop: "Desktop",
-    sk_live_listen: "Listening — speak naturally, press ⌘D or keyboard to type", sk_live_hear: "Hearing you…", sk_live_recog: "Recognizing…",
-    sk_live_idle_toast: "Switched back to keyboard after 5 min of silence; mic released", sk_live_no_model: "Load a model first before starting voice mode",
-    sk_live_barge_stop: "Stopped current run by voice",
-    sk_hk_lbl: "Global Summon Hotkey", sk_hk_off: "Off", sk_hk_ok: "Active", sk_hk_conflict: "Conflict",
-    sk_kbd_hint: "Shortcuts: ⌥ Space summon/hide · ⌘D voice/typing toggle (spoken queries reply aloud; speak to interrupt) · Double-Esc stop",
+    set_desk: "Desktop Assist (Skydive)", set_desk_sub: "Let the assistant see your screen and help. Double-tap Esc or move the mouse to stop anytime.",
+    sk_pill: "Skydive", sk_pill_on: "Skydive", sk_pill_perm: "Skydive Setup",
+    sk_expand: "Expand", sk_grant_btn: "Enable", sk_recheck: "Re-check",
+    sk_perm_sc: "Screen Recording", sk_perm_sc_sub: "View your screen (stays on device)",
+    sk_perm_ax: "Accessibility", sk_perm_ax_sub: "Click and type on your behalf",
+    sk_perm_ok: "Enabled", sk_perm_no: "Off", sk_req_btn: "Enable",
+    sk_perm_restart_tip: "Reopen YoungAi if changes don't take effect.",
+    sk_recheck_ok: "Permissions ready", sk_recheck_miss: "Permissions still needed",
+    sk_st_on: "Enabled · {0}×{1}", sk_st_off: "Off", sk_st_unsup: "Not supported on this host",
+    sk_meta_noperm: "Screen Recording & Accessibility needed",
+    sk_enabled_toast: "", sk_disabled_toast: "",
+    sk_aborted: "Stopped", cls_desktop: "Desktop",
+    sk_live_listen: "Listening", sk_live_hear: "Listening…", sk_live_recog: "Thinking…",
+    sk_live_idle_toast: "Voice paused", sk_live_no_model: "Start a model first",
+    sk_live_barge_stop: "Stopped",
+    sk_hk_lbl: "Global Hotkey", sk_hk_off: "Off", sk_hk_ok: "Active", sk_hk_conflict: "Conflict",
+    sk_kbd_hint: "⌥ Space summon · ⌘D voice · Double-Esc stop",
     set_srv: "Cloud server", set_srv_sub: "SSH account of a cloud server with a public IP. Turning on the tunnel uses it to install the frp server there; the password is stored only on this machine in {0} (mode 0600) and is never sent back to the page.",
     set_pub: "Public port", set_pub_hint: "Port used from the internet; empty = 443 with a certificate / the page port without. If 443 is taken on the server, or a mainland-China server's domain has no ICP filing (providers block 80/443), pick another such as 8443 and allow it in the security group.",
     ne_bad_pub: "Public port must be 1–65535, or empty", ne_pub_busy: "Public port {0} is used by another program on the server — pick another public port (or stop that program)",
@@ -2243,7 +2258,7 @@ function logoImg() { const i = node("img"); i.src = "/icon-192.png"; i.alt = "";
 function lsGet(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 隐私窗口等: 不存就不存 */ } }
 let toastT = 0;
-function toast(msg, err) { const t = $("toast"); t.textContent = msg; t.className = "on" + (err ? " err" : ""); clearTimeout(toastT); toastT = setTimeout(() => t.className = "", 4200); }
+function toast(msg, err) { if (!msg) return; const t = $("toast"); t.textContent = msg; t.className = "on" + (err ? " err" : ""); clearTimeout(toastT); toastT = setTimeout(() => t.className = "", err ? 3600 : 2600); }
 async function getJSON(url, opt) { const r = await fetch(url, Object.assign({ cache: "no-store" }, opt || {})); return r.json(); }
 
 /* ---------------- 状态 ---------------- */
@@ -4034,12 +4049,19 @@ const touchKeyboard = () => isApp() || matchMedia("(pointer: coarse)").matches;
 /* 回车是不是在给输入法上屏: Safari 先结束组字再发 keydown, 那一下 isComposing 已经是 false, 只剩 keyCode 229 能认出来。
    只看 isComposing 的话, Mac Safari 上打拼音按回车选英文, 半截拼音连同消息直接发出去 */
 function imeEnter(e) { return e.isComposing || e.keyCode === 229; }
-inputEl.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !imeEnter(e) && !touchKeyboard()) { e.preventDefault(); send(); } };
+inputEl.onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey && !imeEnter(e) && !touchKeyboard()) {
+    e.preventDefault();
+    if (dictSt && !dictSt.recog) { dictFinish(); return; }
+    if (typeof skLive !== "undefined" && skLive && skLive.phase === "hear" && skLive.chunks && skLive.chunks.length) { skFlushLiveNow(); return; }
+    send();
+  }
+};
 sendBtn.onclick = () => {
   const m = rightMode();
   if (m === "stop") stopRun("button");
-  else if (m === "mic") handleMicClick();
-  else if (m === "kb") voiceMode(false);
+  else if (m === "live") handleLiveVoiceClick();
+  else if (m === "kb") skStopLiveVoice();
   else send();
 };
 /* 键盘弹着时按输入条上的按钮(发送/停止/附件/侧车/后训练开关), 不许把焦点从输入框抢走(10-12 用户: "第一次点发送没有反应, 非要把键盘关掉才可以点")。
@@ -4076,7 +4098,7 @@ async function send(voice) {
     const r = await aFetch("send", { session: curSid || "", project: pid, text: msg, client: clientId, device: deviceInfo(), caps: deviceCaps(), apps: deviceApps(), files });
     if (r.error) {
       unshow(); toast(t("fail", r.error), true);
-      if (voice != null) { const cur = inputEl.value.replace(/\s*$/, ""); inputEl.value = cur ? cur + " " + msg : msg; voiceMode(false); }
+      if (voice != null) { const cur = inputEl.value.replace(/\s*$/, ""); inputEl.value = cur ? cur + " " + msg : msg; renderRightBtn(); }
       else inputEl.value = msg;
       autosize(); return;
     }
@@ -4180,24 +4202,35 @@ $("attach-in").onchange = async () => {
   $("attach-in").value = ""; renderAttach(); if (!isApp()) inputEl.focus();
 };
 $("btn-attach").title = t("attach_title");
-/* ---------------- 语音输入(10-14, 方案稿 docs/assistant_asr.md §3; 用户: 照微信的交互) ----------------
-   最右一个圆钮四种状态(rightMode): 助理在跑 = 停止; 语音模式 = 键盘(点了回文字); 输入框有字 = 发送; 空着且能语音 = 麦克风(点了进语音模式)。
-   语音模式: 输入框换成"按住 说话"长条。按住录 → 手指上滑超过 MIC_CANCEL_PX 进取消区(浮层变红"松开手指, 取消发送") → 松手: 在取消区就丢, 否则识别完直接发。
-   不到 MIC_MIN_S 当误触丢掉(提示"说话时间太短"); 到服务端给的 max_seconds(30 s, 模型训练上限)自动当松手发出。切后台 / 系统打断(来电) = 取消。
-   出麦克风要三条都成立: 模型子进程装了识别模型(GET /v1/audio/transcriptions 200, ds4-train 现有 /v1/ 转发)、isSecureContext、浏览器有 getUserMedia + AudioWorklet。
-   麦克风权限在点麦克风图标切模式时就要(那一下是点击手势): 放到按住时才要, 权限框会把第一次按压打断, 用户以为坏了。
-   采样: AudioWorklet 收原生采样率 f32 → 页内线性重采样到模型采样率 → Int16 WAV → POST。为什么页内重采样: 手机原生 48 kHz 是 3 倍字节, 穿透口 1 MB/s。
-   这些状态在 renderChatGate 里也会读, 而它可能在本段执行前被调到 —— 所以用 var(提升为 undefined)并在 renderRightBtn 开头判空, 用 let/const 会撞暂时性死区直接抛错。 */
-var holdBtn = $("btn-hold"), micOv = $("mic-ov"), composerEl = $("v-chat").querySelector(".composer");
+/* ---------------- 语音输入(对齐 Codex / ChatGPT 桌面交互: 点击麦克风即录 + 实时波形 + ✕取消 / ✓转文字进输入框; Skydive 另有实时免提语音) ---------------- */
+var dictBtn = $("btn-dictate"), composerEl = $("v-chat").querySelector(".composer");
 var MIC_ICONS = {
   mic: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
-  kb: '<svg class="i" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9"/></svg>',
+  live: '<svg class="i" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>',
+  kb: '<svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>',
   send: '<svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg>',
   stop: '<svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>' };
-var MIC_MIN_S = 0.6, MIC_CANCEL_PX = 60;
-var asrInfo = null, asrProbed = false, voiceOn = lsGet("ds4.asst.voice", "") === "1", press = null, micUploading = false, micCtx = null, micMute = null, micReady = null, rightShown = "";
+var MIC_MIN_S = 0.3, WAVE_BARS = 28;
+var asrInfo = null, asrProbed = false, rightShown = "";
+var dictSt = null;
+function initWave(el) {
+  if (!el || el.children.length === WAVE_BARS) return;
+  el.replaceChildren();
+  for (let i = 0; i < WAVE_BARS; i++) el.appendChild(document.createElement("i"));
+}
+function paintWave(el, hist, rms) {
+  if (!el) return;
+  initWave(el);
+  if (hist) { hist.push(rms || 0); if (hist.length > WAVE_BARS) hist.shift(); }
+  const bars = el.children;
+  for (let i = 0; i < bars.length; i++) {
+    const v = hist ? (hist[i] || 0) : 0;
+    const h = Math.max(3, Math.min(20, Math.round(3 + Math.sqrt(Math.min(1, v * 10)) * 18)));
+    bars[i].style.height = h + "px";
+  }
+}
 function canVoiceCap() {
-  return !!(secure && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.AudioWorkletNode);
+  return !!(secure && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 }
 function asrState() { return (typeof mdata !== "undefined" && mdata && mdata.asr) ? mdata.asr : null; }
 function isAsrId(id) { return id === "moonshine-tiny-zh" || id === "moonshine-tiny"; }
@@ -4207,45 +4240,53 @@ async function asrProbe() {
   asrProbed = true;
   try {
     const r = await fetch("/v1/audio/transcriptions", { cache: "no-store" });
-    if (r.ok) asrInfo = await r.json(); else if (r.status !== 404) asrProbed = false;   /* 404 = 没装(定论); 502 这类 = 子进程在换, 下回再探 */
+    if (r.ok) asrInfo = await r.json(); else if (r.status !== 404) asrProbed = false;
   } catch (_) { asrProbed = false; }
   renderRightBtn();
   if (typeof renderDesktop === "function") renderDesktop();
 }
 function rightMode() {
   if (busy()) return "stop";
-  if ((voiceOn || (typeof skLive !== "undefined" && skLive)) && asrInfo) return "kb";
+  if (typeof skLive !== "undefined" && skLive) return "kb";
   if (inputEl.value.trim()) return "send";
-  if (asrInfo || canVoiceCap()) return "mic";
+  if (typeof desk !== "undefined" && desk && desk.enabled && canVoiceCap()) return "live";
   return "send";
 }
 function renderRightBtn() {
-  if (!holdBtn) return;
+  if (!composerEl || !sendBtn) return;
   const serving = status && status.mode === "serving" && !switching, m = rightMode(), b = busy();
   const liveOn = typeof skLive !== "undefined" && !!skLive;
+  const dictOn = !!dictSt;
   const asr = asrState();
   const asrDl = !!(asr && asr.downloading) || (typeof dlPendingId !== "undefined" && isAsrId(dlPendingId));
   const asrInstalled = !!(asr && asr.installed) || !!asrInfo;
-  composerEl.classList.toggle("voice", voiceOn && !liveOn && !!asrInfo);
   composerEl.classList.toggle("sdv-live", liveOn);
-  if (m !== rightShown) { sendBtn.innerHTML = MIC_ICONS[m]; rightShown = m; }   /* 状态没变不换节点: 按下到抬起之间换节点会丢点击(10-12 同类实撞) */
-  if (m === "mic") {
+  composerEl.classList.toggle("dictating", dictOn);
+  if (dictBtn) {
+    dictBtn.hidden = !canVoiceCap() || liveOn || b;
+    if (!dictBtn.innerHTML) dictBtn.innerHTML = MIC_ICONS.mic;
     const pct = asr && asr.bytes ? Math.floor(100 * (asr.have || 0) / asr.bytes) : 0;
-    sendBtn.className = asrDl ? "ghost mic-dl" : !asrInstalled ? "ghost mic-need" : "ghost";
-    sendBtn.title = asrDl ? t("asr_mic_dl_title", pct) : !asrInstalled ? t("asr_mic_need_title") : t("mic_title");
-    sendBtn.disabled = false;
+    dictBtn.className = "ghost" + (dictOn ? " on" : asrDl ? " mic-dl" : !asrInstalled ? " mic-need" : "");
+    dictBtn.title = dictOn ? t("dict_done_t") : asrDl ? t("asr_mic_dl_title", pct) : !asrInstalled ? t("asr_mic_need_title") : t("mic_title");
+    dictBtn.setAttribute("aria-label", dictBtn.title);
+    dictBtn.disabled = !!(dictSt && (dictSt.recog || dictSt.opening));
+  }
+  if (m !== rightShown) { sendBtn.innerHTML = MIC_ICONS[m]; rightShown = m; }
+  if (m === "live") {
+    const pct = asr && asr.bytes ? Math.floor(100 * (asr.have || 0) / asr.bytes) : 0;
+    sendBtn.className = asrDl ? "ghost mic-dl" : !asrInstalled ? "ghost mic-need" : "primary";
+    sendBtn.title = asrDl ? t("asr_mic_dl_title", pct) : !asrInstalled ? t("asr_mic_need_title") : t("live_voice_title");
+    sendBtn.disabled = dictOn;
   } else {
-    sendBtn.className = m === "stop" ? "danger" : m === "send" ? "primary" : "ghost";
+    sendBtn.className = m === "stop" || m === "kb" ? "danger" : m === "send" ? "primary" : "ghost";
     sendBtn.title = t({ stop: "stop", send: "send", kb: "kb_title" }[m]);
-    sendBtn.disabled = m !== "stop" && (!serving || (m === "send" && !inputEl.value.trim()));
+    sendBtn.disabled = m !== "stop" && m !== "kb" && (dictOn || !serving || (m === "send" && !inputEl.value.trim()));
   }
   sendBtn.setAttribute("aria-label", sendBtn.title);
-  holdBtn.textContent = t(micUploading ? "mic_recog" : !serving ? "ph_noinput" : b ? "ph_busy" : press ? (press.cancel ? "mic_cancel_zone" : "mic_release") : "mic_hold");
-  holdBtn.disabled = !press && (!serving || b || micUploading);
 }
-async function handleMicClick() {
+async function ensureAsrReady() {
   const serving = status && status.mode === "serving" && !switching;
-  if (asrInfo && serving) { voiceMode(true); return; }
+  if (asrInfo && serving) return true;
   const asr = asrState();
   const asrDl = !!(asr && asr.downloading) || (typeof dlPendingId !== "undefined" && isAsrId(dlPendingId));
   if (asrDl) {
@@ -4256,130 +4297,198 @@ async function handleMicClick() {
       location.hash = "models";
       setTimeout(() => { const el = $("asr-card"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 120);
     }
-    return;
+    return false;
   }
   if (!(asr && asr.installed)) {
     const primary = lang === "en" ? { id: "moonshine-tiny", label: t("asr_dl_en") } : { id: "moonshine-tiny-zh", label: t("asr_dl_zh") };
     const secondary = lang === "en" ? { id: "moonshine-tiny-zh", label: t("asr_dl_zh") } : { id: "moonshine-tiny", label: t("asr_dl_en") };
     const pick = await askChoice(t("asr_ask_dl"), secondary.label, primary.label);
-    if (!pick) return;
+    if (!pick) return false;
     const chosenId = pick === "alt" ? secondary.id : primary.id;
     const ok = await startAsrDownload(chosenId, lsGet("young.studio.ep.asr", ""));
     if (ok && !(typeof skFloatOn !== "undefined" && skFloatOn)) {
       location.hash = "models";
       setTimeout(() => { const el = $("asr-card"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 120);
     }
-    return;
+    return false;
   }
-  if (!serving) { toast(t("asr_need_model_toast"), true); return; }
+  if (!serving) { toast(t("asr_need_model_toast"), true); return false; }
   asrProbed = false;
   await asrProbe();
-  if (asrInfo) voiceMode(true);
-  else toast(t("mic_fail", "ASR unavailable"), true);
+  if (asrInfo) return true;
+  toast(t("mic_fail", "ASR unavailable"), true);
+  return false;
 }
-async function voiceMode(on) {
-  if (on && typeof desk !== "undefined" && desk && desk.enabled && typeof skStartLiveVoice === "function") {
-    inputEl.blur();
-    await skStartLiveVoice(true);
-    renderRightBtn();
-    return;
-  }
-  if (!on && typeof skLive !== "undefined" && skLive && typeof skStopLiveVoice === "function") {
-    skStopLiveVoice();
-    voiceOn = false; lsSet("ds4.asst.voice", "");
-    renderRightBtn(); autosize(); inputEl.focus();
-    return;
-  }
-  if (on) {
-    try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(tr => tr.stop()); }   /* 先把权限要了, 理由见段首 */
-    catch (e) { toast(t(e && e.name === "NotAllowedError" ? "mic_denied" : "mic_fail", e && e.message || e), true); return; }
-    inputEl.blur();   /* 收键盘: 语音模式下不打字 */
-  }
-  voiceOn = on; lsSet("ds4.asst.voice", on ? "1" : "");
+async function handleDictateClick() {
+  if (dictSt) { if (!dictSt.recog && !dictSt.opening) dictFinish(); return; }
+  if (!(await ensureAsrReady())) return;
+  await dictStart();
+}
+async function handleLiveVoiceClick() {
+  if (typeof skLive !== "undefined" && skLive) { skStopLiveVoice(); return; }
+  if (dictSt) dictCancel();
+  if (!(await ensureAsrReady())) return;
+  await skStartLiveVoice(false);
   renderRightBtn();
-  if (!on) { autosize(); inputEl.focus(); }
 }
+/* 跨平台稳健麦克风采集: 每次新开 AudioContext 并在 getUserMedia 之后显式 resume(避开 WKWebView suspended 静音坑);
+   优先 AudioWorklet, 550ms 内未收到有效非零音频自动无感回落 ScriptProcessorNode(避开 WebKit AudioWorklet 全零输出坑)。 */
 var MIC_WORKLET = `class P extends AudioWorkletProcessor { process(i) { const c = i[0] && i[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } } registerProcessor("ds4-mic", P);`;
-/* 一个 AudioContext 用到底, worklet 模块只装一次; 每次按住只新开麦克风流。
-   worklet 节点接一个 0 增益再进 destination: 不接到 destination 的节点 Safari/部分 Chrome 不调 process, 一个样本都收不到 */
-function micAudio() {
-  if (!micReady) {
-    micCtx = new (window.AudioContext || window.webkitAudioContext)();
-    micMute = micCtx.createGain(); micMute.gain.value = 0; micMute.connect(micCtx.destination);
-    micReady = micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([MIC_WORKLET], { type: "application/javascript" }))).catch(e => { micReady = null; throw e; });
+async function openMicStream(onChunk, onWarn) {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (e1) {
+    if (e1 && (e1.name === "NotAllowedError" || e1.name === "PermissionDeniedError")) throw e1;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   }
-  return micReady;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  try { if (ctx.state !== "running") await ctx.resume(); } catch (_) {}
+  const mute = ctx.createGain(); mute.gain.value = 0; mute.connect(ctx.destination);
+  const src = ctx.createMediaStreamSource(stream);
+  let node = null, closed = false, got = 0, nonZero = false, fbTimer = null, warnTimer = null;
+  const emit = c => {
+    if (closed || !c || !c.length) return;
+    got++;
+    if (!nonZero) { for (let i = 0; i < c.length; i++) if (Math.abs(c[i]) > 1e-7) { nonZero = true; break; } }
+    onChunk(c, ctx.sampleRate);
+  };
+  const attachScriptProc = () => {
+    if (closed) return;
+    try { if (node) { node.disconnect(); node = null; } } catch (_) {}
+    const sp = ctx.createScriptProcessor(4096, 1, 1);
+    sp.onaudioprocess = ev => { const ch = ev.inputBuffer.getChannelData(0); if (ch) emit(new Float32Array(ch)); };
+    src.connect(sp); sp.connect(mute); node = sp;
+  };
+  let workletOk = false;
+  if (ctx.audioWorklet && window.AudioWorkletNode) {
+    try {
+      const url = URL.createObjectURL(new Blob([MIC_WORKLET], { type: "application/javascript" }));
+      try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+      if (closed) { stream.getTracks().forEach(tr => tr.stop()); ctx.close().catch(() => {}); return null; }
+      const wn = new AudioWorkletNode(ctx, "ds4-mic", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      wn.port.onmessage = ev => emit(ev.data);
+      src.connect(wn); wn.connect(mute); node = wn; workletOk = true;
+    } catch (_) {}
+  }
+  if (!workletOk) attachScriptProc();
+  else {
+    fbTimer = setTimeout(() => {
+      if (!closed && (got === 0 || !nonZero)) {
+        if (ctx.state !== "running") ctx.resume().catch(() => {});
+        attachScriptProc();
+      }
+    }, 550);
+  }
+  warnTimer = setTimeout(() => {
+    if (!closed && (got === 0 || !nonZero) && typeof onWarn === "function") onWarn();
+  }, 2500);
+  return {
+    get rate() { return ctx.sampleRate; },
+    close() {
+      if (closed) return;
+      closed = true;
+      clearTimeout(fbTimer); clearTimeout(warnTimer);
+      try { src.disconnect(); } catch (_) {}
+      try { if (node) node.disconnect(); } catch (_) {}
+      try { mute.disconnect(); } catch (_) {}
+      stream.getTracks().forEach(tr => tr.stop());
+      ctx.close().catch(() => {});
+    }
+  };
 }
-function micOvShow(p) {
-  micOv.classList.toggle("on", !!p);
-  holdBtn.classList.toggle("on", !!p && !p.cancel); holdBtn.classList.toggle("cancel", !!p && p.cancel); micOv.classList.toggle("cancel", !!p && p.cancel);
-  if (!p) { $("mic-lvl").style.width = "0"; return; }
-  $("mic-ov-t").textContent = t(p.cancel ? "ov_cancel" : "ov_hint");
-  const el = (performance.now() - p.t0) / 1000, left = Math.ceil((asrInfo.max_seconds || 30) - el);
-  $("mic-ov-s").textContent = left <= 5 ? t("ov_left", Math.max(0, left)) : Math.floor(el) + "″";
-}
-holdBtn.addEventListener("contextmenu", e => e.preventDefault());   /* 长按别弹系统菜单 */
-holdBtn.addEventListener("pointerdown", async e => {
-  if (e.button !== 0 || press || holdBtn.disabled || !asrInfo) return;
-  if (typeof skStopLiveVoice === "function" && skLive) skStopLiveVoice("hold");
+async function dictStart() {
+  if (dictSt) return;
+  if (typeof skStopLiveVoice === "function" && skLive) skStopLiveVoice();
   if (typeof skStopAudio === "function") skStopAudio();
-  e.preventDefault();
-  try { holdBtn.setPointerCapture(e.pointerId); } catch (_) {}   /* 手指滑出长条也继续收 move/up, 上滑取消靠它 */
-  const p = press = { id: e.pointerId, t0: performance.now(), y0: pageRect(holdBtn).top, cancel: false, ended: false, chunks: [], rate: 0, stream: null, src: null, node: null, timer: null, tick: null };
-  micAudio().catch(() => {});
-  micCtx.resume().catch(() => {});   /* iOS: resume 必须在手势的同步段里调, 否则 context 一直 suspended、一个样本都不来 */
-  p.tick = setInterval(() => micOvShow(p), 250);
-  micOvShow(p); renderRightBtn();
+  const st = { cap: null, chunks: [], samples: 0, peak: 0, rate: 48000, timer: null, opening: true, recog: false, stopped: false, hist: new Array(WAVE_BARS).fill(0), uiT: 0 };
+  dictSt = st;
+  const bar = $("dict-bar");
+  if (bar) { bar.classList.remove("recog"); bar.classList.add("opening"); }
+  paintWave($("dict-wave"), st.hist, 0);
+  $("dict-ok").disabled = true;
+  renderRightBtn();
   try {
-    await micReady;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-    if (p.ended) { stream.getTracks().forEach(tr => tr.stop()); return; }   /* 流还没开手已经松了 */
-    p.stream = stream; p.rate = micCtx.sampleRate;
-    p.src = micCtx.createMediaStreamSource(stream);
-    p.node = new AudioWorkletNode(micCtx, "ds4-mic", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
-    p.node.port.onmessage = ev => {
-      const c = ev.data; p.chunks.push(c);
-      let s = 0; for (let i = 0; i < c.length; i++) s += c[i] * c[i];
-      $("mic-lvl").style.width = Math.min(100, Math.sqrt(s / c.length) * 400) + "%";   /* 音量条: 让人看见"在收", 说话 RMS ~0.05~0.2 */
-    };
-    p.src.connect(p.node); p.node.connect(micMute);
-    p.timer = setTimeout(() => micEnd(p, "max"), (asrInfo.max_seconds || 30) * 1000);
+    const cap = await openMicStream((c, rate) => {
+      if (st.stopped || dictSt !== st) return;
+      st.chunks.push(c); st.samples += c.length; st.rate = rate;
+      let s = 0;
+      for (let i = 0; i < c.length; i++) { const v = c[i]; s += v * v; const a = v < 0 ? -v : v; if (a > st.peak) st.peak = a; }
+      const rms = Math.sqrt(s / (c.length || 1));
+      const now = performance.now();
+      if (now - st.uiT >= 55) { st.uiT = now; paintWave($("dict-wave"), st.hist, rms); }
+    }, () => {
+      if (!st.stopped && dictSt === st) toast(t("dict_no_audio"), true);
+    });
+    if (!cap || st.stopped || dictSt !== st) { if (cap) cap.close(); return; }
+    st.cap = cap; st.rate = cap.rate; st.opening = false;
+    if (bar) bar.classList.remove("opening");
+    $("dict-ok").disabled = false;
+    renderRightBtn();
+    st.timer = setTimeout(() => { if (!st.stopped && dictSt === st && !st.recog) dictFinish(); }, ((asrInfo && asrInfo.max_seconds) || 30) * 1000);
   } catch (err) {
-    micEnd(p, "error");
-    toast(t(err && err.name === "NotAllowedError" ? "mic_denied" : "mic_fail", err && err.message || err), true);
+    dictCancel();
+    toast(t(err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") ? "mic_denied" : "mic_fail"), true);
   }
-});
-holdBtn.addEventListener("pointermove", e => {
-  const p = press; if (!p || e.pointerId !== p.id) return;
-  const c = toPage(e.clientX, e.clientY).y < p.y0 - MIC_CANCEL_PX;   /* "上滑"按页面的上: 手机横放整页转着时屏幕的上是页面的侧边 */
-  if (c !== p.cancel) { p.cancel = c; micOvShow(p); renderRightBtn(); }
-});
-holdBtn.addEventListener("pointerup", e => { const p = press; if (p && e.pointerId === p.id) micEnd(p, p.cancel ? "cancel" : "release"); });
-holdBtn.addEventListener("pointercancel", e => { const p = press; if (p && e.pointerId === p.id) micEnd(p, "cancel"); });   /* 系统打断(来电/手势被浏览器接管) */
-document.addEventListener("visibilitychange", () => { if (document.hidden && press) micEnd(press, "cancel"); });
-/* 收尾: 关麦克风 → 取消/误触就丢 → 否则识别, 有字就直接发(send(text): 不动输入框里的草稿) */
-async function micEnd(p, why) {
-  if (p.ended) return;
-  p.ended = true; if (press === p) press = null;
-  clearTimeout(p.timer); clearInterval(p.tick);
-  try { if (p.src) p.src.disconnect(); if (p.node) p.node.disconnect(); } catch (_) {}
-  if (p.stream) p.stream.getTracks().forEach(tr => tr.stop());
-  micOvShow(null);
-  const dur = (performance.now() - p.t0) / 1000;
-  if (why === "cancel" || why === "error") { renderRightBtn(); return; }
-  if (dur < MIC_MIN_S || !p.chunks.length) { toast(t("mic_short"), true); renderRightBtn(); return; }
-  micUploading = true; renderRightBtn();
-  let text = "";
+}
+function dictCancel() {
+  const st = dictSt;
+  dictSt = null;
+  if (st) {
+    st.stopped = true;
+    clearTimeout(st.timer);
+    if (st.cap) st.cap.close();
+  }
+  const bar = $("dict-bar");
+  if (bar) bar.classList.remove("opening", "recog");
+  renderRightBtn();
+}
+async function dictFinish() {
+  const st = dictSt;
+  if (!st || st.recog || st.opening) return;
+  st.recog = true;
+  clearTimeout(st.timer);
+  if (st.cap) { st.cap.close(); st.cap = null; }
+  const audioSec = st.samples / (st.rate || 48000);
+  if (!st.chunks.length || st.peak < 1e-6) {
+    dictCancel();
+    toast(t("dict_no_audio"), true);
+    return;
+  }
+  if (audioSec < MIC_MIN_S) {
+    dictCancel();
+    toast(t("mic_short"), true);
+    return;
+  }
+  const bar = $("dict-bar");
+  if (bar) bar.classList.add("recog");
+  $("dict-ok").disabled = true;
+  renderRightBtn();
+  let txt = "";
   try {
-    const resp = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: micWav(p.chunks, p.rate, asrInfo.sample_rate) });
+    const resp = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: micWav(st.chunks, st.rate, (asrInfo && asrInfo.sample_rate) || 16000) });
     const j = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error((j.error && (j.error.message || j.error)) || "HTTP " + resp.status);
-    text = (j.text || "").trim();
-    if (!text) toast(t("mic_empty"), true);
-  } catch (e) { toast(t("mic_fail", e.message || e), true); }
-  micUploading = false; renderRightBtn();
-  if (text) send(text);
+    txt = (j.text || "").trim();
+    if (!txt) toast(t("mic_empty"), true);
+  } catch (_) {
+    toast(t("mic_fail"), true);
+  }
+  if (dictSt === st) { dictSt = null; st.stopped = true; }
+  if (bar) bar.classList.remove("opening", "recog");
+  renderRightBtn();
+  if (txt) {
+    const cur = inputEl.value;
+    const sep = cur && !/[\s\n]$/.test(cur) && /^[A-Za-z0-9]/.test(txt) ? " " : "";
+    inputEl.value = cur + sep + txt;
+    autosize(); renderRightBtn(); inputEl.focus();
+  }
 }
+if (dictBtn) dictBtn.onclick = () => handleDictateClick();
+if ($("dict-cancel")) $("dict-cancel").onclick = () => dictCancel();
+if ($("dict-ok")) $("dict-ok").onclick = () => dictFinish();
+document.addEventListener("visibilitychange", () => { if (document.hidden && dictSt && !dictSt.recog) dictCancel(); });
 /* f32 块 → 低通 + 重采样 → 16 位 PCM WAV(44 字节头)。
    ★降采样前必须低通★: 原来直接线性插值, outRate/2(8 kHz)以上的能量原样折叠进语音带 —— 擦音 s/sh/h/x 的能量正好在那,
    10-14 真机"两分钟后"识别成"两分钟臭"; e2e 量过: 48 kHz 下 12 kHz 纯音折叠到 4 kHz 的残留 0.0 dB(等幅)。
@@ -5461,7 +5570,7 @@ function renderModels() {
 
       const acts = node("div", "asr-row-acts");
       if (!itReady && !itDl) {
-        const dlBtn = node("button", "primary", t(have > 0 ? "m_dl_resume" : (isEn ? "asr_dl_en" : "asr_dl_zh")));
+        const dlBtn = node("button", "primary", t(have > 0 ? "m_dl_resume" : "asr_dl_btn"));
         dlBtn.disabled = anyAsrDl;
         dlBtn.onclick = () => startAsrDownload(id, epSel.value);
         acts.appendChild(dlBtn);
@@ -5590,7 +5699,8 @@ async function deleteAsrModel(modelId, bytes) {
     const r = await getJSON("/api/models/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: id }) });
     if (r.ok) {
       asrInfo = null; asrProbed = false;
-      voiceOn = false; lsSet("ds4.asst.voice", "");
+      lsSet("ds4.asst.voice", "");
+      if (typeof dictCancel === "function") dictCancel();
       if (typeof skStopLiveVoice === "function") skStopLiveVoice();
       renderRightBtn();
       toast(t("asr_del_done", asrLabel(id), sz));
@@ -6231,20 +6341,18 @@ async function skSpeak(txt) {
     a.play().catch(() => {});
   } catch (_) {}
 }
-/* 免提连续语音(VAD): 复用现有 AudioWorklet + Blackman-sinc 重采样 + Moonshine ASR;
-   关掉/收起悬浮条/急停/静默 5 分钟均立刻停掉 MediaStreamTrack 释放硬件麦克风, 绝不长期占麦导致蓝牙耳机切 HFP 或顶部橙点常驻。 */
+/* 免提连续语音(VAD): 复用 openMicStream(带 WKWebView resume 与 ScriptProcessor 回落) + 18 条实时波形 + 手动发送钮;
+   关掉/收起悬浮条/急停/静默 5 分钟均立刻释放硬件麦克风。 */
 function skRenderLiveUi(rms) {
   const ph = skLive ? skLive.phase : "off";
-  const vb = $("sdv-voice-bar"), vt = $("sdv-voice-txt"), lv = $("sdv-lvl");
+  const vb = $("sdv-voice-bar"), vt = $("sdv-voice-txt"), sb = $("sdv-voice-send");
   if (vb) {
     vb.classList.toggle("hear", ph === "hear");
     vb.classList.toggle("recog", ph === "recog");
   }
-  if (vt && skLive) vt.textContent = ph === "hear" ? t("sk_live_hear") : ph === "recog" ? t("sk_live_recog") : t("sk_live_listen");
-  if (lv) {
-    const bar = lv.querySelector("i");
-    if (bar) bar.style.width = skLive ? Math.min(100, Math.round((rms || 0) * 520)) + "%" : "0";
-  }
+  if (vt && skLive) vt.textContent = ph === "open" ? t("dict_opening") : ph === "hear" ? t("sk_live_hear") : ph === "recog" ? t("sk_live_recog") : busy() ? t("ph_busy") : t("sk_live_listen");
+  if (sb) sb.hidden = !(skLive && ph === "hear" && skLive.chunks && skLive.chunks.length > 0);
+  paintWave($("sdv-wave"), skLive ? skLive.hist : null, rms || 0);
   if (typeof renderRightBtn === "function") renderRightBtn();
 }
 function skStopLiveVoice(why) {
@@ -6253,24 +6361,34 @@ function skStopLiveVoice(why) {
   if (!st) { skRenderLiveUi(0); return; }
   st.stopped = true;
   clearInterval(st.idleTimer);
-  try { if (st.src) st.src.disconnect(); if (st.node) st.node.disconnect(); } catch (_) {}
-  if (st.stream) st.stream.getTracks().forEach(tr => tr.stop());
+  if (st.cap) { st.cap.close(); st.cap = null; }
   skRenderLiveUi(0);
   if (why === "idle") toast(t("sk_live_idle_toast"));
+}
+function skFlushLiveNow() {
+  const st = skLive;
+  if (!st || st.inflight || !st.chunks || !st.chunks.length) return;
+  const chunks = st.chunks, rate = st.rate;
+  st.chunks = []; st.speechMs = 0; st.peakRms = 0;
+  st.phase = "recog"; st.inflight = true; skRenderLiveUi(0);
+  skLiveTranscribe(st, chunks, rate);
 }
 async function skLiveTranscribe(st, chunks, rate) {
   let text = "";
   try {
-    const resp = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: micWav(chunks, rate, asrInfo.sample_rate) });
+    const resp = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: micWav(chunks, rate, (asrInfo && asrInfo.sample_rate) || 16000) });
     const j = await resp.json().catch(() => ({}));
-    if (resp.ok) text = (j.text || "").trim();
-  } catch (_) {}
+    if (!resp.ok) throw new Error((j.error && (j.error.message || j.error)) || "HTTP " + resp.status);
+    text = (j.text || "").trim();
+  } catch (_) {
+    if (!st.stopped && skLive === st) toast(t("mic_fail"), true);
+  }
   if (st.stopped || skLive !== st) return;
   st.inflight = false;
   st.phase = "listen";
   skRenderLiveUi(0);
   const clean = text.replace(/^[\s.,!?。，！？、…~·\-]+|[\s.,!?。，！？、…~·\-]+$/g, "");
-  if (!clean) return;
+  if (!clean) { toast(t("mic_empty"), true); return; }
   const isStop = /^(停|停下|停止|别动|别点了|取消|暂停|算了|stop|cancel|abort|halt)$/i.test(clean);
   if (busy()) {
     await stopRun("voice_barge_in");
@@ -6282,22 +6400,23 @@ async function skLiveTranscribe(st, chunks, rate) {
   }
   send(text);
 }
-function skLiveProcess(st, c) {
+function skLiveProcess(st, c, rate) {
   if (st.stopped || skLive !== st) return;
+  if (rate) st.rate = rate;
   let sum = 0;
   for (let i = 0; i < c.length; i++) sum += c[i] * c[i];
   const rms = Math.sqrt(sum / (c.length || 1));
   const now = performance.now(), ms = (c.length / (st.rate || 48000)) * 1000;
   const ttsPlaying = !!(skAudio && !skAudio.paused);
-  if (now - st.uiT >= 75) { st.uiT = now; skRenderLiveUi(rms); }
+  if (now - st.uiT >= 65) { st.uiT = now; skRenderLiveUi(rms); }
   if (st.phase === "listen") {
     st.pre.push(c); st.preSamples += c.length;
-    const preMax = Math.round((st.rate || 48000) * 0.35);
+    const preMax = Math.round((st.rate || 48000) * 0.4);
     while (st.preSamples > preMax && st.pre.length > 1) st.preSamples -= st.pre.shift().length;
     if (st.inflight) return;
     if (ttsPlaying && now - skAudioT0 < 260) { st.onMs = 0; return; }
-    const onset = ttsPlaying ? Math.max(0.055, st.noise * 4.5) : Math.max(0.022, st.noise * 3.0);
-    const needMs = ttsPlaying ? 160 : 110;
+    const onset = ttsPlaying ? Math.max(0.032, st.noise * 3.8) : Math.max(0.009, st.noise * 2.5);
+    const needMs = ttsPlaying ? 150 : 90;
     if (rms >= onset) {
       st.onMs += ms;
       if (st.onMs >= needMs) {
@@ -6310,25 +6429,25 @@ function skLiveProcess(st, c) {
       }
     } else {
       st.onMs = Math.max(0, st.onMs - ms * 1.5);
-      if (!ttsPlaying) st.noise = Math.max(0.004, Math.min(0.04, st.noise * 0.985 + rms * 0.015));
+      if (!ttsPlaying) st.noise = Math.max(0.002, Math.min(0.025, st.noise * 0.985 + rms * 0.015));
     }
     return;
   }
   if (st.phase === "hear") {
     st.chunks.push(c);
     if (rms > st.peakRms) st.peakRms = rms;
-    const holdThr = Math.max(0.014, st.noise * 2.0);
+    const holdThr = Math.max(0.006, st.noise * 1.7);
     if (rms >= holdThr) { st.lastSpeech = now; st.lastActivity = now; st.speechMs += ms; }
     const maxMs = Math.max(4000, ((asrInfo && asrInfo.max_seconds) || 30) * 1000 - 800);
-    if (now - st.lastSpeech >= 850 || now - st.speakT0 >= maxMs) {
-      const chunks = st.chunks, rate = st.rate, spMs = st.speechMs, pk = st.peakRms;
+    if (now - st.lastSpeech >= 800 || now - st.speakT0 >= maxMs) {
+      const chunks = st.chunks, r = st.rate, spMs = st.speechMs, pk = st.peakRms;
       st.chunks = []; st.speechMs = 0; st.peakRms = 0;
-      if (spMs < 280 || pk < 0.024 || !chunks.length) {
+      if (spMs < 200 || pk < 0.008 || !chunks.length) {
         st.phase = "listen"; skRenderLiveUi(0);
         return;
       }
       st.phase = "recog"; st.inflight = true; skRenderLiveUi(0);
-      skLiveTranscribe(st, chunks, rate);
+      skLiveTranscribe(st, chunks, r);
     }
   }
 }
@@ -6336,25 +6455,19 @@ async function skStartLiveVoice(quiet) {
   if (skLive || skLiveBusy) return true;
   if (!asrInfo) { await asrProbe(); if (!asrInfo) return false; }
   if (!status || status.mode !== "serving") { if (!quiet) toast(t("sk_live_no_model"), true); return false; }
-  if (press) micEnd(press, "cancel");
-  if (voiceOn) { voiceOn = false; lsSet("ds4.asst.voice", ""); }
+  if (dictSt) dictCancel();
   skLiveBusy = true;
-  micAudio().catch(() => {});
-  if (micCtx) micCtx.resume().catch(() => {});
-  const st = { phase: "listen", stream: null, src: null, node: null, rate: 48000, pre: [], preSamples: 0, chunks: [],
-    noise: 0.009, onMs: 0, speechMs: 0, peakRms: 0, speakT0: 0, lastSpeech: 0, lastActivity: performance.now(), uiT: 0,
+  const st = { phase: "open", cap: null, rate: 48000, pre: [], preSamples: 0, chunks: [], hist: new Array(WAVE_BARS).fill(0),
+    noise: 0.004, onMs: 0, speechMs: 0, peakRms: 0, speakT0: 0, lastSpeech: 0, lastActivity: performance.now(), uiT: 0,
     idleTimer: null, stopped: false, inflight: false };
   skLive = st;
   skRenderLiveUi(0);
   try {
-    await micReady;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    if (st.stopped || skLive !== st) { stream.getTracks().forEach(tr => tr.stop()); return false; }
-    st.stream = stream; st.rate = micCtx.sampleRate;
-    st.src = micCtx.createMediaStreamSource(stream);
-    st.node = new AudioWorkletNode(micCtx, "ds4-mic", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
-    st.node.port.onmessage = ev => skLiveProcess(st, ev.data);
-    st.src.connect(st.node); st.node.connect(micMute);
+    const cap = await openMicStream((c, rate) => skLiveProcess(st, c, rate), () => {
+      if (!st.stopped && skLive === st) toast(t("dict_no_audio"), true);
+    });
+    if (!cap || st.stopped || skLive !== st) { if (cap) cap.close(); return false; }
+    st.cap = cap; st.rate = cap.rate; st.phase = "listen"; st.lastActivity = performance.now();
     st.idleTimer = setInterval(() => {
       if (st.stopped || skLive !== st) return;
       if (st.phase === "listen" && !st.inflight && !busy() && !skAudio && performance.now() - st.lastActivity > 300000) skStopLiveVoice("idle");
@@ -6364,10 +6477,12 @@ async function skStartLiveVoice(quiet) {
     return true;
   } catch (err) {
     skStopLiveVoice();
-    toast(t(err && err.name === "NotAllowedError" ? "mic_denied" : "mic_fail", err && err.message || err), true);
+    toast(t(err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") ? "mic_denied" : "mic_fail"), true);
     return false;
   }
 }
+if ($("sdv-voice-send")) $("sdv-voice-send").onclick = () => skFlushLiveNow();
+if ($("sdv-voice-end")) $("sdv-voice-end").onclick = () => skStopLiveVoice();
 function skSyncHotkey() {
   const c = window.youngClient || window.ds4Client;
   if (!isMacNativeClient() || !c) return;
@@ -6379,7 +6494,7 @@ window.__skydiveHotkey = async act => {
   if ($("auth").classList.contains("on")) return;
   const c = window.youngClient || window.ds4Client;
   if (act === "dismiss") {
-    skStopLiveVoice(); skStopAudio();
+    dictCancel(); skStopLiveVoice(); skStopAudio();
     if (skFloatOn) { skFloatOn = false; delete document.documentElement.dataset.skydiveFloat; }
     if (c) c.postMessage({ type: "skydive_hide" });
     renderDesktop();
@@ -6389,9 +6504,9 @@ window.__skydiveHotkey = async act => {
   if (!desk) await loadDesktop();
   if (desk && desk.supported && !desk.enabled) await deskSetEnabled(true);
   if (isMacNativeClient()) skSetFloat(true);
-  setTimeout(() => { if (!voiceOn && !skLive && inputEl && !inputEl.disabled) inputEl.focus(); }, 60);
+  setTimeout(() => { if (!dictSt && !skLive && inputEl && !inputEl.disabled) inputEl.focus(); }, 60);
 };
-window.addEventListener("beforeunload", () => skStopLiveVoice());
+window.addEventListener("beforeunload", () => { dictCancel(); skStopLiveVoice(); });
 function skOnStreamText(txt) {
   if (!skFloatOn) return;
   const line = String(txt || "").replace(/\s+/g, " ").trim().slice(-90);
@@ -6455,6 +6570,7 @@ function renderDesktop() {
     }
     $("desk-err").textContent = (skHkState && skHkState.ok === false && skHkState.err) ? skHkState.err : "";
   }
+  if (typeof renderRightBtn === "function") renderRightBtn();
 }
 async function deskSetEnabled(on) {
   const j = await deskFetch(on ? "enable" : "disable", {});
@@ -6462,7 +6578,6 @@ async function deskSetEnabled(on) {
   desk = j;
   if (!on) { skStopLiveVoice(); skStopAudio(); if (skFloatOn) skSetFloat(false); }
   renderDesktop();
-  toast(t(on ? "sk_enabled_toast" : "sk_disabled_toast"));
   return true;
 }
 async function loadDesktop(probe) {
@@ -6534,11 +6649,19 @@ window.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") {
     if ($("auth").classList.contains("on") || askDone || !canVoiceCap()) return;
     e.preventDefault();
-    if (voiceOn || skLive) voiceMode(false);
-    else handleMicClick();
+    if (dictSt) { if (!dictSt.recog) dictFinish(); }
+    else if (skLive) skStopLiveVoice();
+    else if (desk && desk.enabled) handleLiveVoiceClick();
+    else handleDictateClick();
     return;
   }
+  if (e.key === "Enter" && !e.shiftKey && !imeEnter(e) && !e.defaultPrevented) {
+    if (dictSt && !dictSt.recog) { e.preventDefault(); dictFinish(); return; }
+    if (skLive && skLive.phase === "hear" && skLive.chunks && skLive.chunks.length) { e.preventDefault(); skFlushLiveNow(); return; }
+  }
   if (e.key !== "Escape") return;
+  if (dictSt && !dictSt.recog) { dictCancel(); return; }
+  if (skLive) { skStopLiveVoice(); return; }
   if (desk && desk.enabled && busy()) {
     const now = Date.now();
     if (now - skLastEsc <= 550) { skLastEsc = 0; stopRun("double_esc"); return; }
