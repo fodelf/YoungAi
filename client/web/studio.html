@@ -411,8 +411,11 @@
   .composer.sdv-live textarea, .composer.sdv-live .tools { display: none; }
   .composer .sdv-voice .sdv-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; flex: none; animation: pulse 1.5s infinite; }
   .composer .sdv-voice.hear .sdv-dot { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); animation: pulse .75s infinite; }
-  .composer .sdv-voice.recog .sdv-dot { background: var(--accent); }
+  .composer .sdv-voice.recog .sdv-dot, .composer .sdv-voice.hold .sdv-dot { background: var(--accent); }
   .composer .sdv-voice .sdv-vt { color: var(--dim); font-size: 12.5px; font-weight: 500; white-space: nowrap; flex: none; }
+  .composer .sdv-voice .sdv-prev { flex: 1; min-width: 0; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .composer .sdv-voice .sdv-prev:empty { display: none; }
+  .composer .sdv-voice.has-prev .wave { flex: 0 0 76px; min-width: 60px; }
   .c-circle { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
   .c-circle svg.i { width: 16px; height: 16px; }
   .c-circle.danger svg.i rect { fill: currentColor; }
@@ -1142,6 +1145,7 @@
         <div class="sdv-voice" id="sdv-voice-bar">
           <span class="sdv-dot"></span>
           <span class="sdv-vt" id="sdv-voice-txt"></span>
+          <span class="sdv-prev" id="sdv-voice-prev"></span>
           <span class="wave" id="sdv-wave"></span>
           <button type="button" class="danger c-circle" id="sdv-voice-end" data-i18n-title="sk_live_end"><svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg></button>
         </div>
@@ -1869,7 +1873,7 @@ const I18N = {
     sk_meta_noperm: "需要屏幕录制和辅助功能权限",
     sk_enabled_toast: "", sk_disabled_toast: "",
     sk_aborted: "已停止", cls_desktop: "桌面协助",
-    sk_live_listen: "聆听中", sk_live_hear: "正在听…", sk_live_recog: "识别中…", sk_live_speak: "播报中",
+    sk_live_listen: "聆听中", sk_live_hear: "正在听…", sk_live_recog: "识别中…", sk_live_hold: "继续说…", sk_live_speak: "播报中",
     sk_live_idle_toast: "已暂停语音", sk_live_no_model: "请先启动模型",
     sk_live_barge_stop: "已停止",
     sk_hk_lbl: "全局快捷键", sk_hk_off: "关闭", sk_hk_ok: "已生效", sk_hk_conflict: "快捷键冲突",
@@ -2131,7 +2135,7 @@ const I18N = {
     sk_meta_noperm: "Screen Recording & Accessibility needed",
     sk_enabled_toast: "", sk_disabled_toast: "",
     sk_aborted: "Stopped", cls_desktop: "Desktop",
-    sk_live_listen: "Listening", sk_live_hear: "Listening…", sk_live_recog: "Thinking…", sk_live_speak: "Speaking",
+    sk_live_listen: "Listening", sk_live_hear: "Listening…", sk_live_recog: "Thinking…", sk_live_hold: "Go on…", sk_live_speak: "Speaking",
     sk_live_idle_toast: "Voice paused", sk_live_no_model: "Start a model first",
     sk_live_barge_stop: "Stopped",
     sk_hk_lbl: "Global Hotkey", sk_hk_off: "Off", sk_hk_ok: "Active", sk_hk_conflict: "Conflict",
@@ -4032,7 +4036,7 @@ function imeEnter(e) { return e.isComposing || e.keyCode === 229; }
 inputEl.onkeydown = e => {
   if (e.key === "Enter" && !e.shiftKey && !imeEnter(e) && !touchKeyboard()) {
     e.preventDefault();
-    if (typeof skLive !== "undefined" && skLive && skLive.phase === "hear" && skLive.chunks && skLive.chunks.length) { skFlushLiveNow(); return; }
+    if (typeof skLive !== "undefined" && skLive && (skLive.phase === "hear" || skLive.phase === "hold" || skLive.pendingText)) { skFlushLiveNow(); return; }
     send();
   }
 };
@@ -6180,6 +6184,7 @@ $("cert-del").onclick = async () => {
 /* ---------------- Skydive 桌面实况操控(对齐 Codex/Skydive 极简交互: 复用原有输入框与语音入口, 零多余开关) ---------------- */
 var desk = null, skPermRequested = false, skHotkey = lsGet("young.skydive.hotkey", "opt+space") || "opt+space", skHkState = null;
 var skFloatOn = false, skAudio = null, skAudioT0 = 0, skSpeakPending = false, skLastAbort = "", skLastEsc = 0;
+var skTtsCtx = null, skTtsPlay = null, skLastTtsNorm = "", skLastTtsEnd = 0;
 var skLive = null, skLiveBusy = false;
 function isMacNativeClient() { const c = window.__YOUNG_CLIENT__ || window.__DS4_CLIENT__; return !!(c && c.platform === "macos" && (window.youngClient || window.ds4Client)); }
 async function deskFetch(op, body) {
@@ -6192,38 +6197,173 @@ async function deskFetch(op, body) {
     return j;
   } catch (e) { return { error: e.message }; }
 }
+function skNormText(s) {
+  return String(s || "").toLowerCase().replace(/[\s.,!?。，！？、；：;:…~·\-—"'“”‘’()（）\[\]]+/g, "");
+}
+function skTtsActive() {
+  return !!(skTtsPlay || (skAudio && !skAudio.paused));
+}
+function skTtsEnvNow() {
+  if (!skTtsPlay || !skTtsCtx) return skAudio && !skAudio.paused ? 0.08 : 0;
+  if (skTtsPlay.ducked) return 0;
+  const dt = skTtsCtx.currentTime - skTtsPlay.t0;
+  const env = skTtsPlay.env;
+  if (!env || !env.length || dt < 0) return 0;
+  const i1 = Math.min(env.length - 1, Math.floor(dt / 0.02));
+  const i0 = Math.max(0, i1 - 6);   /* 120ms 回声尾包络峰值保持 */
+  let pk = 0;
+  for (let i = i0; i <= i1; i++) if (env[i] > pk) pk = env[i];
+  return pk;
+}
+function skTtsDuck(on) {
+  if (!skTtsPlay || !skTtsCtx || !skTtsPlay.gain) return;
+  skTtsPlay.ducked = !!on;
+  const now = skTtsCtx.currentTime;
+  try {
+    skTtsPlay.gain.gain.cancelScheduledValues(now);
+    skTtsPlay.gain.gain.setTargetAtTime(on ? 0.0 : 1.0, now, on ? 0.012 : 0.025);
+  } catch (_) {}
+}
 function skStopAudio() {
   skSpeakPending = false;
-  if (skAudio) { try { skAudio.pause(); URL.revokeObjectURL(skAudio.src); } catch (_) {} skAudio = null; skAudioT0 = 0; }
+  if (skTtsPlay) {
+    const p = skTtsPlay; skTtsPlay = null; skLastTtsEnd = performance.now();
+    try { p.src.onended = null; p.src.stop(); p.src.disconnect(); } catch (_) {}
+    try { p.gain.disconnect(); } catch (_) {}
+  }
+  if (skAudio) { try { skAudio.pause(); URL.revokeObjectURL(skAudio.src); } catch (_) {} skAudio = null; skLastTtsEnd = performance.now(); }
+  skAudioT0 = 0;
+}
+async function skEnsureTtsCtx() {
+  if (!skTtsCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) skTtsCtx = new AC();
+  }
+  if (skTtsCtx && skTtsCtx.state !== "running") { try { await skTtsCtx.resume(); } catch (_) {} }
+  return skTtsCtx;
 }
 async function skSpeak(txt) {
   const s = String(txt || "").trim();
   if (!s || !desk || !desk.tts_available) return;
   skStopAudio();
-  const r = await deskFetch("tts", { text: s.slice(0, 700) });
-  if (!r || r.error || !r.blob) return;
+  const speakSlice = s.slice(0, 700);
+  const r = await deskFetch("tts", { text: speakSlice });
+  if (!r || r.error || !r.arrayBuffer) return;
   if (!skLive && !(desk && desk.enabled)) return;
+  if (skLive && (skLive.phase !== "listen" || skLive.speakingNow || skLive.asrInflight)) return;
   try {
-    const url = URL.createObjectURL(await r.blob());
+    const ab = await r.arrayBuffer();
+    if (!skLive && !(desk && desk.enabled)) return;
+    if (skLive && (skLive.phase !== "listen" || skLive.speakingNow || skLive.asrInflight)) return;
+    skLastTtsNorm = skNormText(speakSlice);
+    const ctx = await skEnsureTtsCtx();
+    if (ctx) {
+      try {
+        const audioBuf = await ctx.decodeAudioData(ab.slice(0));
+        if (!skLive && !(desk && desk.enabled)) return;
+        if (skLive && (skLive.phase !== "listen" || skLive.speakingNow || skLive.asrInflight)) return;
+        /* 预先按 20ms 分帧计算 TTS 输出包络, 供扬声器回声比对与静音验证使用 */
+        const ch = audioBuf.getChannelData(0), step = Math.max(1, Math.round(audioBuf.sampleRate * 0.02));
+        const nf = Math.ceil(ch.length / step), env = new Float32Array(nf);
+        for (let f = 0; f < nf; f++) {
+          const a = f * step, b = Math.min(ch.length, a + step);
+          let ss = 0; for (let i = a; i < b; i++) ss += ch[i] * ch[i];
+          env[f] = Math.sqrt(ss / Math.max(1, b - a));
+        }
+        const src = ctx.createBufferSource(); src.buffer = audioBuf;
+        const gain = ctx.createGain(); gain.gain.value = 1.0;
+        src.connect(gain); gain.connect(ctx.destination);
+        const play = { src, gain, env, t0: ctx.currentTime, ducked: false };
+        skTtsPlay = play; skAudioT0 = performance.now();
+        src.onended = () => {
+          if (skTtsPlay === play) {
+            skTtsPlay = null; skAudioT0 = 0; skLastTtsEnd = performance.now();
+            try { gain.disconnect(); } catch (_) {}
+            skRenderLiveUi(0);
+          }
+        };
+        src.start(0);
+        skRenderLiveUi(0);
+        return;
+      } catch (_) {}
+    }
+    const url = URL.createObjectURL(new Blob([ab], { type: "audio/wav" }));
     const a = new Audio(url);
     skAudio = a; skAudioT0 = performance.now();
-    a.onended = a.onerror = () => { if (skAudio === a) { skAudio = null; skAudioT0 = 0; skRenderLiveUi(0); } URL.revokeObjectURL(url); };
+    a.onended = a.onerror = () => { if (skAudio === a) { skAudio = null; skAudioT0 = 0; skLastTtsEnd = performance.now(); skRenderLiveUi(0); } URL.revokeObjectURL(url); };
     a.play().catch(() => {});
     skRenderLiveUi(0);
   } catch (_) {}
 }
-/* 免提连续语音(VAD): 全程在线自动听写/发送/播报/打断, 无需逐句确定; 结束或静默 5 分钟立即释放麦克风。 */
+/* 连续语音对话状态机(300-3400Hz 语带 VAD + 非阻塞增量解析 + 语义停顿判完 + Duck-to-Verify 回声防误打断):
+   1) 什么时候解析: 语带持续说话后停顿 >= 550ms 立即异步解析(不丢后续录音), 并实时把识别结果预览在语音条里;
+   2) 什么时候发送: 句末完整(标点/短指令/停顿 >= 1.05s)经短缓冲即发; 语意未完(逗号/连词/犹豫尾词)给 2.2s 续说窗口, 续说自动合并重识;
+   3) 什么时候中断: 生成中需 >= 380ms 持续人声才停生成防咳嗽误杀; 播报中先静音压低 240ms 验证是否真人说话再真停, 杜绝扬声器回声自打断。 */
+function skIsIncomplete(text) {
+  const s = String(text || "").trim();
+  if (!s) return true;
+  if (/[。？！.!?]$/.test(s)) return false;
+  if (/[，、：；,;…—\-]$/.test(s)) return true;
+  if (/(然后|但是|不过|因为|所以|而且|并且|以及|或者|如果|要是|虽然|就是|那个|这个|一下|的话|比如|例如|关于|另外|还有|其实|呃|嗯|啊|呢|嘛)$/.test(s)) return true;
+  if (/\b(and|but|so|because|or|if|then|that|which|when|while|with|for|to|of|in|on|at|the|a|an|um|uh|like|well)$/i.test(s)) return true;
+  return false;
+}
+function skIsEchoText(text) {
+  if (!skLastTtsNorm) return false;
+  if (!skTtsActive() && performance.now() - skLastTtsEnd > 2400) return false;
+  const n = skNormText(text);
+  return n.length >= 4 && skLastTtsNorm.includes(n);
+}
+function skVoiceBandRms(st, c, rate) {
+  const sr = rate || 48000;
+  if (st.fltRate !== sr) {
+    const dt = 1 / sr, rcHp = 1 / (2 * Math.PI * 280), rcLp = 1 / (2 * Math.PI * 3400);
+    st.aHp = rcHp / (rcHp + dt);
+    st.aLp = dt / (rcLp + dt);
+    st.fltRate = sr;
+  }
+  let xPrev = st.xPrev, yHp = st.yHp, yLp = st.yLp, sum = 0;
+  const aHp = st.aHp, aLp = st.aLp;
+  for (let i = 0; i < c.length; i++) {
+    const x = c[i];
+    yHp = aHp * (yHp + x - xPrev);
+    xPrev = x;
+    yLp = yLp + aLp * (yHp - yLp);
+    sum += yLp * yLp;
+  }
+  st.xPrev = xPrev; st.yHp = yHp; st.yLp = yLp;
+  return Math.sqrt(sum / (c.length || 1));
+}
 function skRenderLiveUi(rms) {
   const ph = skLive ? skLive.phase : "off";
-  const vb = $("sdv-voice-bar"), vt = $("sdv-voice-txt");
-  const speaking = !!(skAudio && !skAudio.paused);
+  const vb = $("sdv-voice-bar"), vt = $("sdv-voice-txt"), vp = $("sdv-voice-prev");
+  const speaking = skTtsActive();
+  const prev = skLive ? (skLive.preview || "") : "";
   if (vb) {
     vb.classList.toggle("hear", ph === "hear");
     vb.classList.toggle("recog", ph === "recog");
+    vb.classList.toggle("hold", ph === "hold");
+    vb.classList.toggle("has-prev", !!prev);
   }
-  if (vt && skLive) vt.textContent = ph === "open" ? t("dict_opening") : ph === "hear" ? t("sk_live_hear") : ph === "recog" ? t("sk_live_recog") : speaking ? t("sk_live_speak") : busy() ? t("ph_busy") : t("sk_live_listen");
+  if (vp) vp.textContent = prev;
+  if (vt && skLive) {
+    vt.textContent = ph === "open" ? t("dict_opening")
+      : ph === "hear" ? t("sk_live_hear")
+      : ph === "recog" ? t("sk_live_recog")
+      : ph === "hold" ? t("sk_live_hold")
+      : speaking ? t("sk_live_speak")
+      : busy() ? t("ph_busy")
+      : t("sk_live_listen");
+  }
   paintWave($("sdv-wave"), skLive ? skLive.hist : null, rms || 0);
   if (typeof renderRightBtn === "function") renderRightBtn();
+}
+function skClearTurn(st) {
+  clearTimeout(st.commitTimer); st.commitTimer = null;
+  st.chunks = []; st.chunksSamples = 0; st.speechMs = 0; st.peakRms = 0;
+  st.speakingNow = false; st.dirty = false; st.preview = "";
+  st.pendingText = ""; st.asrInflight = false; st.parseQueued = false;
+  st.duck = null;
 }
 function skStopLiveVoice(why) {
   const st = skLive;
@@ -6231,97 +6371,268 @@ function skStopLiveVoice(why) {
   skStopAudio();
   if (!st) { skRenderLiveUi(0); return; }
   st.stopped = true;
+  st.turnGen++;
+  skClearTurn(st);
   clearInterval(st.idleTimer);
   if (st.cap) { st.cap.close(); st.cap = null; }
   skRenderLiveUi(0);
   if (why === "idle") toast(t("sk_live_idle_toast"));
 }
+async function skCommitSend(st, text, gen) {
+  if (st.stopped || skLive !== st || st.turnGen !== gen) return;
+  const clean = String(text || "").trim();
+  const bare = clean.replace(/^[\s.,!?。，！？、…~·\-]+|[\s.,!?。，！？、…~·\-]+$/g, "");
+  st.turnGen++;
+  skClearTurn(st);
+  st.phase = "listen";
+  skRenderLiveUi(0);
+  if (!bare || skIsEchoText(bare)) return;
+  const isStop = /^(停|停下|停止|别动|别点了|别说了|取消|暂停|算了|stop|cancel|abort|halt)$/i.test(bare);
+  if (busy()) {
+    await stopRun("voice_barge_in");
+    if (isStop) return;
+    for (let i = 0; i < 60 && (busy() || sending); i++) {
+      if (st.stopped || skLive !== st) return;
+      await new Promise(r => setTimeout(r, 85));
+    }
+    if (st.stopped || skLive !== st) return;
+    if (busy() || sending) {
+      const cur = inputEl.value.replace(/\s*$/, "");
+      inputEl.value = cur ? cur + " " + clean : clean;
+      autosize();
+      return;
+    }
+  } else if (isStop) {
+    skStopAudio();
+    return;
+  }
+  send(clean);
+}
 function skFlushLiveNow() {
   const st = skLive;
-  if (!st || st.inflight || !st.chunks || !st.chunks.length) return;
-  const chunks = st.chunks, rate = st.rate;
-  st.chunks = []; st.speechMs = 0; st.peakRms = 0;
-  st.phase = "recog"; st.inflight = true; skRenderLiveUi(0);
-  skLiveTranscribe(st, chunks, rate);
+  if (!st) return;
+  if (st.pendingText && !st.dirty && !st.asrInflight) {
+    skCommitSend(st, st.pendingText, st.turnGen);
+    return;
+  }
+  if (!st.chunks.length) return;
+  st.forceCommit = true;
+  if (!st.asrInflight) skParseUtterance(st);
 }
-async function skLiveTranscribe(st, chunks, rate) {
+async function skParseUtterance(st) {
+  if (st.stopped || skLive !== st || !st.chunks.length || st.asrInflight) return;
+  const gen = st.turnGen;
+  const snap = st.chunks.slice(), rate = st.rate, spMs = st.speechMs, pk = st.peakRms;
+  if (spMs < 180 || pk < 0.007) {
+    if (!st.speakingNow) { skClearTurn(st); st.phase = "listen"; skRenderLiveUi(0); }
+    return;
+  }
+  st.asrInflight = true;
+  st.dirty = false;
+  st.parseQueued = false;
+  clearTimeout(st.commitTimer); st.commitTimer = null;
+  if (!st.speakingNow) { st.phase = "recog"; skRenderLiveUi(0); }
   let text = "";
+  let failed = false;
   try {
-    const resp = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: micWav(chunks, rate, (asrInfo && asrInfo.sample_rate) || 16000) });
+    const resp = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: micWav(snap, rate, (asrInfo && asrInfo.sample_rate) || 16000) });
     const j = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error((j.error && (j.error.message || j.error)) || "HTTP " + resp.status);
     text = (j.text || "").trim();
   } catch (_) {
+    failed = true;
     if (!st.stopped && skLive === st) toast(t("mic_fail"), true);
   }
-  if (st.stopped || skLive !== st) return;
-  st.inflight = false;
-  st.phase = "listen";
-  skRenderLiveUi(0);
-  const clean = text.replace(/^[\s.,!?。，！？、…~·\-]+|[\s.,!?。，！？、…~·\-]+$/g, "");
-  if (!clean) return;
-  const isStop = /^(停|停下|停止|别动|别点了|取消|暂停|算了|stop|cancel|abort|halt)$/i.test(clean);
-  if (busy()) {
-    await stopRun("voice_barge_in");
-    if (isStop) return;
-    for (let i = 0; i < 20 && (busy() || sending); i++) await new Promise(r => setTimeout(r, 85));
-    if (st.stopped || skLive !== st || busy() || sending) return;
-  } else if (isStop) {
-    skStopAudio(); return;
+  if (st.stopped || skLive !== st || st.turnGen !== gen) return;
+  st.asrInflight = false;
+  const bare = text.replace(/^[\s.,!?。，！？、…~·\-]+|[\s.,!?。，！？、…~·\-]+$/g, "");
+  if (bare && !skIsEchoText(bare)) {
+    st.preview = text;
+    st.pendingText = text;
   }
-  send(text);
+  /* 若解析期间用户又继续开口了, 不发送, 等新的一段停顿后再整段重识 */
+  if (st.speakingNow || st.dirty) {
+    if (st.forceCommit && !st.speakingNow && st.chunks.length) {
+      skParseUtterance(st);
+      return;
+    }
+    st.phase = "hear";
+    skRenderLiveUi(0);
+    if (!st.speakingNow && st.parseQueued) skParseUtterance(st);
+    return;
+  }
+  if (failed || !bare || skIsEchoText(bare)) {
+    skClearTurn(st);
+    st.phase = "listen";
+    skRenderLiveUi(0);
+    return;
+  }
+  if (/^(停|停下|停止|别动|别点了|别说了|取消|暂停|算了|stop|cancel|abort|halt)$/i.test(bare)) {
+    skCommitSend(st, text, gen);
+    return;
+  }
+  const force = st.forceCommit;
+  st.forceCommit = false;
+  const incomplete = !force && skIsIncomplete(text);
+  const silentAlready = performance.now() - st.lastSpeech;
+  const targetSilent = force ? 0 : incomplete ? 2100 : 1050;
+  const waitMs = Math.max(0, Math.round(targetSilent - silentAlready));
+  if (waitMs <= 40) {
+    skCommitSend(st, text, gen);
+    return;
+  }
+  st.phase = incomplete ? "hold" : "recog";
+  skRenderLiveUi(0);
+  st.commitTimer = setTimeout(() => {
+    if (st.stopped || skLive !== st || st.turnGen !== gen) return;
+    if (st.speakingNow || st.dirty || st.asrInflight) return;
+    skCommitSend(st, st.pendingText || text, gen);
+  }, waitMs);
+}
+function skEnterHear(st, now, rms, initChunks, initMs) {
+  st.phase = "hear";
+  st.onMs = 0;
+  st.speakingNow = true;
+  st.dirty = true;
+  st.forceCommit = false;
+  st.chunks = initChunks;
+  st.chunksSamples = initChunks.reduce((a, x) => a + x.length, 0);
+  st.speakT0 = now; st.lastSpeech = now; st.lastActivity = now;
+  st.speechMs = initMs; st.peakRms = rms;
+  skRenderLiveUi(rms);
 }
 function skLiveProcess(st, c, rate) {
   if (st.stopped || skLive !== st) return;
   if (rate) st.rate = rate;
-  let sum = 0;
-  for (let i = 0; i < c.length; i++) sum += c[i] * c[i];
-  const rms = Math.sqrt(sum / (c.length || 1));
+  const vRms = skVoiceBandRms(st, c, st.rate);
   const now = performance.now(), ms = (c.length / (st.rate || 48000)) * 1000;
-  const ttsPlaying = !!(skAudio && !skAudio.paused), isBusy = busy();
-  if (now - st.uiT >= 60) { st.uiT = now; skRenderLiveUi(rms); }
-  if (st.phase === "listen") {
-    st.pre.push(c); st.preSamples += c.length;
-    const preMax = Math.round((st.rate || 48000) * 0.4);
-    while (st.preSamples > preMax && st.pre.length > 1) st.preSamples -= st.pre.shift().length;
-    if (st.inflight) return;
-    if (ttsPlaying && now - skAudioT0 < 320) { st.onMs = 0; return; }
-    const barge = ttsPlaying || isBusy;
-    const onset = ttsPlaying ? Math.max(0.038, st.noise * 4.5) : isBusy ? Math.max(0.030, st.noise * 3.8) : Math.max(0.008, st.noise * 2.4);
-    const needMs = ttsPlaying ? 180 : isBusy ? 150 : 85;
-    if (rms >= onset) {
-      st.onMs += ms;
-      if (st.onMs >= needMs) {
-        if (ttsPlaying) skStopAudio();
-        if (isBusy) stopRun("voice_barge_in");   /* 立刻腾出单 GPU worker, 避免后续 ASR 排队等生成结束 */
-        st.phase = "hear"; st.onMs = 0;
-        st.chunks = st.pre.slice(); st.pre = []; st.preSamples = 0;
-        st.speakT0 = now; st.lastSpeech = now; st.lastActivity = now;
-        st.speechMs = needMs; st.peakRms = rms;
-        skRenderLiveUi(rms);
-      }
-    } else {
-      st.onMs = Math.max(0, st.onMs - ms * 1.5);
-      if (!barge) st.noise = Math.max(0.0015, Math.min(0.025, st.noise * 0.985 + rms * 0.015));
+  const ttsPlaying = skTtsActive(), isBusy = busy();
+  if (now - st.uiT >= 60) { st.uiT = now; skRenderLiveUi(vRms); }
+
+  /* 播报中触发了静音验证(Duck-to-Verify): 前 80ms 等扬声器余响消散, 后 160ms 看是否真有人声 */
+  if (st.duck) {
+    const dk = st.duck;
+    dk.elapsed += ms;
+    dk.buf.push(c);
+    if (dk.elapsed >= 80) {
+      if (vRms >= Math.max(0.012, st.noise * 2.6)) dk.voiceMs += ms;
+      if (vRms > dk.peak) dk.peak = vRms;
+    }
+    if (dk.voiceMs >= 110) {
+      /* 确认为真人打断: 彻底停止播报并转入录音(保留静音后的干净人声) */
+      const kept = dk.buf.slice();
+      st.duck = null;
+      skStopAudio();
+      st.pre = []; st.preSamples = 0;
+      skEnterHear(st, now, dk.peak, kept, dk.voiceMs);
+      return;
+    }
+    if (dk.elapsed >= 250) {
+      /* 仅是扬声器回声: 抬高回声系数自适应并平滑恢复播报, 零误打断 */
+      if (dk.triggerRatio > 0) st.echoGain = Math.min(2.5, Math.max(st.echoGain * 1.35, dk.triggerRatio * 1.15));
+      st.duck = null;
+      skTtsDuck(false);
+      st.onMs = 0;
     }
     return;
   }
-  if (st.phase === "hear") {
-    st.chunks.push(c);
-    if (rms > st.peakRms) st.peakRms = rms;
-    const holdThr = Math.max(0.005, st.noise * 1.6);
-    if (rms >= holdThr) { st.lastSpeech = now; st.lastActivity = now; st.speechMs += ms; }
-    const maxMs = Math.max(4000, ((asrInfo && asrInfo.max_seconds) || 30) * 1000 - 800);
-    if (now - st.lastSpeech >= 700 || now - st.speakT0 >= maxMs) {
-      const chunks = st.chunks, r = st.rate, spMs = st.speechMs, pk = st.peakRms;
-      st.chunks = []; st.speechMs = 0; st.peakRms = 0;
-      if (spMs < 180 || pk < 0.007 || !chunks.length) {
-        st.phase = "listen"; skRenderLiveUi(0);
-        return;
+
+  if (st.phase === "listen") {
+    st.pre.push(c); st.preSamples += c.length;
+    const preMax = Math.round((st.rate || 48000) * 0.45);
+    while (st.preSamples > preMax && st.pre.length > 1) st.preSamples -= st.pre.shift().length;
+    if (st.asrInflight) return;
+    if (ttsPlaying) {
+      if (now - skAudioT0 < 350) { st.onMs = 0; return; }
+      const tEnv = skTtsEnvNow();
+      const echoFloor = tEnv * st.echoGain;
+      const onset = Math.max(0.024, st.noise * 3.5, echoFloor * 1.55);
+      if (vRms >= onset) {
+        st.onMs += ms;
+        if (st.onMs >= 160) {
+          st.onMs = 0;
+          if (skTtsPlay) {
+            skTtsDuck(true);
+            st.duck = { elapsed: 0, voiceMs: 0, peak: 0, buf: [], triggerRatio: tEnv > 0.01 ? vRms / tEnv : 0 };
+          } else {
+            skStopAudio();
+            const pre = st.pre.slice(); st.pre = []; st.preSamples = 0;
+            skEnterHear(st, now, vRms, pre, 160);
+          }
+        }
+      } else {
+        st.onMs = Math.max(0, st.onMs - ms * 1.5);
+        if (tEnv > 0.012) {
+          const ratio = vRms / tEnv;
+          st.echoGain = Math.max(0.05, Math.min(2.5, st.echoGain * 0.96 + ratio * 0.04));
+        }
       }
-      st.phase = "recog"; st.inflight = true; skRenderLiveUi(0);
-      skLiveTranscribe(st, chunks, r);
+      return;
     }
+    if (isBusy) {
+      /* 模型生成中: 必须检测到 >= 380ms 持续清晰人声才打断, 防止咳嗽/敲桌误杀回答 */
+      const onset = Math.max(0.026, st.noise * 3.8);
+      if (vRms >= onset) {
+        st.onMs += ms;
+        if (st.onMs >= 380) {
+          stopRun("voice_barge_in");
+          const pre = st.pre.slice(); st.pre = []; st.preSamples = 0;
+          skEnterHear(st, now, vRms, pre, st.onMs);
+        }
+      } else {
+        st.onMs = Math.max(0, st.onMs - ms * 1.2);
+      }
+      return;
+    }
+    /* 空闲聆听 */
+    const onset = Math.max(0.0085, st.noise * 2.5);
+    if (vRms >= onset) {
+      st.onMs += ms;
+      if (st.onMs >= 120) {
+        const pre = st.pre.slice(); st.pre = []; st.preSamples = 0;
+        skEnterHear(st, now, vRms, pre, st.onMs);
+      }
+    } else {
+      st.onMs = Math.max(0, st.onMs - ms * 1.6);
+      st.noise = Math.max(0.0015, Math.min(0.022, st.noise * 0.985 + vRms * 0.015));
+    }
+    return;
+  }
+
+  /* RECORDING / PARSING / HOLD-GRACE: 永远持续收音, 不丢字, 用户续说自动取消发送并合并整句 */
+  st.chunks.push(c);
+  st.chunksSamples += c.length;
+  if (vRms > st.peakRms) st.peakRms = vRms;
+  const holdThr = Math.max(0.0055, st.noise * 1.7);
+  const resumeThr = Math.max(0.0095, st.noise * 2.5);
+  if (st.speakingNow) {
+    if (vRms >= holdThr) { st.lastSpeech = now; st.lastActivity = now; st.speechMs += ms; st.dirty = true; }
+    else if (now - st.lastSpeech >= 550) {
+      st.speakingNow = false;
+      if (st.dirty) {
+        if (st.asrInflight) st.parseQueued = true;
+        else skParseUtterance(st);
+      }
+    }
+  } else {
+    if (vRms >= resumeThr) {
+      st.onMs += ms;
+      if (st.onMs >= 85) {
+        /* 用户在等待发送窗口里续说: 立刻取消待发计时器, 回到正在听并无缝拼接 */
+        clearTimeout(st.commitTimer); st.commitTimer = null;
+        st.onMs = 0; st.speakingNow = true; st.dirty = true; st.phase = "hear";
+        st.lastSpeech = now; st.lastActivity = now; st.speechMs += 85;
+        skRenderLiveUi(vRms);
+      }
+    } else {
+      st.onMs = Math.max(0, st.onMs - ms * 1.5);
+    }
+  }
+  const maxSec = Math.max(6, ((asrInfo && asrInfo.max_seconds) || 30) - 3);
+  if (st.chunksSamples / (st.rate || 48000) >= maxSec && !st.asrInflight) {
+    st.speakingNow = false;
+    st.forceCommit = true;
+    skParseUtterance(st);
   }
 }
 async function skStartLiveVoice(quiet) {
@@ -6329,9 +6640,14 @@ async function skStartLiveVoice(quiet) {
   if (!asrInfo) { await asrProbe(); if (!asrInfo) return false; }
   if (!status || status.mode !== "serving") { if (!quiet) toast(t("sk_live_no_model"), true); return false; }
   skLiveBusy = true;
-  const st = { phase: "open", cap: null, rate: 48000, pre: [], preSamples: 0, chunks: [], hist: new Array(WAVE_BARS).fill(0),
-    noise: 0.003, onMs: 0, speechMs: 0, peakRms: 0, speakT0: 0, lastSpeech: 0, lastActivity: performance.now(), uiT: 0,
-    idleTimer: null, stopped: false, inflight: false };
+  await skEnsureTtsCtx();   /* 借点击手势解锁 TTS AudioContext */
+  const st = { phase: "open", cap: null, rate: 48000, pre: [], preSamples: 0, chunks: [], chunksSamples: 0,
+    hist: new Array(WAVE_BARS).fill(0), noise: 0.003, echoGain: 0.45, onMs: 0, speechMs: 0, peakRms: 0,
+    speakT0: 0, lastSpeech: 0, lastActivity: performance.now(), uiT: 0,
+    fltRate: 0, aHp: 0.96, aLp: 0.3, xPrev: 0, yHp: 0, yLp: 0,
+    speakingNow: false, dirty: false, asrInflight: false, parseQueued: false, forceCommit: false,
+    preview: "", pendingText: "", commitTimer: null, turnGen: 1, duck: null,
+    idleTimer: null, stopped: false };
   skLive = st;
   skRenderLiveUi(0);
   try {
@@ -6342,7 +6658,7 @@ async function skStartLiveVoice(quiet) {
     st.cap = cap; st.rate = cap.rate; st.phase = "listen"; st.lastActivity = performance.now();
     st.idleTimer = setInterval(() => {
       if (st.stopped || skLive !== st) return;
-      if (st.phase === "listen" && !st.inflight && !busy() && !skAudio && performance.now() - st.lastActivity > 300000) skStopLiveVoice("idle");
+      if (st.phase === "listen" && !st.asrInflight && !busy() && !skTtsActive() && performance.now() - st.lastActivity > 300000) skStopLiveVoice("idle");
     }, 15000);
     skLiveBusy = false;
     skRenderLiveUi(0);
@@ -6525,7 +6841,7 @@ window.addEventListener("keydown", e => {
     return;
   }
   if (e.key === "Enter" && !e.shiftKey && !imeEnter(e) && !e.defaultPrevented) {
-    if (skLive && skLive.phase === "hear" && skLive.chunks && skLive.chunks.length) { e.preventDefault(); skFlushLiveNow(); return; }
+    if (skLive && (skLive.phase === "hear" || skLive.phase === "hold" || skLive.pendingText)) { e.preventDefault(); skFlushLiveNow(); return; }
   }
   if (e.key !== "Escape") return;
   if (skLive) { skStopLiveVoice(); return; }
