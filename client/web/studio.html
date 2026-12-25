@@ -3548,6 +3548,7 @@ async function openStream(sid, keep) {
           if (id != null) { if (id < view.next) continue; view.next = id + 1; }
           applyEv(view, e); schedule();
           if (e.ev === "end") loadSessions();
+          if (e.ev === "stop_request" && e.client === "skydive_hud" && (skLive || (desk && desk.enabled))) loadDesktop();
         }
       }
     } catch (e) { /* 断了(服务重起、网络抖、40 s 没字节)就从最后一行接着读 */ }
@@ -4044,7 +4045,7 @@ sendBtn.onclick = () => {
   const m = rightMode();
   if (m === "stop") stopRun("button");
   else if (m === "live") handleLiveVoiceClick();
-  else if (m === "kb") skStopLiveVoice();
+  else if (m === "kb") skStopAllFromUi();
   else send();
 };
 /* 键盘弹着时按输入条上的按钮(发送/停止/附件/侧车/后训练开关), 不许把焦点从输入框抢走(10-12 用户: "第一次点发送没有反应, 非要把键盘关掉才可以点")。
@@ -4054,13 +4055,19 @@ sendBtn.onclick = () => {
 for (const ev of ["pointerdown", "mousedown"]) $("v-chat").querySelector(".composer .tools").addEventListener(ev, e => {
   if (document.activeElement === inputEl && e.target.closest("button, label.switch")) e.preventDefault();
 });
+var stopGen = 0;
 async function stopRun(how) {
+  stopGen++;
   if (typeof skStopAudio === "function") skStopAudio();
   if (how === "double_esc" && typeof skStopLiveVoice === "function") skStopLiveVoice();
-  const r = await aFetch("stop", { session: curSid, client: clientId, how: how || "" }); if (r.error) toast(t("fail", r.error), true);   /* client/how 进事件流: 事后能看清是谁、怎么停的 */
-  if (desk && desk.enabled) deskFetch("stop", { reason: how || "button" });
-  if (view && view.sid === curSid && view.pendingTurn && view.state === "queued") { view.pendingTurn = null; view.state = "idle"; renderChat(); }
-  openStream(curSid, true);   /* 停止后换条连接接着读: 页面要是因为旧连接死了才一直显示"进行中", 这一下就把漏掉的 end 读回来 */
+  if (desk && (desk.enabled || desk.running || desk.hud_running)) deskFetch("stop", { reason: how || "button" });
+  if (curSid) {
+    const r = await aFetch("stop", { session: curSid, client: clientId, how: how || "" }); if (r.error) toast(t("fail", r.error), true);   /* client/how 进事件流: 事后能看清是谁、怎么停的 */
+    if (view && view.sid === curSid && view.pendingTurn && view.state === "queued") { view.pendingTurn = null; view.state = "idle"; renderChat(); }
+    openStream(curSid, true);   /* 停止后换条连接接着读: 页面要是因为旧连接死了才一直显示"进行中", 这一下就把漏掉的 end 读回来 */
+  } else if (view && view.state !== "idle") {
+    view.pendingTurn = null; view.state = "idle"; renderChat();
+  }
 }
 /* voice = 语音识别出来的字(松手即发): 不碰输入框里的草稿; 发失败时把它放进输入框并切回文字模式, 话不丢 */
 async function send(voice) {
@@ -4069,6 +4076,7 @@ async function send(voice) {
   if (typeof skStopAudio === "function") skStopAudio();
   if (voice != null && (skLive || (desk && desk.enabled))) skSpeakPending = true;
   cancelEdit();
+  const sg = stopGen;
   sending = true; sendBtn.disabled = true; if (voice == null) { inputEl.value = ""; autosize(); }
   /* 发出去先上屏: 服务端的 user 事件要等工人线程真开跑才写(asst_run.c run_one), 新对话还得先等回包再开流 ——
      只靠流的话, 排队/拼设备行那几秒页面一直停在初始页(10-17 用户实撞)。占位标 pending, 流里的 user 事件到了由 applyEv 认领 */
@@ -4090,6 +4098,7 @@ async function send(voice) {
       curSid = r.session; lsSet("ds4.asst.sid", curSid);
       const st = view.state; view = newView(curSid); view.items.push(mine); view.state = st; openStream(curSid, true);
     }
+    if (sg !== stopGen) { stopRun("voice_end"); return; }   /* 发送回包前用户已点停止(含新对话首条): 补停新会话并同步收起顶部 HUD */
     /* 流比回包快是常事: 工人线程拿到就写 user 事件, 页面可能先读到它(状态已是 running / 等审批)。那时再写状态就把真状态盖掉,
        以前一律盖成"排队中", 之后的 text/tool 事件不改状态, 于是模型在跑页面却一直写"排队中"(10-13 用户实撞)。
        占位还没被认领 = 事件还没到, 这时的状态是 send 自己占的, 才可以改; "排队中"只在服务端说前面真有别的会话时才显示。 */
@@ -4302,10 +4311,15 @@ var MIC_WORKLET = `class P extends AudioWorkletProcessor { process(i) { const c 
 async function openMicStream(onChunk, onWarn) {
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    /* 关掉 autoGainControl + 单声道近场模式: 防止停顿期间浏览器把远处人声/风扇/敲键盘自动拉高 +20dB */
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 } });
   } catch (e1) {
     if (e1 && (e1.name === "NotAllowedError" || e1.name === "PermissionDeniedError")) throw e1;
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } }); }
+    catch (_) {
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+      catch (__) { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    }
   }
   const AC = window.AudioContext || window.webkitAudioContext;
   const ctx = new AC();
@@ -4322,7 +4336,7 @@ async function openMicStream(onChunk, onWarn) {
   const attachScriptProc = () => {
     if (closed) return;
     try { if (node) { node.disconnect(); node = null; } } catch (_) {}
-    const sp = ctx.createScriptProcessor(4096, 1, 1);
+    const sp = ctx.createScriptProcessor(2048, 1, 1);
     sp.onaudioprocess = ev => { const ch = ev.inputBuffer.getChannelData(0); if (ch) emit(new Float32Array(ch)); };
     src.connect(sp); sp.connect(mute); node = sp;
   };
@@ -4368,9 +4382,16 @@ async function openMicStream(onChunk, onWarn) {
    10-14 真机"两分钟后"识别成"两分钟臭"; e2e 量过: 48 kHz 下 12 kHz 纯音折叠到 4 kHz 的残留 0.0 dB(等幅)。
    低通 = Blackman 窗 sinc, 截止 0.45·outRate(7.2 kHz), 抽头 2·round(24·ratio)+1(48→16 kHz 是 145 个, 过渡带约 1.8 kHz, 阻带 -74 dB);
    只在要用的输入位置上算卷积(整数比时每个输出一次), 30 s 录音在手机上约 0.1~0.3 s。 */
-function micWav(chunks, inRate, outRate) {
+function micWav(chunks, inRate, outRate, norm) {
   let n = 0; for (const c of chunks) n += c.length;
   const x = new Float32Array(n); let o = 0; for (const c of chunks) { x.set(c, o); o += c.length; }
+  /* 关闭浏览器 autoGainControl 后近场语音电平偏轻: 仅对已验证人声做有上限峰值归一(<=6x 到 0.75), 既保 ASR 清晰度又不把纯静音放大 */
+  let gain = 1;
+  if (norm && n) {
+    let pk = 0;
+    for (let i = 0; i < n; i++) { const a = x[i] < 0 ? -x[i] : x[i]; if (a > pk) pk = a; }
+    if (pk >= 0.008 && pk < 0.72) gain = Math.min(6, 0.75 / pk);
+  }
   const ratio = inRate / outRate, m = n ? Math.floor((n - 1) / ratio) + 1 : 0, pcm = new Int16Array(m);
   let at = k => x[k];
   if (ratio > 1) {
@@ -4384,7 +4405,7 @@ function micWav(chunks, inRate, outRate) {
   }
   for (let i = 0; i < m; i++) {
     const p = i * ratio, k = Math.floor(p), f = p - k, a = at(k), b = f > 1e-9 && k + 1 < n ? at(k + 1) : a;
-    pcm[i] = Math.max(-32768, Math.min(32767, Math.round((a + (b - a) * f) * 32767)));
+    pcm[i] = Math.max(-32768, Math.min(32767, Math.round((a + (b - a) * f) * gain * 32767)));
   }
   const buf = new ArrayBuffer(44 + m * 2), dv = new DataView(buf), str = (off, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); };
   str(0, "RIFF"); dv.setUint32(4, 36 + m * 2, true); str(8, "WAVE"); str(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
@@ -6184,7 +6205,7 @@ $("cert-del").onclick = async () => {
 /* ---------------- Skydive 桌面实况操控(对齐 Codex/Skydive 极简交互: 复用原有输入框与语音入口, 零多余开关) ---------------- */
 var desk = null, skPermRequested = false, skHotkey = lsGet("young.skydive.hotkey", "opt+space") || "opt+space", skHkState = null;
 var skFloatOn = false, skAudio = null, skAudioT0 = 0, skSpeakPending = false, skLastAbort = "", skLastEsc = 0;
-var skTtsCtx = null, skTtsPlay = null, skLastTtsNorm = "", skLastTtsEnd = 0;
+var skTtsCtx = null, skTtsPlay = null, skLastTtsNorm = "", skLastTtsEnd = 0, skAudioGen = 0;
 var skLive = null, skLiveBusy = false;
 function isMacNativeClient() { const c = window.__YOUNG_CLIENT__ || window.__DS4_CLIENT__; return !!(c && c.platform === "macos" && (window.youngClient || window.ds4Client)); }
 async function deskFetch(op, body) {
@@ -6225,6 +6246,7 @@ function skTtsDuck(on) {
   } catch (_) {}
 }
 function skStopAudio() {
+  skAudioGen++;
   skSpeakPending = false;
   if (skTtsPlay) {
     const p = skTtsPlay; skTtsPlay = null; skLastTtsEnd = performance.now();
@@ -6246,21 +6268,23 @@ async function skSpeak(txt) {
   const s = String(txt || "").trim();
   if (!s || !desk || !desk.tts_available) return;
   skStopAudio();
+  const gen = skAudioGen;
   const speakSlice = s.slice(0, 700);
   const r = await deskFetch("tts", { text: speakSlice });
-  if (!r || r.error || !r.arrayBuffer) return;
+  if (gen !== skAudioGen || !r || r.error || !r.arrayBuffer) return;
   if (!skLive && !(desk && desk.enabled)) return;
   if (skLive && (skLive.phase !== "listen" || skLive.speakingNow || skLive.asrInflight)) return;
   try {
     const ab = await r.arrayBuffer();
-    if (!skLive && !(desk && desk.enabled)) return;
+    if (gen !== skAudioGen || (!skLive && !(desk && desk.enabled))) return;
     if (skLive && (skLive.phase !== "listen" || skLive.speakingNow || skLive.asrInflight)) return;
     skLastTtsNorm = skNormText(speakSlice);
     const ctx = await skEnsureTtsCtx();
+    if (gen !== skAudioGen) return;
     if (ctx) {
       try {
         const audioBuf = await ctx.decodeAudioData(ab.slice(0));
-        if (!skLive && !(desk && desk.enabled)) return;
+        if (gen !== skAudioGen || (!skLive && !(desk && desk.enabled))) return;
         if (skLive && (skLive.phase !== "listen" || skLive.speakingNow || skLive.asrInflight)) return;
         /* 预先按 20ms 分帧计算 TTS 输出包络, 供扬声器回声比对与静音验证使用 */
         const ch = audioBuf.getChannelData(0), step = Math.max(1, Math.round(audioBuf.sampleRate * 0.02));
@@ -6314,25 +6338,111 @@ function skIsEchoText(text) {
   const n = skNormText(text);
   return n.length >= 4 && skLastTtsNorm.includes(n);
 }
-function skVoiceBandRms(st, c, rate) {
+function skIsNoiseFiller(bare) {
+  return /^(嗯+|啊+|哦+|呃+|唔+|呵+|哈+|唉+|哎+|uh+|um+|hm+|ah+|oh+|mm+|\[blank_audio\]|blank_audio)$/i.test(bare);
+}
+function skPitchHarm(cBuf, sr) {
+  const dec = Math.max(1, Math.round(sr / 8000));
+  const m = Math.floor(cBuf.length / dec);
+  if (m < 40) return 0;
+  const ds = new Float32Array(m);
+  for (let i = 0; i < m; i++) ds[i] = cBuf[i * dec];
+  const eSr = sr / dec;
+  const lagMin = Math.max(10, Math.round(eSr / 420));
+  const lagMax = Math.min(m - 20, Math.round(eSr / 75));
+  let best = 0;
+  for (let lag = lagMin; lag <= lagMax; lag += 2) {
+    const len = m - lag;
+    let dot = 0, e1 = 0, e2 = 0;
+    for (let i = 0; i < len; i++) {
+      const a = ds[i], b = ds[i + lag];
+      dot += a * b; e1 += a * a; e2 += b * b;
+    }
+    const r = dot / (Math.sqrt(e1 * e2) + 1e-12);
+    if (r > best) best = r;
+  }
+  return best;
+}
+function skAnalyzeFrame(st, c, rate) {
   const sr = rate || 48000;
   if (st.fltRate !== sr) {
-    const dt = 1 / sr, rcHp = 1 / (2 * Math.PI * 280), rcLp = 1 / (2 * Math.PI * 3400);
-    st.aHp = rcHp / (rcHp + dt);
-    st.aLp = dt / (rcLp + dt);
+    const dt = 1 / sr;
+    st.aHp = (1 / (2 * Math.PI * 180)) / (1 / (2 * Math.PI * 180) + dt);
+    st.aLp = dt / (1 / (2 * Math.PI * 3400) + dt);
+    st.aCoreLp = dt / (1 / (2 * Math.PI * 1150) + dt);
+    st.aRumbLp = dt / (1 / (2 * Math.PI * 130) + dt);
     st.fltRate = sr;
   }
-  let xPrev = st.xPrev, yHp = st.yHp, yLp = st.yLp, sum = 0;
-  const aHp = st.aHp, aLp = st.aLp;
+  if (!st.cBuf || st.cBuf.length !== c.length) st.cBuf = new Float32Array(c.length);
+  const cBuf = st.cBuf;
+  let xPrev = st.xPrev, yHp = st.yHp, yV = st.yV, yC = st.yC, yR = st.yR;
+  let vSum = 0, cSum = 0, hSum = 0, rSum = 0, pk = 0, zc = 0, prevC = 0;
+  const aHp = st.aHp, aLp = st.aLp, aCoreLp = st.aCoreLp, aRumbLp = st.aRumbLp;
   for (let i = 0; i < c.length; i++) {
     const x = c[i];
-    yHp = aHp * (yHp + x - xPrev);
-    xPrev = x;
-    yLp = yLp + aLp * (yHp - yLp);
-    sum += yLp * yLp;
+    yR = yR + aRumbLp * (x - yR);
+    yHp = aHp * (yHp + x - xPrev); xPrev = x;
+    yV = yV + aLp * (yHp - yV);
+    yC = yC + aCoreLp * (yHp - yC);
+    const v = yV, co = yC, hi = yHp - yV;
+    cBuf[i] = co;
+    vSum += v * v; cSum += co * co; hSum += hi * hi; rSum += yR * yR;
+    const av = v < 0 ? -v : v;
+    if (av > pk) pk = av;
+    if (i > 0 && ((co >= 0) !== (prevC >= 0))) zc++;
+    prevC = co;
   }
-  st.xPrev = xPrev; st.yHp = yHp; st.yLp = yLp;
-  return Math.sqrt(sum / (c.length || 1));
+  st.xPrev = xPrev; st.yHp = yHp; st.yV = yV; st.yC = yC; st.yR = yR;
+  const n = c.length || 1;
+  const vRms = Math.sqrt(vSum / n), cRms = Math.sqrt(cSum / n), hRms = Math.sqrt(hSum / n), rRms = Math.sqrt(rSum / n);
+  const crest = pk / (vRms + 1e-6);
+  const zcrHz = (zc * 0.5) / (n / sr);
+  const coreRatio = cRms / (vRms + 1e-6);
+  const hiRatio = hRms / (cRms + 1e-6);
+  const rumbRatio = rRms / (vRms + 1e-6);
+  const harm = vRms >= 0.007 ? skPitchHarm(cBuf, sr) : 0;
+  /* 25ms 帧多特征+基频谐波度判别: 单位增益保真真人语音, 彻底滤掉键盘/鼠标点击/空调风噪/白噪/翻纸/咳嗽/碰桌 */
+  const isVoice = harm >= 0.42 && coreRatio >= 0.45 && hiRatio < 1.5 && crest < 6.0 && zcrHz >= 110 && zcrHz <= 1850 && rumbRatio < 1.65;
+  /* 正在说话时允许清辅音(s/sh/x/q/ch)自然过渡不断句, 仍拒点击/碰桌/纯高频噪声 */
+  const isHold = isVoice || (harm >= 0.34 && crest < 6.2 && hiRatio < 2.1 && zcrHz >= 110 && zcrHz <= 2400 && rumbRatio < 1.75);
+  return { vRms, isVoice, isHold };
+}
+function skUpdateNoiseFloor(st, vRms, ms, isVoice, canRaise) {
+  if (st.calMs < 300) {
+    st.calMs += ms;
+    if (st.calMs >= 80) {
+      /* 刚点语音就立刻开口说时, 不把用户自己的声音算进房间底噪, 并马上结束标定让首字直接触发 */
+      if (isVoice && vRms >= 0.022) {
+        st.calSpMs += ms;
+        if (st.calSpMs >= 75) {
+          const s = st.calVals.slice().sort((a, b) => a - b);
+          st.noise = s.length ? Math.max(0.0015, Math.min(0.008, s[0])) : 0.004;
+          st.calMs = 300; st.calVals = [];
+          return;
+        }
+      } else {
+        st.calSpMs = 0;
+        st.calVals.push(vRms);
+      }
+    }
+    if (st.calMs >= 300) {
+      if (st.calVals.length) {
+        const s = st.calVals.slice().sort((a, b) => a - b);
+        st.noise = Math.max(0.0015, Math.min(0.032, s[Math.floor(s.length * 0.25)]));
+      }
+      st.calVals = [];
+    }
+    return;
+  }
+  if (vRms < st.noise) st.noise = Math.max(0.0015, st.noise * 0.88 + vRms * 0.12);
+  if (!canRaise) return;
+  st.noiseWinMs += ms;
+  if (vRms < st.noiseWinMin) st.noiseWinMin = vRms;
+  if (st.noiseWinMs >= 1600) {
+    const m = Math.max(0.0015, Math.min(0.035, st.noiseWinMin));
+    st.noise = Math.max(0.0015, Math.min(0.035, st.noise * 0.7 + m * 0.3));
+    st.noiseWinMs = 0; st.noiseWinMin = 1;
+  }
 }
 function skRenderLiveUi(rms) {
   const ph = skLive ? skLive.phase : "off";
@@ -6360,7 +6470,8 @@ function skRenderLiveUi(rms) {
 }
 function skClearTurn(st) {
   clearTimeout(st.commitTimer); st.commitTimer = null;
-  st.chunks = []; st.chunksSamples = 0; st.speechMs = 0; st.peakRms = 0;
+  if (st.asrAc) { try { st.asrAc.abort(); } catch (_) {} st.asrAc = null; }
+  st.chunks = []; st.chunkVoiced = []; st.chunksSamples = 0; st.speechMs = 0; st.silentMs = 0; st.peakRms = 0; st.speechLvl = 0;
   st.speakingNow = false; st.dirty = false; st.preview = "";
   st.pendingText = ""; st.asrInflight = false; st.parseQueued = false;
   st.duck = null;
@@ -6419,11 +6530,19 @@ function skFlushLiveNow() {
   st.forceCommit = true;
   if (!st.asrInflight) skParseUtterance(st);
 }
+function skTrimUtterance(chunks, voiced) {
+  if (!chunks.length || !voiced || voiced.length !== chunks.length) return chunks;
+  let first = -1, last = -1;
+  for (let i = 0; i < voiced.length; i++) if (voiced[i]) { if (first < 0) first = i; last = i; }
+  if (first < 0) return chunks;
+  return chunks.slice(Math.max(0, first - 6), Math.min(chunks.length, last + 9));
+}
 async function skParseUtterance(st) {
   if (st.stopped || skLive !== st || !st.chunks.length || st.asrInflight) return;
   const gen = st.turnGen;
-  const snap = st.chunks.slice(), rate = st.rate, spMs = st.speechMs, pk = st.peakRms;
-  if (spMs < 180 || pk < 0.007) {
+  const snap = skTrimUtterance(st.chunks.slice(), st.chunkVoiced ? st.chunkVoiced.slice() : null);
+  const rate = st.rate, spMs = st.speechMs, pk = st.peakRms;
+  if (spMs < 150 || pk < Math.max(0.015, st.noise * 2.5)) {
     if (!st.speakingNow) { skClearTurn(st); st.phase = "listen"; skRenderLiveUi(0); }
     return;
   }
@@ -6432,21 +6551,27 @@ async function skParseUtterance(st) {
   st.parseQueued = false;
   clearTimeout(st.commitTimer); st.commitTimer = null;
   if (!st.speakingNow) { st.phase = "recog"; skRenderLiveUi(0); }
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  st.asrAc = ac;
   let text = "";
   let failed = false;
   try {
-    const resp = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: micWav(snap, rate, (asrInfo && asrInfo.sample_rate) || 16000) });
+    const resp = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: micWav(snap, rate, (asrInfo && asrInfo.sample_rate) || 16000, true), signal: ac ? ac.signal : undefined });
     const j = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error((j.error && (j.error.message || j.error)) || "HTTP " + resp.status);
     text = (j.text || "").trim();
-  } catch (_) {
+  } catch (err) {
+    if (err && err.name === "AbortError") return;
     failed = true;
     if (!st.stopped && skLive === st) toast(t("mic_fail"), true);
+  } finally {
+    if (st.asrAc === ac) st.asrAc = null;
   }
   if (st.stopped || skLive !== st || st.turnGen !== gen) return;
   st.asrInflight = false;
   const bare = text.replace(/^[\s.,!?。，！？、…~·\-]+|[\s.,!?。，！？、…~·\-]+$/g, "");
-  if (bare && !skIsEchoText(bare)) {
+  const isJunk = !bare || skIsEchoText(bare) || (skIsNoiseFiller(bare) && spMs < 650);
+  if (!isJunk) {
     st.preview = text;
     st.pendingText = text;
   }
@@ -6461,7 +6586,7 @@ async function skParseUtterance(st) {
     if (!st.speakingNow && st.parseQueued) skParseUtterance(st);
     return;
   }
-  if (failed || !bare || skIsEchoText(bare)) {
+  if (failed || isJunk) {
     skClearTurn(st);
     st.phase = "listen";
     skRenderLiveUi(0);
@@ -6492,33 +6617,43 @@ async function skParseUtterance(st) {
 function skEnterHear(st, now, rms, initChunks, initMs) {
   st.phase = "hear";
   st.onMs = 0;
+  st.silentMs = 0;
   st.speakingNow = true;
   st.dirty = true;
   st.forceCommit = false;
   st.chunks = initChunks;
+  /* 仅将末尾 onset 段标为有效语音, 保留前导 150ms 缓冲、裁掉过长前导底噪 */
+  const onFrames = Math.max(1, Math.min(initChunks.length, Math.ceil(initMs / 25)));
+  st.chunkVoiced = initChunks.map((_, idx) => idx >= initChunks.length - onFrames);
   st.chunksSamples = initChunks.reduce((a, x) => a + x.length, 0);
   st.speakT0 = now; st.lastSpeech = now; st.lastActivity = now;
-  st.speechMs = initMs; st.peakRms = rms;
+  st.speechMs = initMs; st.peakRms = rms; st.speechLvl = rms;
   skRenderLiveUi(rms);
 }
-function skLiveProcess(st, c, rate) {
+function skProcessFrame(st, c, sr) {
   if (st.stopped || skLive !== st) return;
-  if (rate) st.rate = rate;
-  const vRms = skVoiceBandRms(st, c, st.rate);
-  const now = performance.now(), ms = (c.length / (st.rate || 48000)) * 1000;
+  const f = skAnalyzeFrame(st, c, sr);
+  const vRms = f.vRms, isVoice = f.isVoice, isHold = f.isHold;
+  const now = performance.now(), ms = (c.length / sr) * 1000;
   const ttsPlaying = skTtsActive(), isBusy = busy();
-  if (now - st.uiT >= 60) { st.uiT = now; skRenderLiveUi(vRms); }
+  if (now - st.uiT >= 60) {
+    st.uiT = now;
+    const vis = (isVoice && vRms > st.noise * 1.6) ? vRms : Math.max(0, vRms - st.noise) * 0.2;
+    skRenderLiveUi(vis);
+  }
+  /* 只在非播报且处于空闲监听时允许底噪上移, 绝不被用户自己的连续说话拉高噪声底 */
+  if (!ttsPlaying) skUpdateNoiseFloor(st, vRms, ms, isVoice, st.phase === "listen" && st.onMs === 0);
 
-  /* 播报中触发了静音验证(Duck-to-Verify): 前 80ms 等扬声器余响消散, 后 160ms 看是否真有人声 */
+  /* 播报中触发了静音验证(Duck-to-Verify): 前 80ms 等扬声器余响消散, 后 170ms 看是否真有人声 */
   if (st.duck) {
     const dk = st.duck;
     dk.elapsed += ms;
     dk.buf.push(c);
     if (dk.elapsed >= 80) {
-      if (vRms >= Math.max(0.012, st.noise * 2.6)) dk.voiceMs += ms;
-      if (vRms > dk.peak) dk.peak = vRms;
+      if (isVoice && vRms >= Math.max(0.015, st.noise * 2.5)) dk.voiceMs += ms;
+      if (isVoice && vRms > dk.peak) dk.peak = vRms;
     }
-    if (dk.voiceMs >= 110) {
+    if (dk.voiceMs >= 100) {
       /* 确认为真人打断: 彻底停止播报并转入录音(保留静音后的干净人声) */
       const kept = dk.buf.slice();
       st.duck = null;
@@ -6539,17 +6674,17 @@ function skLiveProcess(st, c, rate) {
 
   if (st.phase === "listen") {
     st.pre.push(c); st.preSamples += c.length;
-    const preMax = Math.round((st.rate || 48000) * 0.45);
+    const preMax = Math.round(sr * 0.45);
     while (st.preSamples > preMax && st.pre.length > 1) st.preSamples -= st.pre.shift().length;
-    if (st.asrInflight) return;
+    if (st.asrInflight || st.calMs < 300) return;
     if (ttsPlaying) {
       if (now - skAudioT0 < 350) { st.onMs = 0; return; }
       const tEnv = skTtsEnvNow();
       const echoFloor = tEnv * st.echoGain;
-      const onset = Math.max(0.024, st.noise * 3.5, echoFloor * 1.55);
-      if (vRms >= onset) {
+      const onset = Math.max(0.024, st.noise * 3.2, echoFloor * 1.55);
+      if (isVoice && vRms >= onset) {
         st.onMs += ms;
-        if (st.onMs >= 160) {
+        if (st.onMs >= 150) {
           st.onMs = 0;
           if (skTtsPlay) {
             skTtsDuck(true);
@@ -6557,11 +6692,11 @@ function skLiveProcess(st, c, rate) {
           } else {
             skStopAudio();
             const pre = st.pre.slice(); st.pre = []; st.preSamples = 0;
-            skEnterHear(st, now, vRms, pre, 160);
+            skEnterHear(st, now, vRms, pre, 150);
           }
         }
       } else {
-        st.onMs = Math.max(0, st.onMs - ms * 1.5);
+        st.onMs = Math.max(0, st.onMs - ms * 1.4);
         if (tEnv > 0.012) {
           const ratio = vRms / tEnv;
           st.echoGain = Math.max(0.05, Math.min(2.5, st.echoGain * 0.96 + ratio * 0.04));
@@ -6570,69 +6705,97 @@ function skLiveProcess(st, c, rate) {
       return;
     }
     if (isBusy) {
-      /* 模型生成中: 必须检测到 >= 380ms 持续清晰人声才打断, 防止咳嗽/敲桌误杀回答 */
-      const onset = Math.max(0.026, st.noise * 3.8);
-      if (vRms >= onset) {
+      /* 模型生成中: 靠基频谐波度过滤咳嗽/敲桌/杂声, 持续 >= 200ms 清晰近场人声(含"停/停下")即可打断 */
+      const onset = Math.max(0.028, st.noise * 3.4);
+      if (isVoice && vRms >= onset) {
         st.onMs += ms;
-        if (st.onMs >= 380) {
+        if (st.onMs >= 200) {
           stopRun("voice_barge_in");
           const pre = st.pre.slice(); st.pre = []; st.preSamples = 0;
           skEnterHear(st, now, vRms, pre, st.onMs);
         }
       } else {
-        st.onMs = Math.max(0, st.onMs - ms * 1.2);
+        st.onMs = Math.max(0, st.onMs - ms * (isHold && vRms >= onset * 0.6 ? 0.6 : 1.5));
       }
       return;
     }
-    /* 空闲聆听 */
-    const onset = Math.max(0.0085, st.noise * 2.5);
-    if (vRms >= onset) {
+    /* 空闲聆听: 近场谐波人声 + 125ms 确认(辅音过渡温和衰减), 既不漏轻声/单字"停"又拒键盘/风噪/远处闲聊 */
+    const onset = Math.max(0.013, st.noise * 2.7);
+    if (isVoice && vRms >= onset) {
       st.onMs += ms;
-      if (st.onMs >= 120) {
+      if (st.onMs >= 125) {
         const pre = st.pre.slice(); st.pre = []; st.preSamples = 0;
         skEnterHear(st, now, vRms, pre, st.onMs);
       }
     } else {
-      st.onMs = Math.max(0, st.onMs - ms * 1.6);
-      st.noise = Math.max(0.0015, Math.min(0.022, st.noise * 0.985 + vRms * 0.015));
+      st.onMs = Math.max(0, st.onMs - ms * (isHold && vRms >= onset * 0.6 ? 0.6 : 1.6));
     }
     return;
   }
 
-  /* RECORDING / PARSING / HOLD-GRACE: 永远持续收音, 不丢字, 用户续说自动取消发送并合并整句 */
+  /* RECORDING / PARSING / HOLD-GRACE: 按说话峰值相对回落 + 采样级静音计时判停(无惧旁人杂声), 续说自动合并 */
   st.chunks.push(c);
   st.chunksSamples += c.length;
-  if (vRms > st.peakRms) st.peakRms = vRms;
-  const holdThr = Math.max(0.0055, st.noise * 1.7);
-  const resumeThr = Math.max(0.0095, st.noise * 2.5);
+  if (isVoice && vRms > st.peakRms) st.peakRms = vRms;
+  const holdThr = Math.max(0.009, st.noise * 2.1, st.speechLvl * 0.28);
+  const resumeThr = Math.max(0.015, st.noise * 2.6, st.speechLvl * 0.36);
+  let activeFrame = false;
   if (st.speakingNow) {
-    if (vRms >= holdThr) { st.lastSpeech = now; st.lastActivity = now; st.speechMs += ms; st.dirty = true; }
-    else if (now - st.lastSpeech >= 550) {
-      st.speakingNow = false;
-      if (st.dirty) {
-        if (st.asrInflight) st.parseQueued = true;
-        else skParseUtterance(st);
+    if (isHold && vRms >= holdThr) {
+      activeFrame = true;
+      st.silentMs = 0; st.lastSpeech = now; st.lastActivity = now; st.speechMs += ms; st.dirty = true;
+      if (isVoice) st.speechLvl = st.speechLvl ? (st.speechLvl * 0.88 + vRms * 0.12) : vRms;
+    } else {
+      st.silentMs += ms;
+      if (st.silentMs >= 550) {
+        st.speakingNow = false;
+        if (st.dirty) {
+          if (st.asrInflight) st.parseQueued = true;
+          else skParseUtterance(st);
+        }
       }
     }
   } else {
-    if (vRms >= resumeThr) {
+    if (isVoice && vRms >= resumeThr) {
+      activeFrame = true;
       st.onMs += ms;
-      if (st.onMs >= 85) {
+      if (st.onMs >= 125) {
         /* 用户在等待发送窗口里续说: 立刻取消待发计时器, 回到正在听并无缝拼接 */
         clearTimeout(st.commitTimer); st.commitTimer = null;
-        st.onMs = 0; st.speakingNow = true; st.dirty = true; st.phase = "hear";
-        st.lastSpeech = now; st.lastActivity = now; st.speechMs += 85;
+        st.onMs = 0; st.silentMs = 0; st.speakingNow = true; st.dirty = true; st.phase = "hear";
+        st.lastSpeech = now; st.lastActivity = now; st.speechMs += 125;
         skRenderLiveUi(vRms);
       }
     } else {
       st.onMs = Math.max(0, st.onMs - ms * 1.5);
     }
   }
+  if (st.chunkVoiced) st.chunkVoiced.push(activeFrame);
   const maxSec = Math.max(6, ((asrInfo && asrInfo.max_seconds) || 30) - 3);
-  if (st.chunksSamples / (st.rate || 48000) >= maxSec && !st.asrInflight) {
+  if (st.chunksSamples / sr >= maxSec && !st.asrInflight) {
     st.speakingNow = false;
     st.forceCommit = true;
     skParseUtterance(st);
+  }
+}
+function skLiveProcess(st, c, rate) {
+  if (st.stopped || skLive !== st || !c || !c.length) return;
+  if (rate) st.rate = rate;
+  const sr = st.rate || 48000;
+  /* 统一切片为 25ms 分析帧: 无论 AudioWorklet(128 采样) 还是 ScriptProcessor(2048 采样) 都获得一致的频带/脉冲/过零判别 */
+  const frameN = Math.max(256, Math.round(sr * 0.025));
+  if (!st.acc || st.acc.length !== frameN) { st.acc = new Float32Array(frameN); st.accLen = 0; }
+  let off = 0;
+  while (off < c.length && !st.stopped && skLive === st) {
+    const take = Math.min(frameN - st.accLen, c.length - off);
+    st.acc.set(c.subarray(off, off + take), st.accLen);
+    st.accLen += take;
+    off += take;
+    if (st.accLen === frameN) {
+      const frame = new Float32Array(st.acc);
+      st.accLen = 0;
+      skProcessFrame(st, frame, sr);
+    }
   }
 }
 async function skStartLiveVoice(quiet) {
@@ -6641,10 +6804,13 @@ async function skStartLiveVoice(quiet) {
   if (!status || status.mode !== "serving") { if (!quiet) toast(t("sk_live_no_model"), true); return false; }
   skLiveBusy = true;
   await skEnsureTtsCtx();   /* 借点击手势解锁 TTS AudioContext */
-  const st = { phase: "open", cap: null, rate: 48000, pre: [], preSamples: 0, chunks: [], chunksSamples: 0,
-    hist: new Array(WAVE_BARS).fill(0), noise: 0.003, echoGain: 0.45, onMs: 0, speechMs: 0, peakRms: 0,
+  const st = { phase: "open", cap: null, rate: 48000, pre: [], preSamples: 0, chunks: [], chunkVoiced: [], chunksSamples: 0,
+    acc: null, accLen: 0, cBuf: null, asrAc: null,
+    hist: new Array(WAVE_BARS).fill(0), noise: 0.004, calMs: 0, calSpMs: 0, calVals: [], noiseWinMs: 0, noiseWinMin: 1,
+    echoGain: 0.45, onMs: 0, speechMs: 0, silentMs: 0, peakRms: 0, speechLvl: 0,
     speakT0: 0, lastSpeech: 0, lastActivity: performance.now(), uiT: 0,
-    fltRate: 0, aHp: 0.96, aLp: 0.3, xPrev: 0, yHp: 0, yLp: 0,
+    fltRate: 0, aHp: 0.97, aLp: 0.31, aCoreLp: 0.13, aRumbLp: 0.017,
+    xPrev: 0, yHp: 0, yV: 0, yC: 0, yR: 0,
     speakingNow: false, dirty: false, asrInflight: false, parseQueued: false, forceCommit: false,
     preview: "", pendingText: "", commitTimer: null, turnGen: 1, duck: null,
     idleTimer: null, stopped: false };
@@ -6669,14 +6835,24 @@ async function skStartLiveVoice(quiet) {
     return false;
   }
 }
-if ($("sdv-voice-end")) $("sdv-voice-end").onclick = () => skStopLiveVoice();
+function skStopAllFromUi() {
+  const hasRun = busy() || sending;
+  skStopLiveVoice();
+  if (hasRun) stopRun("voice_end");
+  else if (desk && (desk.enabled || desk.running || desk.hud_running)) deskFetch("stop", { reason: "voice_end" });
+}
+if ($("sdv-voice-end")) $("sdv-voice-end").onclick = () => skStopAllFromUi();
 function skSyncHotkey() {
   const c = window.youngClient || window.ds4Client;
   if (!isMacNativeClient() || !c) return;
   c.postMessage({ type: "skydive_hotkey", combo: skHotkey });
 }
 window.__skydiveHotkeyStatus = st => { skHkState = st || null; renderDesktop(); };
-window.__skydiveAbort = why => { if (busy()) stopRun(why || "double_esc"); else skStopAudio(); };
+window.__skydiveAbort = why => {
+  skStopLiveVoice();
+  if (busy() || sending) stopRun(why || "double_esc");
+  else if (desk && (desk.enabled || desk.running || desk.hud_running)) deskFetch("stop", { reason: why || "double_esc" });
+};
 window.__skydiveHotkey = async act => {
   if ($("auth").classList.contains("on")) return;
   const c = window.youngClient || window.ds4Client;
@@ -6773,8 +6949,12 @@ async function loadDesktop(probe) {
   desk = j;
   if (desk.abort_reason && desk.abort_reason !== skLastAbort) {
     skLastAbort = desk.abort_reason;
-    skStopLiveVoice(); skStopAudio();
-    toast(t("sk_aborted", desk.abort_reason));
+    const external = desk.abort_reason !== "voice_barge_in" && desk.abort_reason !== "voice_end" && desk.abort_reason !== "button";
+    if (external) {
+      skStopLiveVoice(); skStopAudio();
+      if (curSid) openStream(curSid, true);
+      toast(t("sk_aborted", desk.abort_reason));
+    }
   }
   if (!desk.abort_reason) skLastAbort = "";
   renderDesktop();
@@ -6844,7 +7024,7 @@ window.addEventListener("keydown", e => {
     if (skLive && (skLive.phase === "hear" || skLive.phase === "hold" || skLive.pendingText)) { e.preventDefault(); skFlushLiveNow(); return; }
   }
   if (e.key !== "Escape") return;
-  if (skLive) { skStopLiveVoice(); return; }
+  if (skLive) { skStopAllFromUi(); return; }
   if (desk && desk.enabled && busy()) {
     const now = Date.now();
     if (now - skLastEsc <= 550) { skLastEsc = 0; stopRun("double_esc"); return; }

@@ -38,6 +38,7 @@ static bool takeover(int fd, const tr_req *rq) {
     if (asst_preview_path(rq->path)) { asst_preview_serve(fd, rq->method, rq->path, rq->host); return true; }
     if (asst_share_path(rq->path)) { asst_share_serve(fd, rq->method, rq->path, rq->host); return true; }
     if (!strcmp(rq->path, "/api/phone/video")) { if (!rq->signed_in) return false; asst_phone_video_attach(fd); return true; }
+    if (tr_desktop_takeover(fd, rq)) return true;
     if (!asst_sse_path(rq->path)) return false;
     const asst_req a = to_asst(rq); int code; const char *why;
     if (!asst_authorized(&a, &code, &why)) return false;

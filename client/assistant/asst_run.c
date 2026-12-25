@@ -137,6 +137,11 @@ static void run_one(const char *sid, const char *text, const char *device, const
     ds4_buf b = {0}, full = {0}, all_files = {0};
     const bool zh = asst_lang_is_zh(text);
     const bool desk_on = asst_desktop_on();
+    if (want_stop(NULL)) {
+        if (desk_on) asst_desktop_set_running(false, sid, NULL);
+        ev_str(sid, "end", "reason", "stopped");
+        return;
+    }
     if (desk_on) asst_desktop_set_running(true, sid, zh ? "思考中…" : "Thinking...");
     asst_project proj; const bool is_proj = asst_session_project(sid, &proj);
     char tid[ASST_ID_LEN + 1]; bool task = asst_task_of(sid, tid);   /* 任务会话(asst_task.c): 多一行任务事实、工具表多 task_*、收尾记进展; 普通对话里模型调了 plan_propose 也会变成任务(下面每轮重看) */
@@ -164,6 +169,7 @@ static void run_one(const char *sid, const char *text, const char *device, const
     char *last_text = NULL;   /* 最后一轮的正文: 任务列表里的"上次进展"、通知的正文 */
     const double t_run = now_s();
     for (;;) {
+        if (want_stop(NULL)) { end = "stopped"; break; }
         char *msgs = asst_messages(sid);
         asst_llm_cb cb = { on_text, on_think, want_stop, (void *)sid };
         asst_llm_out o;
@@ -316,14 +322,17 @@ bool asst_run_submit(const char *sid, const char *text, const char *device, cons
 }
 
 void asst_run_stop(const char *sid) {
+    bool hit = false;
     pthread_mutex_lock(&asst_mu);
-    if (cur[0] && !strcmp(cur, sid)) cur_stop = true;
+    if (cur[0] && !strcmp(cur, sid)) { cur_stop = true; hit = true; }
     for (job **pp = &q_head; *pp; ) {
         if (!strcmp((*pp)->sid, sid)) { job *d = *pp; *pp = d->next; free(d->text); free(d->device); free(d->caps); free(d->apps); free(d->files); free(d); } else pp = &(*pp)->next;
     }
     q_tail = NULL; for (job *j = q_head; j; j = j->next) q_tail = j;
     pthread_cond_broadcast(&asst_cv);
     pthread_mutex_unlock(&asst_mu);
+    /* 任意入口停止运行(输入框停止键/语音结束/手机端)时立即收起顶部 Skydive HUD, 不让用户停两次 */
+    if (hit && asst_desktop_on()) asst_desktop_set_running(false, sid, NULL);
 }
 
 bool asst_run_answer(const char *sid, const char *call_id, const char *decision, char *err, size_t errn) {

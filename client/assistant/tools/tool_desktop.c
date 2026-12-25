@@ -12,6 +12,7 @@
 #define DESK_TTS_MAX_BYTES 900
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_tts_mu = PTHREAD_MUTEX_INITIALIZER;
 static char g_switch[ASST_PATH + 32];
 static bool g_running;
 static char g_run_sid[ASST_ID_LEN + 1];
@@ -164,6 +165,7 @@ void asst_desktop_status(asst_desk_st *st) {
 }
 
 void asst_desktop_set_running(bool on, const char *sid, const char *status_text) {
+    if (on && asst_run_stopping()) return;
     pthread_mutex_lock(&g_mu);
     g_running = on;
     snprintf(g_run_sid, sizeof g_run_sid, "%s", on && sid ? sid : "");
@@ -366,6 +368,7 @@ static void settle_ms(int ms) {
     }
 }
 
+static void hud_act(const char *msg) { if (!asst_run_stopping()) asst_desk_hud_status(true, msg); }
 char *asst_desktop_tool_exec(const char *sid, const char *tool, const char *args, int *ok) {
     (void)sid;
     *ok = 0;
@@ -373,7 +376,7 @@ char *asst_desktop_tool_exec(const char *sid, const char *tool, const char *args
     char err[256] = "";
     if (!strcmp(tool, "desktop_screen")) {
         long maxe = 80; asst_jint(args, "max_elements", &maxe);
-        asst_desk_hud_status(true, "Capturing screen...");
+        hud_act("Capturing screen...");
         return look_frame((int)maxe, ok, NULL, 0);
     }
     if (!strcmp(tool, "desktop_annotate")) {
@@ -392,7 +395,7 @@ char *asst_desktop_tool_exec(const char *sid, const char *tool, const char *args
         asst_jstr(args, "button", &btn); asst_jstr(args, "modifiers", &mods);
         if (x < 0 || y < 0) { free(btn); free(mods); return strdup("error: desktop_click requires x and y\n"); }
         char msg[96]; snprintf(msg, sizeof msg, "Click (%ld, %ld)", x, y);
-        asst_desk_hud_status(true, msg);
+        hud_act(msg);
         asst_desk_hud_ripple((int)x, (int)y, btn && !strcmp(btn, "right") ? "Right Click" : (clicks == 2 ? "Double Click" : "Click"));
         done = asst_desk_os_click((int)x, (int)y, btn ? btn : "left", (int)clicks, mods ? mods : "", err, sizeof err);
         free(btn); free(mods);
@@ -401,35 +404,35 @@ char *asst_desktop_tool_exec(const char *sid, const char *tool, const char *args
         asst_jint(args, "x1", &x1); asst_jint(args, "y1", &y1);
         asst_jint(args, "x2", &x2); asst_jint(args, "y2", &y2); asst_jint(args, "duration_ms", &ms);
         if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0) return strdup("error: desktop_drag requires x1, y1, x2, y2\n");
-        asst_desk_hud_status(true, "Dragging...");
+        hud_act("Dragging...");
         asst_desk_hud_drag((int)x1, (int)y1, (int)x2, (int)y2);
         done = asst_desk_os_drag((int)x1, (int)y1, (int)x2, (int)y2, (int)ms, err, sizeof err);
     } else if (!strcmp(tool, "desktop_scroll")) {
         long x = -1, y = -1, dx = 0, dy = 0;
         asst_jint(args, "x", &x); asst_jint(args, "y", &y); asst_jint(args, "dx", &dx); asst_jint(args, "dy", &dy);
         if (x < 0 || y < 0) return strdup("error: desktop_scroll requires x and y\n");
-        asst_desk_hud_status(true, "Scrolling...");
+        hud_act("Scrolling...");
         asst_desk_hud_ripple((int)x, (int)y, dy < 0 ? "Scroll Down" : dy > 0 ? "Scroll Up" : "Scroll");
         done = asst_desk_os_scroll((int)x, (int)y, (int)dx, (int)dy, err, sizeof err);
     } else if (!strcmp(tool, "desktop_type")) {
         char *txt = NULL; bool submit = false;
         asst_jstr(args, "text", &txt); asst_jbool(args, "submit", &submit);
         if (!txt || !txt[0]) { free(txt); return strdup("error: desktop_type requires text\n"); }
-        asst_desk_hud_status(true, "Typing...");
+        hud_act("Typing...");
         done = asst_desk_os_type(txt, submit, err, sizeof err);
         free(txt);
     } else if (!strcmp(tool, "desktop_key")) {
         char *k = NULL; asst_jstr(args, "key", &k);
         if (!k || !k[0]) { free(k); return strdup("error: desktop_key requires key\n"); }
         char msg[96]; snprintf(msg, sizeof msg, "Key: %.64s", k);
-        asst_desk_hud_status(true, msg);
+        hud_act(msg);
         done = asst_desk_os_key(k, err, sizeof err);
         free(k);
     } else if (!strcmp(tool, "desktop_open_app")) {
         char *app = NULL; asst_jstr(args, "app", &app);
         if (!app || !app[0]) { free(app); return strdup("error: desktop_open_app requires app\n"); }
         char msg[96]; snprintf(msg, sizeof msg, "Open %.64s", app);
-        asst_desk_hud_status(true, msg);
+        hud_act(msg);
         done = asst_desk_os_open_app(app, err, sizeof err);
         wait_ms = DESK_APP_SETTLE_MS;
         free(app);
@@ -477,7 +480,9 @@ bool asst_desktop_tts_wav(const char *text, ds4_buf *wav, char *err, size_t errn
     else snprintf(tmpdir, sizeof tmpdir, "/tmp");
     size_t nsamples = 0;
     char voice[96] = "";
+    pthread_mutex_lock(&g_tts_mu);
     int16_t *pcm = asst_tts(clean, tmpdir, &nsamples, voice, sizeof voice, err, errn);
+    pthread_mutex_unlock(&g_tts_mu);
     if (!pcm || !nsamples) { free(pcm); return false; }
     const uint32_t data_bytes = (uint32_t)(nsamples * 2);
     uint8_t hdr[44];

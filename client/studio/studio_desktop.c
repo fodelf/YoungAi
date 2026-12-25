@@ -3,6 +3,10 @@
  * 实时预览抓图、控件树、浮层标注、急停与本地语音播报(TTS WAV)。 */
 #include "studio_internal.h"
 #include "../assistant/asst_desktop.h"
+#include <errno.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 bool tr_desktop_path(const char *path) { return path && !strncmp(path, "/api/desktop/", 13); }
 
@@ -30,6 +34,45 @@ static void status_json(ds4_buf *out) {
     ds4_buf_puts(out, ",\"abort_reason\":"); ds4_json_escape(out, st.abort_reason);
     ds4_buf_puts(out, ",\"err\":"); ds4_json_escape(out, st.err);
     ds4_buf_putc(out, '}');
+}
+
+typedef struct { int fd; char *txt; } tts_job;
+static bool tts_send_all(int fd, const char *p, size_t n) {
+    while (n) {
+        ssize_t w = send(fd, p, n, MSG_NOSIGNAL);
+        if (w < 0) { if (errno == EINTR) continue; return false; }
+        p += (size_t)w; n -= (size_t)w;
+    }
+    return true;
+}
+static void *tts_worker(void *arg) {
+    tts_job *j = arg;
+    ds4_buf wav = {0}, body = {0}, hdr = {0};
+    char err[256] = "";
+    const bool ok = asst_desktop_tts_wav(j->txt, &wav, err, sizeof err);
+    if (ok) {
+        ds4_buf_printf(&hdr, "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: %zu\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", wav.len);
+        if (tts_send_all(j->fd, hdr.ptr, hdr.len) && wav.len) tts_send_all(j->fd, wav.ptr, wav.len);
+    } else {
+        jerr(&body, 500, err[0] ? err : "tts failed");
+        ds4_buf_printf(&hdr, "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: %zu\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", body.len);
+        if (tts_send_all(j->fd, hdr.ptr, hdr.len) && body.len) tts_send_all(j->fd, body.ptr, body.len);
+    }
+    ds4_buf_free(&wav); ds4_buf_free(&body); ds4_buf_free(&hdr);
+    close(j->fd); free(j->txt); free(j);
+    return NULL;
+}
+bool tr_desktop_takeover(int fd, const tr_req *rq) {
+    if (!rq || strcmp(rq->path, "/api/desktop/tts") || strcmp(rq->method, "POST")) return false;
+    char *txt = NULL;
+    if (!asst_jstr(rq->body ? rq->body : "{}", "text", &txt) || !txt || !txt[0]) { free(txt); return false; }
+    tts_job *j = malloc(sizeof *j);
+    if (!j) { free(txt); return false; }
+    j->fd = fd; j->txt = txt;
+    pthread_t th; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&th, &at, tts_worker, j) != 0) { pthread_attr_destroy(&at); free(txt); free(j); return false; }
+    pthread_attr_destroy(&at);
+    return true;
 }
 
 int tr_desktop_api(const tr_req *rq, ds4_buf *out, const char **ctype) {

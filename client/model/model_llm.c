@@ -121,7 +121,7 @@ static int llm_once(int port, const ds4_buf *body, const asst_llm_cb *cb, asst_l
     for (;;) {
         if (cb && cb->stop && cb->stop(cb->ud)) { o->stopped = true; break; }
         struct pollfd p = { fd, POLLIN, 0 };
-        const int pr = poll(&p, 1, 300);   /* 300 ms 一醒: 看停止键; 生成本身不受影响 */
+        const int pr = poll(&p, 1, 80);    /* 80 ms 一醒: 停止键/语音打断迅速生效, 生成本身不受影响 */
         if (pr < 0) { if (errno == EINTR) continue; break; }
         if (pr == 0) continue;
         const ssize_t n = recv(fd, buf, sizeof buf, 0);
