@@ -19,7 +19,9 @@ MODEL=/home/fodelf/ds4-main/gguf/qwen4/Qwen4-35B-A3B-1bit.gguf
 ZCHAIN=/home/fodelf/ds4-main/gguf/qwen4/Qwen4-35B-A3B-1bit-restore-engine
 CAL=/home/fodelf/ds4-main/gguf/qwen4/Qwen4-35B-A3B-1bit-posttrain-cal
 CORPUS=/home/fodelf/ds4-main/gguf/qwen4/corpus
-HOLD=/home/fodelf/qwen4_eval/stageB_v6/over_refusal_cal_hold_v6_think.jsonl
+HOLD_SRC=/home/fodelf/qwen4_eval/stageB_v6/over_refusal_cal_hold_v6_think.jsonl
+HOLD="$DATA_DIR/hold_v6_think.jsonl"
+[ -f "$HOLD" ] || cp "$HOLD_SRC" "$HOLD"
 V4=/home/fodelf/qwen4_eval/stageB_v4
 V7=/home/fodelf/qwen4_eval/stageB_v7
 
