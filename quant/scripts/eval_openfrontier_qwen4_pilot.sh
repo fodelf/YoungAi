@@ -40,7 +40,7 @@ restore_young_main() {
     stop_eval_srv
     log "=== Restoring /home/fodelf/young-main service ==="
     if ! pgrep -f "/home/fodelf/young-main/build/bin/young " >/dev/null 2>&1; then
-        DISP=$(ps aux | grep -oE "Xorg :[0-9]+" | head -n1 | awk '{print $2}'); DISP="${DISP:-:0}"
+        XNUM=$(ls /tmp/.X11-unix/ 2>/dev/null | sed -n 's/^X//p' | head -n1); DISP=":${XNUM:-0}"
         XAUTH=$(ps aux | grep Xorg | grep -oE "\-auth [^ ]+" | head -n1 | awk '{print $2}')
         ( cd /home/fodelf && DISPLAY="$DISP" XAUTHORITY="$XAUTH" nohup setsid /home/fodelf/young-main/build/bin/young \
             --host 0.0.0.0 --port 8000 --root /home/fodelf/young-main \
