@@ -206,7 +206,9 @@ static bool q4_layer_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t il,
 
     v41_tsave *keep = st->tsave;
     st->tsave = NULL;
+    const double t0 = pt_tick(c);
     bool ok = q4_layer_recompute(e, r, il, n);
+    const double t1 = pt_tick(c);
     if (ok && c->rccheck && il < c->layer_hi && r->save.hc_in[il + 1u]) {
         double ref = 0.0, d = 0.0;
         ok = Q4_CP(qb->g_hn, qb->hc_mid_state, (uint64_t)n * HCE * 4u) &&
@@ -230,6 +232,7 @@ static bool q4_layer_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t il,
                  ds4_gpu_bwd_swiglu_tensor(qb->g_sg, qb->g_su, qb->g_sh, q->sh_g, q->sh_u, (uint64_t)n * SFF, 0.0f) &&
                  Q4_MT(qb->g_xn, l->ffn_gate_shexp, E, SFF, qb->g_sg, 1) &&
                  Q4_MT(qb->g_xn, l->ffn_up_shexp, E, SFF, qb->g_su, 1);
+    const double t2 = pt_tick(c);
     if (ok) {
         if (!ql->exps_vq) {
             fprintf(stderr, "ds4: [ptrain] Qwen4 routed MoE backward requires VQ blob (L%u)\n", il);
@@ -249,6 +252,7 @@ static bool q4_layer_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t il,
                  Q4_MT(qb->g_xn, l->ffn_gate_inp, E, NE, qb->g_glog, 1);
         }
     }
+    const double t3 = pt_tick(c);
     if (ok) ok = q4_hc_pre_bwd(m, qb, r->ghc, qb->g_xn, qb->hc_mid_state, q->hn, qb->ffn_hc_mid_raw, q->hc_mix,
                                ql->hc_ffn_norm, ql->hc_ffn_w_down, ql->hc_ffn_w_up,
                                ql->hc_ffn_inj, qb->g_hc_inj, n, 1);
@@ -256,6 +260,7 @@ static bool q4_layer_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t il,
         ok = Q4_CP(r->hcap, r->ghc, (uint64_t)n * HCE * 4u);
 
     if (ok) ok = ds4_gpu_qwen4_bwd_hc_inject_tensor(qb->g_sub, qb->g_hc_inj, r->ghc, qb->attn_hc_inj, q->sub, HC, E, n);
+    const double t4 = pt_tick(c);
     if (ok) {
         if (((int)il + 1) % qc->full_interval != 0) {
             ok = Q4_MT(qb->g_o4096, ql->ssm_out, 4096u, E, qb->g_sub, 0) &&
@@ -288,6 +293,7 @@ static bool q4_layer_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t il,
                  Q4_MT(qb->g_xn, ql->v, E, 512u, qb->g_v, 1);
         }
     }
+    const double t5 = pt_tick(c);
     if (ok) ok = q4_hc_pre_bwd(m, qb, r->ghc, qb->g_xn, qb->hc_attn_in, qb->attn_hn, qb->attn_hc_mid_raw,
                                qb->attn_hc_mix, ql->hc_attn_norm, ql->hc_attn_w_down, ql->hc_attn_w_up,
                                ql->hc_attn_inj, qb->g_hc_inj, n, 1);
@@ -307,6 +313,13 @@ static bool q4_layer_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t il,
     }
     if (ok && r->hcap && !r->hcap_mid && r->hcap_layer == (int32_t)il)
         ok = Q4_CP(r->hcap, r->ghc, (uint64_t)n * HCE * 4u);
+    if (c->prof && ok) {
+        const double t6 = pt_tick(c);
+        r->tm[PT_TM_RECOMP] += t1 - t0;
+        r->tm[PT_TM_ROUTED] += t3 - t2;
+        r->tm[PT_TM_ATTN] += t5 - t4;
+        r->tm[PT_TM_LREST] += (t2 - t1) + (t4 - t3) + (t6 - t5);
+    }
     st->tsave = keep;
     if (!ok) fprintf(stderr, "ds4: [ptrain] Qwen4 L%u backward failed (n %u)\n", il, n);
     return ok;

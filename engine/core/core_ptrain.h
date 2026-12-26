@@ -80,7 +80,7 @@ typedef struct {
     int32_t dbg_layer;             /* ≥0 = 该层 ffn 半层反传逐步打梯度范数(第一题那几行, core_ptrain_layer.c pt_dbg), 定位哪一步把梯度算大; 缺省 -1 */
     uint32_t poison;               /* 1 = 毒值测试: 每层反传前把梯度暂存整块、状态第 n 行以后、本层窗口填 NaN, 哪层先出 NaN = 那层读了没写过的内存 */
     float lr, lr_b, clip, init_std; /* lr_b=0 沿用 lr；诊断双学习率时只改变 B 的更新。 */
-    float dec_boost;               /* dec_boost(>1 开启, 缺省 1 关): 仅训练期对 EOS/</think> 决策位放大损失与梯度权重, 评估保持 unweighted KL */
+    float dec_boost, hesit_kl;     /* dec_boost(>1 开启, 缺省 1 关); hesit_kl(>0 开启, 缺省 0 关, 不再对任何模型隐式硬编码): 仅训练期生效, 评估保持纯 KL */
 } pt_cfg;
 
 /* 一个教师上下文块(同一份 context 的题共一块): 教师序列 = 材料 + 空行 + 问题, 同块的题共享前 lcp 个 token(前缀快照的依据)。

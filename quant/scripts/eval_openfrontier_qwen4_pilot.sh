@@ -45,10 +45,10 @@ restore_young_main() {
         ( cd /home/fodelf && DISPLAY="$DISP" XAUTHORITY="$XAUTH" nohup setsid /home/fodelf/young-main/build/bin/young \
             --host 0.0.0.0 --port 8000 --root /home/fodelf/young-main \
             > /tmp/young-client.log 2>&1 < /dev/null & )
-        for i in $(seq 1 180); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:8001/v1/models || true)
+        for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:8000/ || true)
             if [ "$code" = "200" ]; then
-                log "young-main restored & healthy on :8001 (after ${i}s)"
+                log "young-main Studio restored & healthy on :8000 (after ${i}s)"
                 break
             fi
             sleep 1

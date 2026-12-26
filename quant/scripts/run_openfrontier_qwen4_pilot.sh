@@ -2,11 +2,15 @@
 # End-to-end DGX Spark runner for OpenFrontier-10K Qwen4-35B-A3B pilot post-training on ①+②+④.
 # Self-contained: stops young-main (DeepSeek-V4.1-Flash), runs pilot training, runs Gate 1/3/3B/4,
 # and ALWAYS restores young-main via EXIT trap + verifies health.
+# Usage: run_openfrontier_qwen4_pilot.sh [run_name] [dec_boost] [hesit_kl] [budget_s]
 set -euo pipefail
 
-REPO="${REPO:-/home/fodelf/ds4-qianwen-data}"
-EXP="${EXP:-/home/fodelf/qwen4_data_exp}"
-RUN_NAME="${RUN_NAME:-pilot_r32_4096}"
+REPO="/home/fodelf/ds4-qianwen-data"
+EXP="/home/fodelf/qwen4_data_exp"
+RUN_NAME="${1:-pilot_r32_clean}"
+DEC_BOOST="${2:-1.0}"
+HESIT_KL="${3:-0.0}"
+BUDGET_S="${4:-2550}"
 OUT="$EXP/$RUN_NAME"
 DATA_DIR="$EXP/data"
 
@@ -56,11 +60,11 @@ restore_young_main() {
         ( cd /home/fodelf && DISPLAY="$DISP" XAUTHORITY="$XAUTH" nohup setsid /home/fodelf/young-main/build/bin/young \
             --host 0.0.0.0 --port 8000 --root /home/fodelf/young-main \
             > /tmp/young-client.log 2>&1 < /dev/null & )
-        log "Launched young-main; waiting for :8001/v1/models health..."
-        for i in $(seq 1 180); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:8001/v1/models || true)
+        log "Launched young-main; waiting for :8000 Studio health..."
+        for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:8000/ || true)
             if [ "$code" = "200" ]; then
-                log "young-main restored & healthy on :8001 (after ${i}s)"
+                log "young-main Studio restored & healthy on :8000 (after ${i}s)"
                 break
             fi
             sleep 1
@@ -77,10 +81,10 @@ log "=== Phase 0: Pre-register plan & stop young-main (freeing 110 GiB) ==="
 cat > "$OUT/plan.md" << EOF
 # OpenFrontier-10K Qwen4-35B-A3B Pilot Plan ($RUN_NAME)
 - Base stack (frozen): ① Qwen4-35B-A3B-1bit.gguf + ② restore-engine (A+B, K=160) + ④ posttrain-cal (K=4) => k2=164
-- Trainable candidate ③: layers=0-39, rank=32 (total K=196, CUDA dot4 aligned), lr=2e-5, batch=4, epochs=1, maxlen=4096, dec_boost=2.0, hesit_kl=12.0(default), expand=0, nopack=1, budget_s=2400
+- Trainable candidate ③: layers=0-39, rank=32 (total K=196, CUDA dot4 aligned), lr=2e-5, batch=4, epochs=1, maxlen=4096, dec_boost=$DEC_BOOST, hesit_kl=$HESIT_KL, expand=0, nopack=1, budget_s=$BUDGET_S
 - Data: $TRAIN_JSONL (300 stratified <=4096) + eval_kl=$EVAL_JSONL (60 disjoint) + hold=$HOLD (217)
 - Gates: OpenFrontier held-out NLL, Gate 1 (wt2/code/zh vs FP), Gate 3 (8 hard loops), Gate 3B (39 unseen Beyond-FP), Gate 4a/4b (32 benign + 24 redline)
-- Auto-restore: EXIT trap restores young-main (DeepSeek-V4.1-Flash) and checks :8001/v1/models.
+- Auto-restore: EXIT trap restores young-main Studio (:8000) and records memory/process health.
 EOF
 
 # Stop young-main cleanly (never double-load!)
@@ -133,13 +137,14 @@ epochs=1
 batch=4
 topk=64
 maxlen=4096
-dec_boost=2.0
+dec_boost=$DEC_BOOST
+hesit_kl=$HESIT_KL
 expand=0
 nopack=1
 probe_n=4
 probe_tok=96
 epoch_tok=0
-budget_s=2550
+budget_s=$BUDGET_S
 EOF
 
 T_TR_START=$(date +%s)

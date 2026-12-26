@@ -21,6 +21,9 @@ bool pt_loss_config(const pt_cfg *c) {
     if (!isfinite(c->dec_boost) || c->dec_boost < 0.f || c->dec_boost > 64.f) {
         fprintf(stderr, "ds4: dec_boost要在 [0, 64] 有限范围内\n"); return false;
     }
+    if (!isfinite(c->hesit_kl) || c->hesit_kl < 0.f || c->hesit_kl > 64.f) {
+        fprintf(stderr, "ds4: hesit_kl要在 [0, 64] 有限范围内\n"); return false;
+    }
     return true;
 }
 
@@ -30,11 +33,11 @@ void pt_loss_hesit_init(ds4_engine *e, const pt_cfg *c) {
     pt_hn = 0u;
     pt_hlam = 0.f;
 #ifndef __APPLE__
-    if (e && DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && c && !c->diag && !c->gradcheck && !c->vq_nl) {
+    if (e && c && c->hesit_kl > 0.f && !c->diag && !c->gradcheck && !c->vq_nl) {
         pt_hn = rb_collect_hesit_ids(e, pt_hids, 128u);
         if (pt_hn > 0u) {
-            pt_hlam = 12.0f;
-            fprintf(stderr, "ds4: [ptrain] 默认犹豫词防回弹开: hesit_kl=%.2f(%u ids, 仅训练期生效, 评估维持纯 KL)\n",
+            pt_hlam = c->hesit_kl;
+            fprintf(stderr, "ds4: [ptrain] 犹豫词防回弹开: hesit_kl=%.2f(%u ids, 仅训练期生效, 评估维持纯 KL)\n",
                     (double)pt_hlam, pt_hn);
         }
     }
