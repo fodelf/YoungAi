@@ -12,7 +12,7 @@ DATA_DIR="$EXP/data"
 
 BIN_CLI="$REPO/build/bin/young-cli"
 BIN_SRV="$REPO/build/bin/young-server"
-AM=/home/fodelf/ds4-main/gguf-tools/bench/anchor_metrics
+AM="$REPO/build/quant/bench/anchor_metrics"
 PY=/home/fodelf/qwen4env/bin/python3
 
 MODEL=/home/fodelf/ds4-main/gguf/qwen4/Qwen4-35B-A3B-1bit.gguf
