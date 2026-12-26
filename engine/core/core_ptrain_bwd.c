@@ -37,7 +37,8 @@ bool pt_run_alloc(ds4_engine *e, const pt_cfg *c, pt_run *r) {
     const int k2i = v41_amp_adopt(&r->st, c->layer_lo, c->layer_hi);
     if (k2i < 0) { v41_state_free(&r->st); return false; }
     r->k2 = (uint32_t)k2i; K += r->k2; r->K = K;
-    if (r->k2) fprintf(stderr, "ds4: [ptrain] ② 带秩 %u 低秩件: 冻结在前 %u 行, ③ 秩 %u 叠在后面训(落盘只写 ③)\n", r->k2, r->k2, c->rank);
+    if (r->k2) fprintf(stderr, "ds4: [ptrain] 冻结基底低秩 %u 行(%s), ③ 秩 %u 叠在后面训(落盘只写 ③)\n",
+                       r->k2, g_ds4_v41_cal_dir ? "②+④" : "②", c->rank);
     bool ok = true;
     const uint64_t nel = (uint64_t)K * E, o2 = (uint64_t)r->k2 * E;   /* o2 = ② 那段的元素数 */
     float *buf = xmalloc((size_t)nel * 4);

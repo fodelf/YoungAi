@@ -282,7 +282,7 @@ uint32_t qwen4_clamp_chunk_for_mem(const ds4_model *m, uint32_t ck, uint32_t ctx
     const uint64_t gdn_b = n_lin * 32ull * 128ull * 128ull * 4ull * (mtp_on ? 2ull : 1ull);
     const uint64_t kv_b = (uint64_t)ctx * 22560ull;
     const bool has_sc = ds4_engine_v41_amp_dir() || ds4_engine_v41_posttrain_dir() || ds4_engine_v41_posttrain_cal_dir();
-    const uint64_t amp_b = has_sc ? ((uint64_t)DS4_N_LAYER * 192ull * (uint64_t)DS4_N_EMBD * 12ull) : 0ull;
+    const uint64_t amp_b = has_sc ? ((uint64_t)DS4_N_LAYER * 296ull * (uint64_t)DS4_N_EMBD * 12ull) : 0ull;
     const uint64_t fixed_b = model_b + gdn_b + kv_b + amp_b;
     const uint64_t rem = (ws > fixed_b) ? (ws - fixed_b) : 0ull;
     const uint64_t target = (rem * 3u) / 4u;

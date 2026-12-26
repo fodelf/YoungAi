@@ -101,7 +101,26 @@ static void pt_snap_free(pt_snap *sn) {
 static uint64_t g_pt_base_fnv;
 static void pt_base_fnv_init(void) {
     const char *dir = ds4_engine_v41_amp_dir();
-    g_pt_base_fnv = (dir && dir[0]) ? ds4_gr_dir_fnv(dir, DS4_N_LAYER, NULL) : DS4_GR_FNV_SEED;
+    uint64_t h = (dir && dir[0]) ? ds4_gr_dir_fnv(dir, DS4_N_LAYER, NULL) : DS4_GR_FNV_SEED;
+    const char *cal = ds4_engine_v41_posttrain_cal_dir();
+    if (cal && cal[0]) {
+        /* 叠挂 ④ 时教师是 ①+②+④，须把 ④ 的权重全字节混入键，避免误命中仅 ①+② 的旧缓存。 */
+        static const char *const kinds[3] = { "amp", "gr", "rb" };
+        unsigned char buf[65536];
+        h ^= 0x43414c34ull; h *= DS4_GR_FNV_PRIME;
+        for (unsigned il = 0; il < DS4_N_LAYER; il++) {
+            for (int kd = 0; kd < 3; kd++) {
+                char p[4200]; snprintf(p, sizeof p, "%s/%s_L%02u.bin", cal, kinds[kd], il);
+                FILE *f = fopen(p, "rb");
+                if (!f) continue;
+                size_t got;
+                while ((got = fread(buf, 1, sizeof buf, f)) > 0)
+                    for (size_t t = 0; t < got; t++) { h ^= buf[t]; h *= DS4_GR_FNV_PRIME; }
+                fclose(f);
+            }
+        }
+    }
+    g_pt_base_fnv = h;
 }
 static uint64_t pt_sample_key(const pt_sample *s, uint32_t K) {
     uint64_t h = 1469598103934665603ull;

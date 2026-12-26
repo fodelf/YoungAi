@@ -177,6 +177,21 @@ void test_v41_amp_stack3(void) {
     ds4_gpu_tensor_free(st.xn); ds4_gpu_tensor_free(st.y); st.xn = st.y = NULL;
     v41_amp_free(&st);
 
+    /* 叠挂 ②+④ 训练采纳: v41_amp_adopt 返回合并秩 k2+k4 并脱钩插件缓存 */
+    memset(&st, 0, sizeof st); st.cap_tok = n; st.n = n;
+    TEST_ASSERT(v41_amp_load(&st, d2, NULL, d4));
+    TEST_ASSERT(v41_amp_adopt(&st, 0, 0) == (int)(k2 + k4) && !st.amp_shared && st.ampK[0] == k2 + k4);
+    for (uint32_t i = 0; i < n * D; i++) acc[i] = (double)y0[i];
+    accum_cpu(x, A2, B2, n, D, k2, acc);
+    accum_cpu(x, A4, B4, n, D, k4, acc);
+    for (uint32_t i = 0; i < n * D; i++) ref[i] = test_v41_bf16r((float)acc[i]);
+    st.xn = test_v41_tensor(x, (uint64_t)n * D * 4);
+    st.y = test_v41_tensor(y0, (uint64_t)n * D * 4);
+    TEST_ASSERT(st.xn && st.y && v41_amp_apply(&st, 0) && test_v41_read(st.y, got, (uint64_t)n * D * 4));
+    test_v41_cmp("amp_adopt(②+④) y+=x(B2A2+B4A4)", got, ref, (uint64_t)n * D, 2e-3f, 1e-3f);
+    ds4_gpu_tensor_free(st.xn); ds4_gpu_tensor_free(st.y); st.xn = st.y = NULL;
+    v41_amp_free(&st);
+
     /* 错误指纹拒载 + 缓存按 cal_dir 切换失效 */
     memset(&st, 0, sizeof st); st.cap_tok = n; st.n = n;
     TEST_ASSERT(!v41_amp_load(&st, d2, d3, d4b));
