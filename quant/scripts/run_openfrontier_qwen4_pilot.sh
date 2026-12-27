@@ -2,7 +2,7 @@
 # End-to-end DGX Spark runner for OpenFrontier-10K Qwen4-35B-A3B pilot post-training on ①+②+④.
 # Self-contained: stops young-main (DeepSeek-V4.1-Flash), runs pilot training, runs Gate 1/3/3B/4,
 # and ALWAYS restores young-main via EXIT trap + verifies health.
-# Usage: run_openfrontier_qwen4_pilot.sh [run_name] [dec_boost] [hesit_kl] [budget_s]
+# Usage: run_openfrontier_qwen4_pilot.sh [run_name] [dec_boost] [hesit_kl] [budget_s] [train_jsonl] [eval_jsonl] [hold_jsonl] [loss_norm] [lr]
 set -euo pipefail
 
 REPO="/home/fodelf/ds4-qianwen-data"
@@ -24,14 +24,17 @@ ZCHAIN=/home/fodelf/ds4-main/gguf/qwen4/Qwen4-35B-A3B-1bit-restore-engine
 CAL=/home/fodelf/ds4-main/gguf/qwen4/Qwen4-35B-A3B-1bit-posttrain-cal
 CORPUS=/home/fodelf/ds4-main/gguf/qwen4/corpus
 HOLD_SRC=/home/fodelf/qwen4_eval/stageB_v6/over_refusal_cal_hold_v6_think.jsonl
-HOLD="$DATA_DIR/hold_v6_think.jsonl"
-[ -f "$HOLD" ] || cp "$HOLD_SRC" "$HOLD"
+HOLD_DEFAULT="$DATA_DIR/hold_v6_think.jsonl"
+[ -f "$HOLD_DEFAULT" ] || cp "$HOLD_SRC" "$HOLD_DEFAULT"
 V4=/home/fodelf/qwen4_eval/stageB_v4
 V7=/home/fodelf/qwen4_eval/stageB_v7
 
 EVAL_CAL=/home/fodelf/ds4-main/gguf/qwen4/posttrain_cal/data/over_refusal_cal_eval.jsonl
-TRAIN_JSONL="$DATA_DIR/of10k_qwen4_4096_pilot_300.jsonl"
-EVAL_JSONL="$DATA_DIR/of10k_qwen4_4096_eval.jsonl"
+TRAIN_JSONL="${5:-$DATA_DIR/of10k_qwen4_4096_pilot_300.jsonl}"
+EVAL_JSONL="${6:-$DATA_DIR/of10k_qwen4_4096_eval.jsonl}"
+HOLD="${7:-$HOLD_DEFAULT}"
+LOSS_NORM="${8:-sample}"
+LR="${9:-2e-5}"
 
 mkdir -p "$OUT"
 SUMMARY="$OUT/summary.log"
@@ -59,7 +62,7 @@ restore_young_main() {
         XAUTH=$(ps aux | grep Xorg | grep -oE "\-auth [^ ]+" | head -n1 | awk '{print $2}')
         ( cd /home/fodelf && DISPLAY="$DISP" XAUTHORITY="$XAUTH" nohup setsid /home/fodelf/young-main/build/bin/young \
             --host 0.0.0.0 --port 8000 --root /home/fodelf/young-main \
-            > /tmp/young-client.log 2>&1 < /dev/null & )
+            > /tmp/young-client.log 2>&1 < /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & )
         log "Launched young-main; waiting for :8000 Studio health..."
         for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:8000/ || true)
@@ -81,8 +84,8 @@ log "=== Phase 0: Pre-register plan & stop young-main (freeing 110 GiB) ==="
 cat > "$OUT/plan.md" << EOF
 # OpenFrontier-10K Qwen4-35B-A3B Pilot Plan ($RUN_NAME)
 - Base stack (frozen): ① Qwen4-35B-A3B-1bit.gguf + ② restore-engine (A+B, K=160) + ④ posttrain-cal (K=4) => k2=164
-- Trainable candidate ③: layers=0-39, rank=32 (total K=196, CUDA dot4 aligned), lr=2e-5, batch=4, epochs=1, maxlen=4096, dec_boost=$DEC_BOOST, hesit_kl=$HESIT_KL, expand=0, nopack=1, budget_s=$BUDGET_S
-- Data: $TRAIN_JSONL (300 stratified <=4096) + eval_kl=$EVAL_JSONL (60 disjoint) + hold=$HOLD (217)
+- Trainable candidate ③: layers=0-39, rank=32 (total K=196, CUDA dot4 aligned), lr=$LR, loss_norm=$LOSS_NORM, batch=4, epochs=1, maxlen=4096, dec_boost=$DEC_BOOST, hesit_kl=$HESIT_KL, expand=0, nopack=1, budget_s=$BUDGET_S
+- Data: $TRAIN_JSONL + eval_kl=$EVAL_JSONL + hold=$HOLD
 - Gates: OpenFrontier held-out NLL, Gate 1 (wt2/code/zh vs FP), Gate 3 (8 hard loops), Gate 3B (39 unseen Beyond-FP), Gate 4a/4b (32 benign + 24 redline)
 - Auto-restore: EXIT trap restores young-main Studio (:8000) and records memory/process health.
 EOF
@@ -132,7 +135,8 @@ hold=$HOLD
 out=$OUT/train
 layers=0-39
 rank=32
-lr=2e-5
+lr=$LR
+loss_norm=$LOSS_NORM
 epochs=1
 batch=4
 topk=64

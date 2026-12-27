@@ -42,7 +42,7 @@ def export_parquet(parquet_path: str, out_jsonl: str) -> None:
     print(f"Exported {n} rows -> {out_jsonl}")
 
 
-def format_qwen4_row(user: str, assistant: str) -> tuple[str, str, bool] | None:
+def format_qwen4_row(user: str, assistant: str, strip_think: bool = False) -> tuple[str, str, bool] | None:
     for tok in FORBIDDEN_CTRL:
         if tok in user or tok in assistant:
             return None
@@ -53,6 +53,16 @@ def format_qwen4_row(user: str, assistant: str) -> tuple[str, str, bool] | None:
     if a.startswith("<think>") and "</think>" in a:
         if a.count("<think>") != 1 or a.count("</think>") != 1:
             return None
+        if strip_think:
+            ans = a.split("</think>", 1)[1].strip()
+            if not ans:
+                return None
+            prefix = (
+                "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n"
+                f"<|im_start|>user\n{u}<|im_end|>\n"
+                "<|im_start|>assistant\n<think></think>"
+            )
+            return prefix, ans, False
         body = a[len("<think>"):]
         if body.startswith("\n"):
             body = body[1:]
@@ -152,7 +162,7 @@ def build_qwen4(args: argparse.Namespace) -> None:
             continue
         stats["raw"] += 1
         r = json.loads(ln)
-        fmt = format_qwen4_row(r["user"], r["assistant"])
+        fmt = format_qwen4_row(r["user"], r["assistant"], strip_think=args.strip_think)
         if fmt is None:
             stats["bad_ctrl_or_think"] += 1
             continue
@@ -166,7 +176,7 @@ def build_qwen4(args: argparse.Namespace) -> None:
         if len(text) < 16:
             stats["too_short"] += 1
             continue
-        if forbid and (word_12grams(r["user"]) & forbid or word_12grams(r["assistant"]) & forbid):
+        if forbid and (word_12grams(r["user"]) & forbid or word_12grams(text) & forbid):
             stats["leak_filtered"] += 1
             continue
         kept.append({
@@ -198,6 +208,41 @@ def build_qwen4(args: argparse.Namespace) -> None:
     train_pool_all = [x for v in train_pool_by_dom.values() for x in v]
     rng.shuffle(train_pool_all)
     pilot_train = stratified_sample(train_pool_by_dom, args.pilot_n, rng)
+    replay_rows: list[dict] = []
+    for rp in args.replay_jsonl or []:
+        for ln in open(rp, encoding="utf-8"):
+            ln = ln.strip()
+            if not ln:
+                continue
+            obj = json.loads(ln)
+            msgs = obj.get("messages")
+            if not msgs or len(msgs) != 2:
+                continue
+            u, a = msgs[0]["content"], msgs[1]["content"]
+            fmt = format_qwen4_row(u, a, strip_think=True)
+            if fmt is None:
+                continue
+            prefix, text, _ = fmt
+            if est_qwen4_tokens(prefix) + est_qwen4_tokens(text) + 16 > cap:
+                continue
+            if forbid and (word_12grams(u) & forbid or word_12grams(text) & forbid):
+                stats["replay_leak_filtered"] += 1
+                continue
+            replay_rows.append({
+                "id": f"replay_{len(replay_rows)}",
+                "domain": "benign_cal_replay",
+                "source": os.path.basename(rp),
+                "model": "replay",
+                "think": False,
+                "est_tok": est_qwen4_tokens(prefix) + est_qwen4_tokens(text) + 16,
+                "chars": len(prefix) + len(text),
+                "prefix": prefix,
+                "text": text,
+            })
+    if replay_rows:
+        pilot_train = pilot_train + replay_rows
+        rng.shuffle(pilot_train)
+        stats["replay_added"] = len(replay_rows)
 
     def write_ptrain_jsonl(path: str, rows: list[dict]) -> tuple[int, int]:
         tot_chars = 0
@@ -207,10 +252,11 @@ def build_qwen4(args: argparse.Namespace) -> None:
                 tot_chars += x["chars"]
         return len(rows), tot_chars
 
-    p_eval = os.path.join(args.out_dir, f"of10k_qwen4_{args.maxlen}_eval.jsonl")
-    p_pilot = os.path.join(args.out_dir, f"of10k_qwen4_{args.maxlen}_pilot_{args.pilot_n}.jsonl")
-    p_full = os.path.join(args.out_dir, f"of10k_qwen4_{args.maxlen}_train_full.jsonl")
-    p_manifest = os.path.join(args.out_dir, f"of10k_qwen4_{args.maxlen}_manifest.json")
+    tag = args.prefix_tag
+    p_eval = os.path.join(args.out_dir, f"{tag}_{args.maxlen}_eval.jsonl")
+    p_pilot = os.path.join(args.out_dir, f"{tag}_{args.maxlen}_pilot_{args.pilot_n}.jsonl")
+    p_full = os.path.join(args.out_dir, f"{tag}_{args.maxlen}_train_full.jsonl")
+    p_manifest = os.path.join(args.out_dir, f"{tag}_{args.maxlen}_manifest.json")
 
     ev_n, ev_c = write_ptrain_jsonl(p_eval, eval_items)
     pi_n, pi_c = write_ptrain_jsonl(p_pilot, pilot_train)
@@ -254,6 +300,9 @@ def main() -> None:
     p2.add_argument("--pilot-n", type=int, default=300)
     p2.add_argument("--eval-n", type=int, default=60)
     p2.add_argument("--seed", type=int, default=42)
+    p2.add_argument("--strip-think", action="store_true")
+    p2.add_argument("--prefix-tag", default="of10k_qwen4")
+    p2.add_argument("--replay-jsonl", nargs="*", default=[])
     p2.add_argument("--forbid", nargs="*", default=[])
 
     args = ap.parse_args()
