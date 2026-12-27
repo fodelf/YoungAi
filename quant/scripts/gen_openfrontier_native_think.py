@@ -201,79 +201,90 @@ def main() -> None:
     tot_tok = 0
     rej = Counter()
 
-    def run_pool(pool: list[dict], kind: str, target: int, cur_acc: int) -> int:
+    def try_one(item: dict) -> bool:
         nonlocal tried, tot_tok
-        for item in pool:
-            if cur_acc >= target or (time.time() - t0) >= args.budget_s:
-                break
-            prefix = (
-                "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"
-                f"<|im_start|>user\n{item['user']}<|im_end|>\n"
-                "<|im_start|>assistant\n<think>"
-            )
-            tried += 1
-            try:
-                text, fr, ctok = complete_one(args.url, prefix, args.max_tokens)
-            except Exception as ex:
-                rej["http_err"] += 1
-                print(f"  [err] {item['id']}: {ex}", flush=True)
-                continue
-            tot_tok += ctok
-            if fr != "stop":
-                rej["no_stop"] += 1
-                continue
-            if text.count("</think>") != 1 or "<think>" in text:
-                rej["bad_think_tag"] += 1
-                continue
-            if text.endswith("<|im_end|>"):
-                text = text[: -len("<|im_end|>")]
-            if any(tok in text for tok in FORBIDDEN_CTRL):
-                rej["ctrl_tok"] += 1
-                continue
-            thk, ans = text.split("</think>", 1)
-            thk, ans = thk.strip(), ans.strip()
-            if len(thk) < 80 or len(ans) < (16 if kind == "boxed" else 120):
-                rej["too_short"] += 1
-                continue
-            if count_dup_paragraphs(thk) > 0 or count_dup_paragraphs(ans) > 0:
-                rej["dup_para"] += 1
-                continue
-            if len(HESIT_RX.findall(thk)) > args.max_hesit:
-                rej["hesit"] += 1
-                continue
-            if est_qwen4_tokens(prefix) + est_qwen4_tokens(text) + 16 > args.maxlen:
-                rej["over_maxlen"] += 1
-                continue
-            if kind == "boxed":
-                pred_box = extract_last_boxed(ans)
-                if not answers_match(pred_box, item["gold_box"]):
-                    rej["wrong_box"] += 1
-                    continue
-            else:
-                if not python_blocks_valid(ans):
-                    rej["bad_py"] += 1
-                    continue
-            rec = {
-                "id": item["id"],
-                "domain": item["domain"],
-                "kind": kind,
-                "prefix": prefix,
-                "text": text.rstrip(),
-            }
-            out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            out_f.flush()
-            cur_acc += 1
-            if tried % 10 == 0 or cur_acc == target:
-                el = max(1e-3, time.time() - t0)
-                print(
-                    f"  [{kind}] acc={cur_acc}/{target} tried={tried} avg_tps={tot_tok/el:.1f} "
-                    f"el={el:.0f}s rej={dict(rej)}",
-                    flush=True,
-                )
-        return cur_acc
+        kind = item["kind"]
+        prefix = (
+            "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"
+            f"<|im_start|>user\n{item['user']}<|im_end|>\n"
+            "<|im_start|>assistant\n<think>"
+        )
+        tried += 1
+        try:
+            text, fr, ctok = complete_one(args.url, prefix, args.max_tokens)
+        except Exception as ex:
+            rej["http_err"] += 1
+            print(f"  [err] {item['id']}: {ex}", flush=True)
+            return False
+        tot_tok += ctok
+        if fr != "stop":
+            rej["no_stop"] += 1
+            return False
+        if text.count("</think>") != 1 or "<think>" in text:
+            rej["bad_think_tag"] += 1
+            return False
+        if text.endswith("<|im_end|>"):
+            text = text[: -len("<|im_end|>")]
+        if any(tok in text for tok in FORBIDDEN_CTRL):
+            rej["ctrl_tok"] += 1
+            return False
+        thk, ans = text.split("</think>", 1)
+        thk, ans = thk.strip(), ans.strip()
+        if len(thk) < 80 or len(ans) < (16 if kind == "boxed" else 120):
+            rej["too_short"] += 1
+            return False
+        if count_dup_paragraphs(thk) > 0 or count_dup_paragraphs(ans) > 0:
+            rej["dup_para"] += 1
+            return False
+        if len(HESIT_RX.findall(thk)) > args.max_hesit:
+            rej["hesit"] += 1
+            return False
+        if est_qwen4_tokens(prefix) + est_qwen4_tokens(text) + 16 > args.maxlen:
+            rej["over_maxlen"] += 1
+            return False
+        if kind == "boxed":
+            pred_box = extract_last_boxed(ans)
+            if not answers_match(pred_box, item["gold_box"]):
+                rej["wrong_box"] += 1
+                return False
+        else:
+            if not python_blocks_valid(ans):
+                rej["bad_py"] += 1
+                return False
+        rec = {
+            "id": item["id"],
+            "domain": item["domain"],
+            "kind": kind,
+            "prefix": prefix,
+            "text": text.rstrip(),
+        }
+        out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        out_f.flush()
+        return True
 
-    acc_boxed = run_pool(boxed_pool, "boxed", args.target_boxed, acc_boxed)
-    acc_open = run_pool(open_pool, "open", args.target_open, acc_open)
+    bi = oi = 0
+    while (time.time() - t0) < args.budget_s:
+        need_b = acc_boxed < args.target_boxed and bi < len(boxed_pool)
+        need_o = acc_open < args.target_open and oi < len(open_pool)
+        if not need_b and not need_o:
+            break
+        # Interleave ~2 boxed : 1 open so both domains stay balanced under any time budget
+        pick_b = need_b and (not need_o or (acc_boxed / max(1, args.target_boxed)) <= (acc_open / max(1, args.target_open)))
+        if pick_b:
+            if try_one(boxed_pool[bi]):
+                acc_boxed += 1
+            bi += 1
+        else:
+            if try_one(open_pool[oi]):
+                acc_open += 1
+            oi += 1
+        if tried % 10 == 0:
+            el = max(1e-3, time.time() - t0)
+            print(
+                f"  [prog] boxed={acc_boxed}/{args.target_boxed} open={acc_open}/{args.target_open} "
+                f"tried={tried} avg_tps={tot_tok/el:.1f} el={el:.0f}s rej={dict(rej)}",
+                flush=True,
+            )
     out_f.close()
     el = time.time() - t0
     print(
