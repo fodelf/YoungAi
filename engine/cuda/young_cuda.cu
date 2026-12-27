@@ -130,6 +130,7 @@
 #include "cuda_qwen4_moe.inc.cu"
 #include "cuda_qwen4_bwd_hc.inc.cu"
 #include "cuda_qwen4_bwd_ple.inc.cu"
+#include "cuda_qwen4_bwd_gdn_chunk.inc.cu"
 #include "cuda_qwen4_bwd_gdn.inc.cu"
 #include "cuda_qwen4_bwd_attn.inc.cu"
 #include "cuda_qwen4_bwd_moe.inc.cu"

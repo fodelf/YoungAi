@@ -175,6 +175,26 @@ bool qwen4_attn_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_qwen4
 bool qwen4_moe_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_layer_weights *l,
                          const ds4_qwen4_layer_weights *ql, uint32_t il,
                          const ds4_gpu_tensor *frozen_sel, ds4_gpu_tensor *sh_o_save);
+typedef struct ds4_qwen4_act_cache {
+    uint32_t layer_lo, layer_hi, valid_n;
+    ds4_gpu_tensor *sub[DS4_MAX_LAYER];      /* [cap, E] bf16 */
+    ds4_gpu_tensor *y[DS4_MAX_LAYER];        /* [cap, E] f32 */
+    ds4_gpu_tensor *rw[DS4_MAX_LAYER];       /* [cap, K] f32 */
+    ds4_gpu_tensor *sh_g[DS4_MAX_LAYER];     /* [cap, SFF] bf16 */
+    ds4_gpu_tensor *sh_u[DS4_MAX_LAYER];     /* [cap, SFF] bf16 */
+    ds4_gpu_tensor *sh_s[DS4_MAX_LAYER];     /* [cap, 1] bf16 */
+    ds4_gpu_tensor *sh_o[DS4_MAX_LAYER];     /* [cap, E] bf16 */
+    ds4_gpu_tensor *gdn_qkv[DS4_MAX_LAYER];  /* [cap, 8192] bf16 */
+    ds4_gpu_tensor *gdn_z[DS4_MAX_LAYER];    /* [cap, 4096] bf16 */
+    ds4_gpu_tensor *gdn_a[DS4_MAX_LAYER];    /* [cap, 32] bf16 */
+    ds4_gpu_tensor *gdn_b[DS4_MAX_LAYER];    /* [cap, 32] bf16 */
+    ds4_gpu_tensor *qsa_qg[DS4_MAX_LAYER];   /* [cap, 8192] bf16 */
+    ds4_gpu_tensor *qsa_k[DS4_MAX_LAYER];    /* [cap, 512] bf16 */
+    ds4_gpu_tensor *qsa_v[DS4_MAX_LAYER];    /* [cap, 512] bf16 */
+} ds4_qwen4_act_cache;
+
+bool qwen4_act_cache_save_attn(const ds4_v41_state *st, uint32_t il, int is_full);
+bool qwen4_act_cache_save_moe(const ds4_v41_state *st, uint32_t il);
 bool qwen4_mtp_alloc(ds4_v41_state *st, int dev_sample);
 void qwen4_mtp_free(ds4_v41_state *st);
 bool qwen4_mtp_prefill_chunk(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_t n);

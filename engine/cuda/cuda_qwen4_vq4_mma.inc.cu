@@ -269,14 +269,14 @@ q4_vq4_mma_gu_kernel(__nv_bfloat16 *dAe, const uint8_t *blob, const q4_vq4_item 
     }
 }
 
-/* Down projection W2 @ dAe -> FP32 dOa (grid = (max_items, OUT / 64), block = 256, smem = 48 KB). */
+/* Down projection W2 @ dAe -> FP32 dOa (grid = (max_items, OUT / m_per_blk), block = 256, smem = 48 KB). */
 __global__ static void __launch_bounds__(256, 2)
 q4_vq4_mma_dn_kernel(float *dOa, const uint8_t *blob, const q4_vq4_item *items,
                      const uint32_t *d_n_items, const __nv_bfloat16 *dAe,
-                     const float *gr_all, uint32_t MID, uint32_t OUT) {
+                     const float *gr_all, uint32_t MID, uint32_t OUT, uint32_t m_per_blk) {
     if (blockIdx.x >= *d_n_items) return;
     const q4_vq4_item it = items[blockIdx.x];
-    const uint32_t m0 = blockIdx.y * 64u, tid = threadIdx.x, warp = tid >> 5, lane = tid & 31u;
+    const uint32_t m_base = blockIdx.y * m_per_blk, tid = threadIdx.x, warp = tid >> 5, lane = tid & 31u;
     const uint32_t wm = warp >> 1, wn = warp & 1u;
 
     const q4_vq4_mat md = q4_vq4_open(blob, it.e, 2, OUT, MID, gr_all ? gr_all + (size_t)it.e * OUT : NULL);
@@ -289,27 +289,61 @@ q4_vq4_mma_dn_kernel(float *dOa, const uint8_t *blob, const q4_vq4_item *items,
     q4_vq4_cb_to_bf16(sCb, md.cb, md.nc, tid);
     __syncthreads();
 
+    if (m_per_blk >= 128u) {
+        for (uint32_t mb = 0u; mb < m_per_blk; mb += 128u) {
+            const uint32_t m0 = m_base + mb, m1 = m0 + 64u;
+            float acc0[4][4] = {{0}}, acc1[4][4] = {{0}};
+            for (uint32_t k0 = 0; k0 < MID; k0 += 64u) {
+                q4_vq4_load_b_tile(sB, dAe, it.o0, it.nt, MID, k0, tid);
+                q4_vq4_load_a_tile(sA, sCb, md, m0, k0 >> 2, tid);
+                __syncthreads();
+                q4_vq4_mma_step(acc0, sA, sB, wm, wn, lane);
+                __syncthreads();
+                q4_vq4_load_a_tile(sA, sCb, md, m1, k0 >> 2, tid);
+                __syncthreads();
+                q4_vq4_mma_step(acc1, sA, sB, wm, wn, lane);
+                __syncthreads();
+            }
+            #pragma unroll
+            for (uint32_t r2 = 0; r2 < 2u; r2++) {
+                const uint32_t row0 = m0 + wm * 16u + (lane >> 2) + r2 * 8u;
+                const uint32_t row1 = m1 + wm * 16u + (lane >> 2) + r2 * 8u;
+                const float g0 = __half2float(md.gr[row0]) * (md.gov ? md.gov[row0] : 1.0f);
+                const float g1 = __half2float(md.gr[row1]) * (md.gov ? md.gov[row1] : 1.0f);
+                #pragma unroll
+                for (uint32_t f = 0; f < 4u; f++) {
+                    #pragma unroll
+                    for (uint32_t e = 0; e < 2u; e++) {
+                        const uint32_t n = wn * 32u + f * 8u + (lane & 3u) * 2u + e;
+                        if (n < it.nt) {
+                            dOa[(uint64_t)(it.o0 + n) * OUT + row0] = acc0[f][r2 * 2u + e] * g0;
+                            dOa[(uint64_t)(it.o0 + n) * OUT + row1] = acc1[f][r2 * 2u + e] * g1;
+                        }
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     float acc[4][4] = {{0}};
     for (uint32_t k0 = 0; k0 < MID; k0 += 64u) {
         q4_vq4_load_b_tile(sB, dAe, it.o0, it.nt, MID, k0, tid);
-        q4_vq4_load_a_tile(sA, sCb, md, m0, k0 >> 2, tid);
+        q4_vq4_load_a_tile(sA, sCb, md, m_base, k0 >> 2, tid);
         __syncthreads();
         q4_vq4_mma_step(acc, sA, sB, wm, wn, lane);
         __syncthreads();
     }
-
     #pragma unroll
     for (uint32_t r2 = 0; r2 < 2u; r2++) {
-        const uint32_t m = m0 + wm * 16u + (lane >> 2) + r2 * 8u;
+        const uint32_t m = m_base + wm * 16u + (lane >> 2) + r2 * 8u;
         const float g = __half2float(md.gr[m]) * (md.gov ? md.gov[m] : 1.0f);
         #pragma unroll
         for (uint32_t f = 0; f < 4u; f++) {
             #pragma unroll
             for (uint32_t e = 0; e < 2u; e++) {
                 const uint32_t n = wn * 32u + f * 8u + (lane & 3u) * 2u + e;
-                if (n < it.nt) {
-                    dOa[(uint64_t)(it.o0 + n) * OUT + m] = acc[f][r2 * 2u + e] * g;
-                }
+                if (n < it.nt) dOa[(uint64_t)(it.o0 + n) * OUT + m] = acc[f][r2 * 2u + e] * g;
             }
         }
     }

@@ -378,8 +378,9 @@ int ds4_gpu_qwen4_routed_moe_vq4_tensor(ds4_gpu_tensor *out, const void *model_m
         q4_vq4_gather_x_bf16_kernel<<<npair, 256u, 0, cs>>>(dXa, (const float *)x->ptr, dlist, dnv, k_used, IN);
         q4_vq4_mma_gu_kernel<<<dim3(max_items, MID >> 6), 256u, 49152u, cs>>>(
             dAe, blob, ditems, dnv + 1u, dXa, IN, MID);
-        q4_vq4_mma_dn_kernel<<<dim3(max_items, OUT >> 6), 256u, 49152u, cs>>>(
-            g_vqp.ys, blob, ditems, dnv + 1u, dAe, gr_all, MID, OUT);
+        const uint32_t dn_mb = ((OUT & 255u) == 0u) ? 256u : (((OUT & 127u) == 0u) ? 128u : 64u);
+        q4_vq4_mma_dn_kernel<<<dim3(max_items, OUT / dn_mb), 256u, 49152u, cs>>>(
+            g_vqp.ys, blob, ditems, dnv + 1u, dAe, gr_all, MID, OUT, dn_mb);
         q4_vq4_red_tokens_kernel<<<n_tok, 256u, 0, cs>>>((float *)out->ptr, g_vqp.ys, g_vqp.inv, (const float *)w->ptr, n_tok, k_used, OUT);
         if (!cuda_ok(cudaGetLastError(), "q4 vq4 mma pf")) { g_vqp_last_tok = 0; return 0; }
         g_vqp_last_tok = n_tok; g_vqp_last_used = k_used; g_vqp_last_out = OUT;

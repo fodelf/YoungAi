@@ -198,7 +198,7 @@ bool qwen4_moe_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_layer_
     }
     if (!q4_proj(q->sh_o, m, l->ffn_down_shexp, q->sh_h, n, 1)) return false;
     if (sh_o_save && !ds4_gpu_tensor_copy(sh_o_save, 0, q->sh_o, 0, (uint64_t)n * E * 4u)) return false;
-    if (n <= DS4_V41_GEMV_MAX_TOK && !sh_o_save && ql->ffn_gate_shexp_gate->type == DS4_TENSOR_BF16 && (E % 256u) == 0u) {
+    if (n <= DS4_V41_GEMV_MAX_TOK && !sh_o_save && !st->tsave && ql->ffn_gate_shexp_gate->type == DS4_TENSOR_BF16 && (E % 256u) == 0u) {
         if (!ds4_gpu_qwen4_shexp_gate_add_bf16_tensor(st->y, q->sh_o, m->map, m->size,
                                                       ql->ffn_gate_shexp_gate->abs_offset,
                                                       st->xn, E, n))
@@ -239,6 +239,7 @@ bool qwen4_forward_body(ds4_engine *e, ds4_v41_state *st) {
         !ds4_gpu_v41_row_select_tensor(st->x, st->vimg->embd, st->vrows, n, E))
         return false;
     if (!ds4_gpu_v41_expand_hc_tensor(st->hc, st->x, E, HC, n)) return false;
+    if (st->tsave && !st->tsave->replay && st->tsave->q4c) st->tsave->q4c->valid_n = 0;
 
     for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
         const ds4_layer_weights *l = &w->layer[il];
@@ -254,12 +255,16 @@ bool qwen4_forward_body(ds4_engine *e, ds4_v41_state *st) {
         }
         if (!qwen4_hc_pre_fwd(m, st, ql->hc_attn_norm, ql->hc_attn_w_down, ql->hc_attn_w_up, ql->hc_attn_inj, NULL))
             return false;
-        if (((int)il + 1) % c->full_interval != 0) {
+        const int is_full = (((int)il + 1) % c->full_interval == 0);
+        if (!is_full) {
             if (!qwen4_gdn_layer_fwd(m, st, ql, il)) return false;
         } else {
             const ds4_gpu_tensor *ft = (st->tsave && st->tsave->replay) ? st->tsave->idx[il] : NULL;
             if (!qwen4_attn_layer_fwd(m, st, ql, il, ft)) return false;
         }
+        if (st->tsave && st->tsave->save_act && !st->tsave->replay && st->tsave->q4c &&
+            !qwen4_act_cache_save_attn(st, il, is_full))
+            return false;
         if (!ds4_gpu_qwen4_hc_inject_tensor(st->hc, q->hc_inj, q->sub, HC, E, n)) return false;
         if (st->tsave && st->tsave->hpert && st->tsave->hpert_layer == (int32_t)il && st->tsave->hpert_mid &&
             !ds4_gpu_bwd_axpy_tensor(st->hc, st->tsave->hpert, st->tsave->hpert_eps, (uint64_t)n * HC * E))
@@ -270,8 +275,13 @@ bool qwen4_forward_body(ds4_engine *e, ds4_v41_state *st) {
         const ds4_gpu_tensor *fs = (st->tsave && st->tsave->replay) ? st->tsave->sel[il] : NULL;
         if (!qwen4_moe_layer_fwd(m, st, l, ql, il, fs, NULL)) return false;
         if (st->stop_early) return true;
+        if (st->tsave && st->tsave->save_act && !st->tsave->replay && st->tsave->q4c &&
+            !qwen4_act_cache_save_moe(st, il))
+            return false;
         if (!ds4_gpu_qwen4_hc_inject_tensor(st->hc, q->hc_inj, st->y, HC, E, n)) return false;
     }
+    if (st->tsave && st->tsave->save_act && !st->tsave->replay && st->tsave->q4c)
+        st->tsave->q4c->valid_n = n;
 
     if (q->mtp_active && n <= DS4_MTP_MAX_BLOCK + 1u) {
         if (!ds4_gpu_tensor_copy(q->mtp_hc_main, 0, st->hc, 0, (uint64_t)n * (uint64_t)c->n_hc * E * 4u))

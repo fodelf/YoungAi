@@ -59,6 +59,8 @@ typedef struct {
                                               * (只给 pt_hccheck 用; NULL = 不动) */
     int replay;                               /* 1 = 冻结选择前向: 路由与 indexer 的选择照上面存的(基准前向那份), 只重算连续量。
                                               * 只给梯度检查用: 让有限差分只量反传覆盖的那部分(选择当常量), 不吃离散翻转的跳变 */
+    struct ds4_qwen4_act_cache *q4c;          /* Qwen4 高内存前向激活缓存(按可用内存动态开启, 免反传重算); NULL = 走低内存重算 */
+    int save_act;                             /* 1 = 本趟训练前向把逐层激活写入 q4c(评估/重放为 0) */
 } v41_tsave;
 
 struct ds4_qwen4_state;

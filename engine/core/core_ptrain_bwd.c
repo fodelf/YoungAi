@@ -216,7 +216,10 @@ bool pt_step_sample(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample *
     const uint64_t ringb = (uint64_t)DS4_N_SWA * DS4_N_HEAD_DIM * 4;
     if (pfx) for (uint32_t il = 0; il < DS4_N_LAYER; il++)   /* 环头快照: 尾窗前向末尾的环提交会把它盖成尾窗末 128 键, 逐层重算前还原(core_ptrain_layer.c) */
         if (r->ring_snap[il] && !ds4_gpu_tensor_copy(r->ring_snap[il], 0, st->win[il], 0, ringb)) return false;
-    if (!v41_forward(e, st, s->sids + pfx, n)) return false;
+    r->save.save_act = (grad && !c->poison) ? 1 : 0;
+    const bool fwd_ok = v41_forward(e, st, s->sids + pfx, n);
+    r->save.save_act = 0;
+    if (!fwd_ok) return false;
     if (pfx) for (uint32_t il = 0; il < DS4_N_LAYER; il++)   /* 提交完的环头另存: 反传重算会把它还原成前缀那份, 反传完拷回来, 下一段才能接力 */
         if (r->ring_post[il] && !ds4_gpu_tensor_copy(r->ring_post[il], 0, st->win[il], 0, ringb)) return false;
     const double q1 = pt_tick(c);

@@ -97,6 +97,163 @@ __global__ static void q4_bwd_qsa_attn_kernel(float *g_q, float *g_gate, float *
     g_q[oo] = gq_acc;
 }
 
+/* GQA-shared warp-shuffle QSA backward (8 Q heads per KV head, HD=256): 8x fewer KV reads & atomics,
+ * zero cross-warp barriers during dot reductions. Generic q4_bwd_qsa_attn_kernel handles other geometries. */
+__global__ static void q4_bwd_qsa_gqa8_kernel(float *g_q, float *g_gate, float *g_k, float *g_v,
+                                              const float *g_out, const float *q,
+                                              const __nv_bfloat16 *kc, const __nv_bfloat16 *vc,
+                                              const float *gate, const int32_t *topk, uint32_t pos0,
+                                              uint32_t n_head, uint32_t n_kv,
+                                              uint32_t ratio, uint32_t ng_budget) {
+    const uint32_t kvh = blockIdx.x, t = blockIdx.y;
+    const uint32_t tid = threadIdx.x, warp = tid >> 5, lane = tid & 31u;
+    const uint32_t h = kvh * 8u + warp, pos = pos0 + t;
+    const uint32_t ng_comp = (pos + 1u) / ratio, tail_s = ng_comp * ratio;
+    const bool sparse = ng_comp > ng_budget;
+    const uint32_t nkeys = sparse ? (ng_budget * ratio + (pos + 1u - tail_s)) : (pos + 1u);
+    const int32_t *gt = sparse ? (topk + (uint64_t)t * ng_budget) : NULL;
+
+    const uint64_t oo = ((uint64_t)t * n_head + h) * 256u + lane * 8u;
+    const float4 q0 = *(const float4 *)(q + oo), q1 = *(const float4 *)(q + oo + 4u);
+    const float qv[8] = { q0.x, q0.y, q0.z, q0.w, q1.x, q1.y, q1.z, q1.w };
+    const float scale = 0.0625f;
+
+    __shared__ __nv_bfloat16 ks[8][256], vs[8][256];
+    __shared__ float sQ[8][256], sGa[8][256];
+    __shared__ float s_ds[8][8], s_p[8][8];
+    __shared__ uint32_t s_kp[8];
+
+    float m = -INFINITY, l = 0.0f, acc[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    for (uint32_t base = 0u; base < nkeys; base += 8u) {
+        const uint32_t nt = (nkeys - base < 8u) ? (nkeys - base) : 8u;
+        if (warp < nt) {
+            uint32_t idx = base + warp;
+            uint32_t kp = sparse ? (idx < ng_budget * ratio ? ((uint32_t)gt[idx / ratio] * ratio + (idx % ratio))
+                                                            : (tail_s + (idx - ng_budget * ratio)))
+                                 : idx;
+            const uint64_t ko = ((uint64_t)kp * n_kv + kvh) * 256u + lane * 8u;
+            *(uint4 *)&ks[warp][lane * 8u] = *(const uint4 *)(kc + ko);
+            *(uint4 *)&vs[warp][lane * 8u] = *(const uint4 *)(vc + ko);
+        }
+        __syncthreads();
+        for (uint32_t u = 0u; u < nt; u++) {
+            const uint4 kv4 = *(const uint4 *)&ks[u][lane * 8u];
+            const uint4 vv4 = *(const uint4 *)&vs[u][lane * 8u];
+            __nv_bfloat162 kb[4], vb[4];
+            memcpy(kb, &kv4, 16); memcpy(vb, &vv4, 16);
+            float dot = 0.0f;
+            #pragma unroll
+            for (int i = 0; i < 4; i++) {
+                const float2 kf = __bfloat1622float2(kb[i]);
+                dot += qv[2 * i] * kf.x + qv[2 * i + 1] * kf.y;
+            }
+            const float s = q4_fast_warp_sum(dot) * scale;
+            const float mn = fmaxf(m, s), al = expf(m - mn), w = expf(s - mn);
+            m = mn; l = l * al + w;
+            #pragma unroll
+            for (int i = 0; i < 4; i++) {
+                const float2 vf = __bfloat1622float2(vb[i]);
+                acc[2 * i] = acc[2 * i] * al + w * vf.x;
+                acc[2 * i + 1] = acc[2 * i + 1] * al + w * vf.y;
+            }
+        }
+        __syncthreads();
+    }
+
+    const float4 go0 = *(const float4 *)(g_out + oo), go1 = *(const float4 *)(g_out + oo + 4u);
+    const float4 gt0 = *(const float4 *)(gate + oo), gt1 = *(const float4 *)(gate + oo + 4u);
+    const float go[8] = { go0.x, go0.y, go0.z, go0.w, go1.x, go1.y, go1.z, go1.w };
+    const float gv[8] = { gt0.x, gt0.y, gt0.z, gt0.w, gt1.x, gt1.y, gt1.z, gt1.w };
+    float ga[8], gg[8], dsum = 0.0f;
+    const float inv_l = 1.0f / l;
+    #pragma unroll
+    for (int i = 0; i < 8; i++) {
+        const float ad = acc[i] * inv_l;
+        const float sig = 1.0f / (1.0f + expf(-gv[i]));
+        gg[i] = go[i] * ad * sig * (1.0f - sig);
+        ga[i] = go[i] * v41_bf16r(sig);
+        dsum += ga[i] * ad;
+    }
+    *(float4 *)(g_gate + oo) = make_float4(gg[0], gg[1], gg[2], gg[3]);
+    *(float4 *)(g_gate + oo + 4u) = make_float4(gg[4], gg[5], gg[6], gg[7]);
+    const float D_val = q4_fast_warp_sum(dsum);
+
+    *(float4 *)&sQ[warp][lane * 8u] = make_float4(qv[0], qv[1], qv[2], qv[3]);
+    *(float4 *)&sQ[warp][lane * 8u + 4u] = make_float4(qv[4], qv[5], qv[6], qv[7]);
+    *(float4 *)&sGa[warp][lane * 8u] = make_float4(ga[0], ga[1], ga[2], ga[3]);
+    *(float4 *)&sGa[warp][lane * 8u + 4u] = make_float4(ga[4], ga[5], ga[6], ga[7]);
+    __syncthreads();
+
+    float gq[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    const uint32_t nblk = (nkeys + 7u) >> 3;
+    const uint32_t rot = (nblk > 1u) ? ((t * 17u + kvh * 7u) % nblk) : 0u;
+    for (uint32_t bi = 0u; bi < nblk; bi++) {
+        const uint32_t base = ((bi + rot) % nblk) * 8u;
+        const uint32_t nt = (nkeys - base < 8u) ? (nkeys - base) : 8u;
+        if (warp < nt) {
+            uint32_t idx = base + warp;
+            uint32_t kp = sparse ? (idx < ng_budget * ratio ? ((uint32_t)gt[idx / ratio] * ratio + (idx % ratio))
+                                                            : (tail_s + (idx - ng_budget * ratio)))
+                                 : idx;
+            if (lane == 0u) s_kp[warp] = kp;
+            const uint64_t ko = ((uint64_t)kp * n_kv + kvh) * 256u + lane * 8u;
+            *(uint4 *)&ks[warp][lane * 8u] = *(const uint4 *)(kc + ko);
+            *(uint4 *)&vs[warp][lane * 8u] = *(const uint4 *)(vc + ko);
+        }
+        __syncthreads();
+        for (uint32_t u = 0u; u < nt; u++) {
+            const uint4 kv4 = *(const uint4 *)&ks[u][lane * 8u];
+            const uint4 vv4 = *(const uint4 *)&vs[u][lane * 8u];
+            __nv_bfloat162 kb[4], vb[4];
+            memcpy(kb, &kv4, 16); memcpy(vb, &vv4, 16);
+            float dot_k = 0.0f, dot_v = 0.0f;
+            float kf_a[8];
+            #pragma unroll
+            for (int i = 0; i < 4; i++) {
+                const float2 kf = __bfloat1622float2(kb[i]);
+                const float2 vf = __bfloat1622float2(vb[i]);
+                kf_a[2 * i] = kf.x; kf_a[2 * i + 1] = kf.y;
+                dot_k += qv[2 * i] * kf.x + qv[2 * i + 1] * kf.y;
+                dot_v += ga[2 * i] * vf.x + ga[2 * i + 1] * vf.y;
+            }
+            const float s = q4_fast_warp_sum(dot_k) * scale;
+            const float p = expf(s - m) * inv_l;
+            const float ds = p * (q4_fast_warp_sum(dot_v) - D_val) * scale;
+            #pragma unroll
+            for (int i = 0; i < 8; i++) gq[i] += ds * kf_a[i];
+            if (lane == 0u) { s_ds[u][warp] = ds; s_p[u][warp] = p; }
+        }
+        __syncthreads();
+        if (warp < nt) {
+            const uint32_t kp = s_kp[warp];
+            if (kp >= pos0) {
+                float wmax = 0.0f;
+                #pragma unroll
+                for (uint32_t w = 0u; w < 8u; w++)
+                    wmax = fmaxf(wmax, fmaxf(fabsf(s_ds[warp][w]), s_p[warp][w]));
+                if (wmax > 0.0f) {
+                    const uint64_t kpo_row = ((uint64_t)(kp - pos0) * n_kv + kvh) * 256u;
+                    #pragma unroll
+                    for (uint32_t i = 0u; i < 8u; i++) {
+                        const uint32_t d = lane + i * 32u;
+                        float sk = 0.0f, sv = 0.0f;
+                        #pragma unroll
+                        for (uint32_t w = 0u; w < 8u; w++) {
+                            sk += s_ds[warp][w] * sQ[w][d];
+                            sv += s_p[warp][w]  * sGa[w][d];
+                        }
+                        if (sk != 0.0f) atomicAdd(g_k + kpo_row + d, sk);
+                        if (sv != 0.0f) atomicAdd(g_v + kpo_row + d, sv);
+                    }
+                }
+            }
+        }
+        __syncthreads();
+    }
+    *(float4 *)(g_q + oo) = make_float4(gq[0], gq[1], gq[2], gq[3]);
+    *(float4 *)(g_q + oo + 4u) = make_float4(gq[4], gq[5], gq[6], gq[7]);
+}
+
 int ds4_gpu_qwen4_bwd_qsa_attn_tensor(ds4_gpu_tensor *g_q, ds4_gpu_tensor *g_gate,
                                       ds4_gpu_tensor *g_k, ds4_gpu_tensor *g_v,
                                       const ds4_gpu_tensor *g_out, const ds4_gpu_tensor *q,
@@ -109,11 +266,19 @@ int ds4_gpu_qwen4_bwd_qsa_attn_tensor(ds4_gpu_tensor *g_q, ds4_gpu_tensor *g_gat
     const uint64_t kv_bytes = (uint64_t)n_tok * n_kv * head_dim * 4u;
     if (!cuda_ok(cudaMemsetAsync(g_k->ptr, 0, kv_bytes, g_cur_stream), "q4 bwd qsa zero k") ||
         !cuda_ok(cudaMemsetAsync(g_v->ptr, 0, kv_bytes, g_cur_stream), "q4 bwd qsa zero v")) return 0;
-    q4_bwd_qsa_attn_kernel<<<dim3(n_head, n_tok), head_dim, 0, g_cur_stream>>>(
-        (float *)g_q->ptr, (float *)g_gate->ptr, (float *)g_k->ptr, (float *)g_v->ptr,
-        (const float *)g_out->ptr, (const float *)q->ptr, (const __nv_bfloat16 *)kc->ptr,
-        (const __nv_bfloat16 *)vc->ptr, (const float *)gate->ptr, (const int32_t *)topk->ptr,
-        pos0, n_head, n_kv, head_dim, ratio, ng_budget);
+    if (head_dim == 256u && n_kv > 0u && n_head == n_kv * 8u) {
+        q4_bwd_qsa_gqa8_kernel<<<dim3(n_kv, n_tok), 256u, 0, g_cur_stream>>>(
+            (float *)g_q->ptr, (float *)g_gate->ptr, (float *)g_k->ptr, (float *)g_v->ptr,
+            (const float *)g_out->ptr, (const float *)q->ptr, (const __nv_bfloat16 *)kc->ptr,
+            (const __nv_bfloat16 *)vc->ptr, (const float *)gate->ptr, (const int32_t *)topk->ptr,
+            pos0, n_head, n_kv, ratio, ng_budget);
+    } else {
+        q4_bwd_qsa_attn_kernel<<<dim3(n_head, n_tok), head_dim, 0, g_cur_stream>>>(
+            (float *)g_q->ptr, (float *)g_gate->ptr, (float *)g_k->ptr, (float *)g_v->ptr,
+            (const float *)g_out->ptr, (const float *)q->ptr, (const __nv_bfloat16 *)kc->ptr,
+            (const __nv_bfloat16 *)vc->ptr, (const float *)gate->ptr, (const int32_t *)topk->ptr,
+            pos0, n_head, n_kv, head_dim, ratio, ng_budget);
+    }
     return cuda_ok(cudaGetLastError(), "q4 bwd qsa attn");
 }
 
