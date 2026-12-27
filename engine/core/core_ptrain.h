@@ -79,7 +79,7 @@ typedef struct {
     uint32_t nopack;               /* 1 = 训练/评估不合批(一题一题过, 10-02 之前的路; 只作对照) */
     int32_t dbg_layer;             /* ≥0 = 该层 ffn 半层反传逐步打梯度范数(第一题那几行, core_ptrain_layer.c pt_dbg), 定位哪一步把梯度算大; 缺省 -1 */
     uint32_t poison;               /* 1 = 毒值测试: 每层反传前把梯度暂存整块、状态第 n 行以后、本层窗口填 NaN, 哪层先出 NaN = 那层读了没写过的内存 */
-    float lr, lr_b, clip, init_std; /* lr_b=0 沿用 lr；诊断双学习率时只改变 B 的更新。 */
+    float lr, lr_b, lr_min, clip, init_std; uint32_t warmup; /* lr_b=0 沿用 lr; warmup/lr_min=0 保持恒定学习率 */
     float dec_boost, hesit_kl;     /* dec_boost(>1 开启, 缺省 1 关); hesit_kl(>0 开启, 缺省 0 关, 不再对任何模型隐式硬编码): 仅训练期生效, 评估保持纯 KL */
 } pt_cfg;
 
@@ -222,7 +222,17 @@ typedef struct {
     ds4_gpu_tensor *hcap; int32_t hcap_layer; int hcap_mid;   /* hc 边界检查: 反传经过第 hcap_layer 层时把该层入口(mid=1: 中段)梯度抄进 hcap */
     pt_pack pk;                     /* 合批(多层模式才开; 梯度检查/重算对拍/hc 检查仍走单题路, pk.nb = 0) */
     ds4_gpu_tensor *vg_dw, *vg_slot[DS4_MAX_LAYER];   /* V 步(core_ptrain_vstep.c): 按组梯度缓冲 + 每层"专家 → 槽"表(NULL = 该层不收); 逐层反传前设给 ds4_gpu_bwd_moe_vgrad */
+    uint32_t total_steps;                             /* 余弦退火总步数估计(warmup/lr_min 启用时由 core_ptrain.c 填入) */
 } pt_run;
+static inline float pt_lr_at(const pt_cfg *c, const pt_run *r, uint32_t step, float base) {
+    if (!c->warmup && c->lr_min <= 0.f) return base;
+    if (c->warmup && step <= c->warmup) return base * (float)step / (float)c->warmup;
+    if (c->lr_min <= 0.f || r->total_steps <= c->warmup) return base;
+    double t = (double)(step - c->warmup) / (double)(r->total_steps - c->warmup);
+    if (t > 1.0) t = 1.0;
+    const float lo = c->lr_min < base ? c->lr_min : base;
+    return lo + (base - lo) * (float)(0.5 * (1.0 + cos(3.14159265358979323846 * t)));
+}
 /* 这道题能不能进训练/评估(教师给了表、不超批态行数; 长样本在 ctxlen 内走前缀形态): 与 pt_step_sample 的跳过条件同一个。
  * 前缀形态只许 one-hot 或原文段(raw): 它们的表每行都是"整篇前缀下的分布"(one-hot / 整篇打的 FP 表, core_ptrain_fp.c), 窄窗的部署态教师表不是(data.c pt_add_sample 的 lim)。
  * 10-26 实撞: 只认 sft 时, 挂 FP 教师的 v3 趟 503 段原文里长于 maxlen 的全被跳过 —— 步 10 批 KL 0.0000 梯度 0, 1.9 s/步, "训练前 64 题 0.0000"。 */

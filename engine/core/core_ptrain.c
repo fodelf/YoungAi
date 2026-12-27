@@ -254,9 +254,10 @@ bool pt_opt_step(const pt_cfg *c, pt_run *r, uint32_t step, double *gnorm, int *
     }
     const double gn = sqrt(ss);
     const float gs = (c->clip > 0.f && gn > c->clip) ? (float)(c->clip / gn) : 1.0f;
+    const float lra = pt_lr_at(c, r, step, c->lr), lrb = pt_lr_at(c, r, step, c->lr_b > 0.f ? c->lr_b : c->lr);
     for (uint32_t il = c->layer_lo; il <= c->layer_hi; il++)
-        if (!ds4_gpu_bwd_adam_tensor(r->st.ampA[il], r->gA[il], r->mA[il], r->vA[il], (uint64_t)r->K * DS4_N_EMBD, c->lr, 0.9f, 0.999f, 1e-8f, gs, step) ||
-            !ds4_gpu_bwd_adam_tensor(r->st.ampB[il], r->gB[il], r->mB[il], r->vB[il], (uint64_t)r->K * DS4_N_EMBD, c->lr_b > 0.f ? c->lr_b : c->lr, 0.9f, 0.999f, 1e-8f, gs, step)) return false;
+        if (!ds4_gpu_bwd_adam_tensor(r->st.ampA[il], r->gA[il], r->mA[il], r->vA[il], (uint64_t)r->K * DS4_N_EMBD, lra, 0.9f, 0.999f, 1e-8f, gs, step) ||
+            !ds4_gpu_bwd_adam_tensor(r->st.ampB[il], r->gB[il], r->mB[il], r->vB[il], (uint64_t)r->K * DS4_N_EMBD, lrb, 0.9f, 0.999f, 1e-8f, gs, step)) return false;
     *gnorm = gn; *clipped = gs < 1.f;
     return true;
 }
@@ -384,6 +385,7 @@ int ds4_engine_ptrain(ds4_engine *e, const char *spec) {
     for (uint32_t i = 0; i < ntr; i++) rows_all += (uint64_t)d.s[ord[i]].sn;
     fprintf(stderr, "ds4: [ptrain] 训练料 %u 题共 %llu 行(含提示)%s", ntr, (unsigned long long)rows_all, c.epoch_tok ? "" : ", 一轮 = 全量过一遍\n");
     if (c.epoch_tok) fprintf(stderr, "; 每轮 token 预算 %u ⇒ 约 %.1f 轮过一遍, 轮末\"留出 KL 较上轮降\"比的是相邻切片\n", c.epoch_tok, (double)rows_all / (double)c.epoch_tok);
+    r.total_steps = c.epoch_tok && ntr && rows_all ? (uint32_t)((double)c.epoch_tok * (double)c.epochs / ((double)rows_all / (double)ntr * (double)c.batch) + 0.5) : ((ntr + c.batch - 1u) / c.batch) * c.epochs;
     uint32_t cur = ntr;   /* 打乱序的游标: 到头就重新打乱 */
     uint64_t qall = 0;    /* 开训以来过了多少题(算覆盖了几遍) */
     t0 = now_sec();
