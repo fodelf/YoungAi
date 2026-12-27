@@ -180,10 +180,10 @@ static bool pt_fd_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample
     return ok;
 }
 /* 第 il 层放大器 A 沿本路梯度方向的有限差分比值(ε = 0.1 / 0.3 两档; 同 pt_gradcheck 的冻结选择前向) */
-static bool pt_fd_ratio(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample *s, int pack, uint32_t il, ds4_gpu_tensor *D, double rt[2], double *gnorm) {
+static bool pt_fd_ratio(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample *s, int pack, uint32_t il, ds4_gpu_tensor *D, double rt[3], double *gnorm) {
     const uint64_t nel = (uint64_t)r->K * DS4_N_EMBD;
-    const double norm = 1.0 / ((double)s->m * (double)c->batch);
-    const float eps[2] = { 1e-1f, 3e-1f };
+    const double norm = pt_loss_scale(c, r, s->m - pt_loss_offset(r, s, NULL));
+    const float eps[3] = { 1e-2f, 1e-1f, 3e-1f };
     double l0 = 0, ss = 0;
     pt_grad_zero(c, r);
     bool ok = pt_fd_run(e, c, r, s, pack, 1, &l0) && ds4_gpu_bwd_sumsq_tensor(r->gA[il], nel, &ss);
@@ -191,7 +191,7 @@ static bool pt_fd_ratio(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_samp
     if (!ok || *gnorm <= 0) return false;
     ok = ds4_gpu_tensor_fill_f32(D, 0.f, nel) && ds4_gpu_bwd_axpy_tensor(D, r->gA[il], (float)(1.0 / *gnorm), nel);
     r->save.replay = 1;
-    for (int q = 0; ok && q < 2; q++) {
+    for (int q = 0; ok && q < 3; q++) {
         double lp = 0, lm = 0;
         ok = ds4_gpu_bwd_axpy_tensor(r->st.ampA[il], D, eps[q], nel) && pt_fd_run(e, c, r, s, pack, 0, &lp) &&
              ds4_gpu_bwd_axpy_tensor(r->st.ampA[il], D, -2.f * eps[q], nel) && pt_fd_run(e, c, r, s, pack, 0, &lm) &&
@@ -219,9 +219,9 @@ bool pt_pack_check(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d) 
                 if (u->eval || !pt_runnable(r, u) || d->ch[u->chunk].hold) continue;
                 if (!t || abs((int)u->sn - (int)want[w]) < abs((int)t->sn - (int)want[w])) t = u;
             }
-            double rt[2], gn = 0;
+            double rt[3], gn = 0;
             ok = t && pt_fd_ratio(e, c, r, t, 0, 8u, D, rt, &gn);
-            if (ok) fprintf(stderr, "ds4: [packcheck 普查] 单题路 %u 行(答案 %u): L08 有限差分/反传 = %.4f(ε=0.1) %.4f(ε=0.3), |反传| %.4g\n", t->sn, t->m, rt[0], rt[1], gn);
+            if (ok) fprintf(stderr, "ds4: [packcheck 普查] 单题路 %u 行(答案 %u): L08 有限差分/反传 = %.4f(ε=0.01) %.4f(ε=0.1) %.4f(ε=0.3), |反传| %.4g\n", t->sn, t->m, rt[0], rt[1], rt[2], gn);
         }
         if (D) ds4_gpu_tensor_free(D);
         return ok;
@@ -268,11 +268,12 @@ bool pt_pack_check(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data *d) 
     static const uint32_t ls[] = { 39, 20, 8, 2 };
     bool pass2 = ok;
     for (size_t q = 0; ok && q < sizeof ls / sizeof ls[0]; q++) {
-        double rt[2], gn = 0;
+        double rt[3], gn = 0;
         ok = pt_fd_ratio(e, c, r, s, 1, ls[q], D, rt, &gn);
-        const double best = fabs(rt[0] - 1.0) < fabs(rt[1] - 1.0) ? rt[0] : rt[1];
+        double best = rt[0];
+        for (int k = 1; k < 3; k++) if (fabs(rt[k] - 1.0) < fabs(best - 1.0)) best = rt[k];
         if (!(best >= 0.8 && best <= 1.25)) pass2 = false;
-        if (ok) fprintf(stderr, "ds4: [packcheck ②有限差分] 一包两份 L%02u: 比值 %.4f(ε=0.1) %.4f(ε=0.3), |反传| %.4g\n", ls[q], rt[0], rt[1], gn);
+        if (ok) fprintf(stderr, "ds4: [packcheck ②有限差分] 一包两份 L%02u: 比值 %.4f(ε=0.01) %.4f(ε=0.1) %.4f(ε=0.3), |反传| %.4g\n", ls[q], rt[0], rt[1], rt[2], gn);
     }
     if (D) ds4_gpu_tensor_free(D);
     fprintf(stderr, "ds4: [packcheck] %s(①结构 %s, ②有限差分 %s: 两档里较好的比值须在 [0.8, 1.25])\n", ok && pass1 && pass2 ? "过" : "★没过★",

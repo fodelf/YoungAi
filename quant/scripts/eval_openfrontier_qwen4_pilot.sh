@@ -42,9 +42,19 @@ restore_young_main() {
     if ! pgrep -f "/home/fodelf/young-main/build/bin/young " >/dev/null 2>&1; then
         XNUM=$(ls /tmp/.X11-unix/ 2>/dev/null | sed -n 's/^X//p' | head -n1); DISP=":${XNUM:-0}"
         XAUTH=$(ps aux | grep Xorg | grep -oE "\-auth [^ ]+" | head -n1 | awk '{print $2}')
-        ( cd /home/fodelf && DISPLAY="$DISP" XAUTHORITY="$XAUTH" nohup setsid /home/fodelf/young-main/build/bin/young \
-            --host 0.0.0.0 --port 8000 --root /home/fodelf/young-main \
-            > /tmp/young-client.log 2>&1 < /dev/null & )
+        python3 - "$DISP" "$XAUTH" << 'PYEOF'
+import os, subprocess, sys
+env = os.environ.copy()
+env["DISPLAY"] = sys.argv[1]
+if sys.argv[2]:
+    env["XAUTHORITY"] = sys.argv[2]
+with open(os.devnull, "rb") as devnull, open("/tmp/young-client.log", "wb") as logf:
+    subprocess.Popen(
+        ["/home/fodelf/young-main/build/bin/young", "--host", "0.0.0.0", "--port", "8000", "--root", "/home/fodelf/young-main"],
+        cwd="/home/fodelf", env=env, stdin=devnull, stdout=logf, stderr=subprocess.STDOUT,
+        start_new_session=True, close_fds=True,
+    )
+PYEOF
         for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:8000/ || true)
             if [ "$code" = "200" ]; then

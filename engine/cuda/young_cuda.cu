@@ -78,6 +78,7 @@
 #include "cuda_v41_fp4_planar.inc.cu"   /* fp4x32 权重的平面副本(single.md §2.6 A 路); 在 v41_4 之前(被它的 GEMV 调) */
 #include "cuda_v41_4.inc.cu"   /* V4.1 解码小批融合核(fp4x32 GEMV / VQ 即乘 / 缩放舍入 / argmax) */
 #include "cuda_v41_sample.inc.cu"   /* 设备采样核(2026-09-28): 温度/top-k/top-p/min-p + 投机拒绝采样, 替掉图末尾的 argmax */
+#include "cuda_v41_q4k_cache.inc.cu"   /* 逐层与跨层持久 q4_K -> bf16 权重缓存(训练用, 推理零开销) */
 #include "cuda_v41_q4k.inc.cu"   /* 骨架 q4_K(2026-09-19 的 100 GB 配方): 解码 GEMV / 预填解量化 / 嵌入取行; 在 v41_4 之后(用它的 v41_bf16r 与 V41_GEMV_* 常量) */
 #include "cuda_v41_q4k_mma.inc.cu"   /* 合批 9~16 行的 q4_K 张量核乘法(2026-10-10): 借 q4k 的块常量与 v41_bf16r */
 #include "cuda_vq_probe.inc.cu"    /* VQ 解码核的两个看门狗(--v41-prof 才跑); 在 v41_4 之后、vq_decode 之前 */

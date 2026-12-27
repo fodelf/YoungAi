@@ -32,7 +32,7 @@ static uint64_t pt_eraw_rowb(void) {
 }
 
 bool pt_pack_alloc(const pt_cfg *c, pt_run *r) {
-    (void)c;
+    if (r->st.q4) return qwen4_pack_alloc(c, r);
     pt_pack *pk = &r->pk; ds4_v41_state *B = &r->st;
     const ds4_v41_cfg *v = &g_ds4_v41;
     const uint64_t cap = B->cap_tok;
@@ -60,6 +60,7 @@ bool pt_pack_alloc(const pt_cfg *c, pt_run *r) {
 }
 
 void pt_pack_free(pt_run *r) {
+    if (r->st.q4) { qwen4_pack_free(r); return; }
     pt_pack *pk = &r->pk;
     for (uint32_t i = 0; pk->rq && i < PT_PACK_MAX; i++) {
         ds4_v41_state *m = &pk->rq[i];
@@ -172,6 +173,7 @@ static bool pt_pack_forward(ds4_engine *e, pt_run *r) {
 }
 
 bool pt_pack_step(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample *const *ss, uint32_t nb, int grad, double *loss_each, uint32_t *ntok_each) {
+    if (r->st.q4) return qwen4_pack_step(e, c, r, ss, nb, grad, loss_each, ntok_each);
     pt_pack *pk = &r->pk; ds4_v41_state *B = &r->st;
     const ds4_model *mdl = &e->model;
     const uint32_t E = DS4_N_EMBD, HC = DS4_N_HC;

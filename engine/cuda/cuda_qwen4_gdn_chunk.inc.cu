@@ -194,6 +194,83 @@ __global__ static void q4_gdn_chunk_recur_kernel(float *S_state, float *dVnew, f
     }
 }
 
+/* Forward inter-chunk recurrence that snapshots entering state S_ckpt[ch] (8 col_blocks x 32 heads, S0=0). */
+__global__ static void q4_gdn_chunk_recur_ckpt_kernel(float *S_ckpt, float *dVnew, float *dOinter,
+                                                      const float *dW, const float *dU, const float *dQ,
+                                                      const float *dKdec, const float *dG,
+                                                      uint32_t n_tok, uint32_t n_chunks) {
+    const uint32_t cb = blockIdx.x, h = blockIdx.y, col0 = cb * 16u;
+    const uint32_t tid = threadIdx.x, rr = tid >> 4, cc = tid & 15u;
+    __shared__ __align__(16) float sS[128][20];
+    __shared__ float sM[Q4_GDN_BT][129], sC[Q4_GDN_BT][17], sG[Q4_GDN_BT];
+    for (uint32_t k = 0u; k < 16u; k++) sS[rr + k * 8u][cc] = 0.0f;
+    __syncthreads();
+
+    const uint32_t r_w = tid >> 2, c_w = tid & 3u;
+    for (uint32_t ch = 0u; ch < n_chunks; ch++) {
+        const uint32_t t0 = ch * Q4_GDN_BT;
+        const uint32_t L = (n_tok - t0 < Q4_GDN_BT) ? (n_tok - t0) : Q4_GDN_BT;
+        float *Sc = S_ckpt + ((uint64_t)ch * 32u + h) * 16384u;
+        for (uint32_t k = 0u; k < 16u; k++) {
+            const uint32_t i = rr + k * 8u;
+            Sc[i * 128u + col0 + cc] = sS[i][cc];
+        }
+        if (tid < L) sG[tid] = dG[((uint64_t)h * n_chunks + ch) * Q4_GDN_BT + tid];
+
+        for (uint32_t r = 0u; r < L; r++) sM[r][tid] = dW[((uint64_t)h * n_tok + (t0 + r)) * 128u + tid];
+        __syncthreads();
+        if (r_w < L) {
+            const uint32_t cc4 = c_w * 4u;
+            float ws0 = 0.0f, ws1 = 0.0f, ws2 = 0.0f, ws3 = 0.0f;
+            #pragma unroll 4
+            for (uint32_t i = 0u; i < 128u; i++) {
+                const float mv = sM[r_w][i];
+                const float4 sv = *(const float4 *)&sS[i][cc4];
+                ws0 += mv * sv.x; ws1 += mv * sv.y; ws2 += mv * sv.z; ws3 += mv * sv.w;
+            }
+            const uint64_t off = ((uint64_t)h * n_tok + (t0 + r_w)) * 128u + col0 + cc4;
+            const float4 uv = *(const float4 *)(dU + off);
+            const float4 vn = make_float4(uv.x - ws0, uv.y - ws1, uv.z - ws2, uv.w - ws3);
+            sC[r_w][cc4] = vn.x; sC[r_w][cc4 + 1u] = vn.y; sC[r_w][cc4 + 2u] = vn.z; sC[r_w][cc4 + 3u] = vn.w;
+            *(float4 *)(dVnew + off) = vn;
+        }
+        __syncthreads();
+
+        for (uint32_t r = 0u; r < L; r++) sM[r][tid] = dQ[((uint64_t)h * n_tok + (t0 + r)) * 128u + tid];
+        __syncthreads();
+        if (r_w < L) {
+            const uint32_t cc4 = c_w * 4u;
+            float qs0 = 0.0f, qs1 = 0.0f, qs2 = 0.0f, qs3 = 0.0f;
+            #pragma unroll 4
+            for (uint32_t i = 0u; i < 128u; i++) {
+                const float mv = sM[r_w][i];
+                const float4 sv = *(const float4 *)&sS[i][cc4];
+                qs0 += mv * sv.x; qs1 += mv * sv.y; qs2 += mv * sv.z; qs3 += mv * sv.w;
+            }
+            const float eg = expf(sG[r_w]);
+            const uint64_t off = ((uint64_t)h * n_tok + (t0 + r_w)) * 128u + col0 + cc4;
+            *(float4 *)(dOinter + off) = make_float4(eg * qs0, eg * qs1, eg * qs2, eg * qs3);
+        }
+        __syncthreads();
+
+        for (uint32_t r = 0u; r < L; r++) sM[r][tid] = dKdec[((uint64_t)h * n_tok + (t0 + r)) * 128u + tid];
+        __syncthreads();
+        const float gdec = expf(sG[L - 1u]);
+        for (uint32_t k = 0u; k < 16u; k += 4u) {
+            const uint32_t i0 = rr + k * 8u, i1 = i0 + 8u, i2 = i0 + 16u, i3 = i0 + 24u;
+            float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+            #pragma unroll 4
+            for (uint32_t r = 0u; r < L; r++) {
+                const float v = sC[r][cc];
+                a0 += sM[r][i0] * v; a1 += sM[r][i1] * v; a2 += sM[r][i2] * v; a3 += sM[r][i3] * v;
+            }
+            sS[i0][cc] = gdec * sS[i0][cc] + a0; sS[i1][cc] = gdec * sS[i1][cc] + a1;
+            sS[i2][cc] = gdec * sS[i2][cc] + a2; sS[i3][cc] = gdec * sS[i3][cc] + a3;
+        }
+        __syncthreads();
+    }
+}
+
 /* Kernel 3: Intra-chunk causal output + RMSNorm + SiLU(z) gate (1 chunk x 1 head). */
 __global__ static void q4_gdn_chunk_out_kernel(float *out, const float *dQ, const float *dVnew,
                                                const float *dOinter, const float *dG, const float *qkv_c,

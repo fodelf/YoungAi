@@ -129,7 +129,7 @@ bool pt_cfg_load(pt_cfg *c, const char *path) {
     if (!c->rank || c->topk < 1 || c->topk > 128 || !c->batch || c->maxlen < 16) { fprintf(stderr, "ds4: --ptrain rank/topk(1..128)/batch/maxlen 不合法\n"); return false; }
     if (c->ctxlen && c->ctxlen < c->maxlen) { fprintf(stderr, "ds4: --ptrain ctxlen %u 小于 maxlen %u(ctxlen 是样本上限, 尾窗 = maxlen)\n", c->ctxlen, c->maxlen); return false; }
     if (c->teacher_fp[0] && c->sample_n) { fprintf(stderr, "ds4: --ptrain teacher=fp: 与 sample_n 不能同开: 步 2 的教师是部署态自己当场打分, 两种教师不能混一趟\n"); return false; }
-    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4) { c->nopack = 1; if (c->ctxlen > c->maxlen) { fprintf(stderr, "ds4: Qwen4 training requires ctxlen <= maxlen\n"); return false; } } return pt_loss_config(c);
+    if (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && c->ctxlen > c->maxlen) { fprintf(stderr, "ds4: Qwen4 training requires ctxlen <= maxlen\n"); return false; } return pt_loss_config(c);
 }
 
 /* 块: 同一份材料一块(名字 = 材料的 FNV, 教师前缀只预填一次); 保持料共一块(hold); 不带材料的普通题共一块(sft); 原文段共一块(text) */

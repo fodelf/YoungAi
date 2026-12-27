@@ -107,8 +107,9 @@ q4_vq4_bwd_mma_gu_fwd_kernel(__nv_bfloat16 *dAe, float *dHg, float *dHu, const u
     }
 }
 
-/* Router weight gradient gw[p] = <gy[t], dOa[pos]>, guarded by device-side *d_nv. */
-__global__ static void q4_vq4_bwd_rowdot_kernel(float *gw, const float *gy, const float *O,
+/* Router weight gradient gw[p] = <gy[t], dOa[pos]>, guarded by device-side *d_nv (FP32 or cached BF16). */
+template <typename TO>
+__global__ static void q4_vq4_bwd_rowdot_kernel(float *gw, const float *gy, const TO *O,
                                                 const int32_t *pair, const uint32_t *d_nv,
                                                 uint32_t K, uint32_t D) {
     __shared__ float sh[32];
@@ -116,11 +117,22 @@ __global__ static void q4_vq4_bwd_rowdot_kernel(float *gw, const float *gy, cons
     if (r >= *d_nv) return;
     const int32_t p = pair[r];
     const float *g = gy + (uint64_t)(p / (int32_t)K) * D;
-    const float *o = O + (uint64_t)r * D;
     float s = 0.0f;
-    for (uint32_t d4 = threadIdx.x; d4 < (D >> 2); d4 += blockDim.x) {
-        const float4 gv = ((const float4 *)g)[d4], ov = ((const float4 *)o)[d4];
-        s += gv.x * ov.x + gv.y * ov.y + gv.z * ov.z + gv.w * ov.w;
+    if (sizeof(TO) == 4u) {
+        const float *o = (const float *)O + (uint64_t)r * D;
+        for (uint32_t d4 = threadIdx.x; d4 < (D >> 2); d4 += blockDim.x) {
+            const float4 gv = ((const float4 *)g)[d4], ov = ((const float4 *)o)[d4];
+            s += gv.x * ov.x + gv.y * ov.y + gv.z * ov.z + gv.w * ov.w;
+        }
+    } else {
+        const __nv_bfloat16 *o = (const __nv_bfloat16 *)O + (uint64_t)r * D;
+        for (uint32_t d4 = threadIdx.x; d4 < (D >> 2); d4 += blockDim.x) {
+            const float4 gv = ((const float4 *)g)[d4];
+            const uint2 ob = ((const uint2 *)o)[d4];
+            __nv_bfloat162 b0, b1; memcpy(&b0, &ob.x, 4); memcpy(&b1, &ob.y, 4);
+            const float2 f0 = __bfloat1622float2(b0), f1 = __bfloat1622float2(b1);
+            s += gv.x * f0.x + gv.y * f0.y + gv.z * f1.x + gv.w * f1.y;
+        }
     }
     s = bwd_block_sum(s, sh);
     if (threadIdx.x == 0) gw[p] = s;
@@ -169,9 +181,10 @@ q4_vq4_bwd_mma_w2t_kernel(float *dGa, const uint8_t *blob, const q4_vq4_item *it
     }
 }
 
-/* Fused SwiGLU backward + W1/W3 row-gain prescale -> BF16 dGh16, dGu16, one block per item. */
+/* Fused SwiGLU backward + W1/W3 row-gain prescale -> BF16 dGh16, dGu16 (FP32 or cached BF16 Hg/Hu). */
+template <typename TH>
 __global__ static void q4_vq4_bwd_swiglu_prescale_kernel(__nv_bfloat16 *dGh16, __nv_bfloat16 *dGu16,
-                                                         const float *dGa, const float *dHg, const float *dHu,
+                                                         const float *dGa, const TH *dHg, const TH *dHu,
                                                          const uint8_t *blob, const q4_vq4_item *items,
                                                          const uint32_t *d_n_items, float clamp,
                                                          uint32_t IN, uint32_t MID) {
@@ -184,7 +197,8 @@ __global__ static void q4_vq4_bwd_swiglu_prescale_kernel(__nv_bfloat16 *dGh16, _
         const float gw3 = __half2float(mu.gr[r]);
         for (uint32_t j = 0; j < it.nt; j++) {
             const uint64_t idx = (uint64_t)(it.o0 + j) * MID + r;
-            float gv = dHg[idx], uv = dHu[idx];
+            float gv = (sizeof(TH) == 4u) ? ((const float *)dHg)[idx] : __bfloat162float(((const __nv_bfloat16 *)dHg)[idx]);
+            float uv = (sizeof(TH) == 4u) ? ((const float *)dHu)[idx] : __bfloat162float(((const __nv_bfloat16 *)dHu)[idx]);
             const float gh = dGa[idx];
             const int gpass = !(clamp > 0.0f) || gv < clamp;
             const int upass = !(clamp > 0.0f) || (uv > -clamp && uv < clamp);
@@ -330,6 +344,34 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
 
     if (vinfo.mma_ok) {
         const uint32_t max_items = (npair < n_total_expert + (npair >> 6) + 1u) ? npair : (n_total_expert + (npair >> 6) + 1u);
+        const int use_c = (g_q4vq4_cslot && !g_q4vq4_csave && g_q4vq4_cslot->valid_tok == n_tok);
+        __nv_bfloat16 *dGo16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_go16, (uint64_t)npair * OUT * 2u, "q4 bv4 go16");
+        float         *dGa   = (float *)v41_grow(&g_q4bv4_ga, (uint64_t)npair * MID * 4u, "q4 bv4 ga");
+        __nv_bfloat16 *dGh16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_gh16, (uint64_t)npair * MID * 2u, "q4 bv4 gh16");
+        __nv_bfloat16 *dGu16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_gu16, (uint64_t)npair * MID * 2u, "q4 bv4 gu16");
+        float         *dGx   = (float *)v41_grow(&g_q4bv4_gx, (uint64_t)npair * IN * 4u, "q4 bv4 gx");
+        if (!dGo16 || !dGa || !dGh16 || !dGu16 || !dGx) return 0;
+        if (cudaMemsetAsync(gw->ptr, 0, (size_t)npair * 4u, cs) != cudaSuccess) return 0;
+        const uint32_t in_mb = ((IN & 255u) == 0u) ? 256u : (((IN & 127u) == 0u) ? 128u : 64u);
+        if (use_c) {
+            const uint32_t *dnv = (const uint32_t *)g_q4vq4_cslot->nv->ptr;
+            const q4_vq4_item *ditems = (const q4_vq4_item *)g_q4vq4_cslot->items->ptr;
+            const int32_t *dlist = (const int32_t *)g_q4vq4_cslot->list->ptr;
+            const int32_t *dinv = (const int32_t *)g_q4vq4_cslot->inv->ptr;
+            q4_vq4_bwd_gather_go_prescale_kernel<<<max_items, 256u, 0, cs>>>(
+                dGo16, (const float *)gy->ptr, (const float *)rw->ptr, dlist, blob, ditems, dnv + 1u, gr_all, K, MID, OUT);
+            q4_vq4_bwd_rowdot_kernel<<<npair, 256u, 0, cs>>>(
+                (float *)gw->ptr, (const float *)gy->ptr, (const __nv_bfloat16 *)g_q4vq4_cslot->oa16->ptr, dlist, dnv, K, OUT);
+            q4_vq4_bwd_mma_w2t_kernel<<<dim3(max_items, MID >> 6), 256u, 49152u, cs>>>(
+                dGa, blob, ditems, dnv + 1u, dGo16, MID, OUT);
+            q4_vq4_bwd_swiglu_prescale_kernel<<<max_items, 256u, 0, cs>>>(
+                dGh16, dGu16, dGa, (const __nv_bfloat16 *)g_q4vq4_cslot->hg16->ptr,
+                (const __nv_bfloat16 *)g_q4vq4_cslot->hu16->ptr, blob, ditems, dnv + 1u, clamp, IN, MID);
+            q4_vq4_bwd_mma_w13t_kernel<<<dim3(max_items, IN / in_mb), 256u, 49152u, cs>>>(
+                dGx, blob, ditems, dnv + 1u, dGh16, dGu16, IN, MID, in_mb);
+            q4_vq4_bwd_reduce_gx_kernel<<<n_tok, 256u, 0, cs>>>((float *)gx->ptr, dGx, dinv, n_tok, K, IN);
+            return cuda_ok(cudaGetLastError(), "q4 bv4 mma cached");
+        }
         uint32_t *dcnt = (uint32_t *)v41_grow(&g_q4vq4_cnt, (uint64_t)n_total_expert * 4u, "q4 bv4 cnt");
         uint32_t *doff = (uint32_t *)v41_grow(&g_q4vq4_off, (uint64_t)n_total_expert * 4u, "q4 bv4 off");
         uint32_t *dcur = (uint32_t *)v41_grow(&g_q4vq4_cur, (uint64_t)n_total_expert * 4u, "q4 bv4 cur");
@@ -342,16 +384,8 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
         float         *dHu   = (float *)v41_grow(&g_q4vq4_hu, (uint64_t)npair * MID * 4u, "q4 bv4 hu");
         __nv_bfloat16 *dAe   = (__nv_bfloat16 *)v41_grow(&g_q4vq4_ae, (uint64_t)npair * MID * 2u, "q4 bv4 ae");
         float         *dOa   = (float *)v41_grow(&g_q4vq4_o, (uint64_t)npair * OUT * 4u, "q4 bv4 oa");
-        __nv_bfloat16 *dGo16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_go16, (uint64_t)npair * OUT * 2u, "q4 bv4 go16");
-        float         *dGa   = (float *)v41_grow(&g_q4bv4_ga, (uint64_t)npair * MID * 4u, "q4 bv4 ga");
-        __nv_bfloat16 *dGh16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_gh16, (uint64_t)npair * MID * 2u, "q4 bv4 gh16");
-        __nv_bfloat16 *dGu16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_gu16, (uint64_t)npair * MID * 2u, "q4 bv4 gu16");
-        float         *dGx   = (float *)v41_grow(&g_q4bv4_gx, (uint64_t)npair * IN * 4u, "q4 bv4 gx");
-        if (!dcnt || !doff || !dcur || !dnv || !ditems || !dlist || !dinv ||
-            !dXa || !dHg || !dHu || !dAe || !dOa || !dGo16 || !dGa || !dGh16 || !dGu16 || !dGx) return 0;
-        if (cudaMemsetAsync(dcnt, 0, (size_t)n_total_expert * 4u, cs) != cudaSuccess ||
-            cudaMemsetAsync(gw->ptr, 0, (size_t)npair * 4u, cs) != cudaSuccess) return 0;
-
+        if (!dcnt || !doff || !dcur || !dnv || !ditems || !dlist || !dinv || !dXa || !dHg || !dHu || !dAe || !dOa) return 0;
+        if (cudaMemsetAsync(dcnt, 0, (size_t)n_total_expert * 4u, cs) != cudaSuccess) return 0;
         q4_vq4_count_kernel<<<(npair + 255u) / 256u, 256u, 0, cs>>>(dcnt, (const int32_t *)sel->ptr, npair, n_total_expert);
         q4_vq4_scan_items_kernel<<<1u, 256u, 0, cs>>>(dcnt, doff, dcur, ditems, dnv, dnv + 1u, n_total_expert);
         q4_vq4_scatter_kernel<<<(npair + 255u) / 256u, 256u, 0, cs>>>(dlist, dinv, dcur, (const int32_t *)sel->ptr, npair, n_total_expert);
@@ -361,9 +395,8 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
         q4_vq4_bwd_mma_gu_fwd_kernel<<<dim3(max_items, MID >> 6), 256u, 49152u, cs>>>(
             dAe, dHg, dHu, blob, ditems, dnv + 1u, dXa, clamp, IN, MID);
         const uint32_t out_mb = ((OUT & 255u) == 0u) ? 256u : (((OUT & 127u) == 0u) ? 128u : 64u);
-        const uint32_t in_mb  = ((IN  & 255u) == 0u) ? 256u : (((IN  & 127u) == 0u) ? 128u : 64u);
         q4_vq4_mma_dn_kernel<<<dim3(max_items, OUT / out_mb), 256u, 49152u, cs>>>(
-            dOa, blob, ditems, dnv + 1u, dAe, gr_all, MID, OUT, out_mb);
+            dOa, NULL, blob, ditems, dnv + 1u, dAe, gr_all, MID, OUT, out_mb);
         q4_vq4_bwd_rowdot_kernel<<<npair, 256u, 0, cs>>>(
             (float *)gw->ptr, (const float *)gy->ptr, dOa, dlist, dnv, K, OUT);
         q4_vq4_bwd_mma_w2t_kernel<<<dim3(max_items, MID >> 6), 256u, 49152u, cs>>>(
@@ -372,8 +405,7 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
             dGh16, dGu16, dGa, dHg, dHu, blob, ditems, dnv + 1u, clamp, IN, MID);
         q4_vq4_bwd_mma_w13t_kernel<<<dim3(max_items, IN / in_mb), 256u, 49152u, cs>>>(
             dGx, blob, ditems, dnv + 1u, dGh16, dGu16, IN, MID, in_mb);
-        q4_vq4_bwd_reduce_gx_kernel<<<n_tok, 256u, 0, cs>>>(
-            (float *)gx->ptr, dGx, dinv, n_tok, K, IN);
+        q4_vq4_bwd_reduce_gx_kernel<<<n_tok, 256u, 0, cs>>>((float *)gx->ptr, dGx, dinv, n_tok, K, IN);
         return cuda_ok(cudaGetLastError(), "q4 bv4 mma");
     }
 
@@ -391,20 +423,20 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
 
     int *bad = (int *)v41_grow(&g_q4vq4_bad, 4u, "q4 bv4 bad");
     int32_t *dpair = (int32_t *)v41_grow(&g_q4vq4_inv, (uint64_t)nv * 4u, "q4 bv4 pair");
-    __nv_bfloat16 *dW1 = (__nv_bfloat16 *)v41_grow(&g_q4vq4_w1, (uint64_t)MID * IN * 2u, "q4 bv4 w1");
-    __nv_bfloat16 *dW3 = (__nv_bfloat16 *)v41_grow(&g_q4vq4_w3, (uint64_t)MID * IN * 2u, "q4 bv4 w3");
-    __nv_bfloat16 *dW2 = (__nv_bfloat16 *)v41_grow(&g_q4vq4_w2, (uint64_t)OUT * MID * 2u, "q4 bv4 w2");
-    __nv_bfloat16 *dXa = (__nv_bfloat16 *)v41_grow(&g_q4vq4_x, (uint64_t)nv * IN * 2u, "q4 bv4 xa");
-    float *dHg = (float *)v41_grow(&g_q4vq4_hg, (uint64_t)nv * MID * 4u, "q4 bv4 hg");
-    float *dHu = (float *)v41_grow(&g_q4vq4_hu, (uint64_t)nv * MID * 4u, "q4 bv4 hu");
-    __nv_bfloat16 *dAe = (__nv_bfloat16 *)v41_grow(&g_q4vq4_ae, (uint64_t)nv * MID * 2u, "q4 bv4 ae");
-    float *dOa = (float *)v41_grow(&g_q4vq4_o, (uint64_t)nv * OUT * 4u, "q4 bv4 oa");
-    float *dGo = (float *)v41_grow(&g_q4bv4_go, (uint64_t)nv * OUT * 4u, "q4 bv4 go");
-    __nv_bfloat16 *dGo16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_go16, (uint64_t)nv * OUT * 2u, "q4 bv4 go16");
-    float *dGa = (float *)v41_grow(&g_q4bv4_ga, (uint64_t)nv * MID * 4u, "q4 bv4 ga");
-    __nv_bfloat16 *dGh16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_gh16, (uint64_t)nv * MID * 2u, "q4 bv4 gh16");
-    __nv_bfloat16 *dGu16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_gu16, (uint64_t)nv * MID * 2u, "q4 bv4 gu16");
-    float *dGx = (float *)v41_grow(&g_q4bv4_gx, (uint64_t)nv * IN * 4u, "q4 bv4 gx");
+    __nv_bfloat16 *dW1 = (__nv_bfloat16 *)v41_grow(&g_q4vq4_w1, (uint64_t)MID * IN * 2u, "q4 bv4 w1"),
+                  *dW3 = (__nv_bfloat16 *)v41_grow(&g_q4vq4_w3, (uint64_t)MID * IN * 2u, "q4 bv4 w3"),
+                  *dW2 = (__nv_bfloat16 *)v41_grow(&g_q4vq4_w2, (uint64_t)OUT * MID * 2u, "q4 bv4 w2"),
+                  *dXa = (__nv_bfloat16 *)v41_grow(&g_q4vq4_x, (uint64_t)nv * IN * 2u, "q4 bv4 xa"),
+                  *dAe = (__nv_bfloat16 *)v41_grow(&g_q4vq4_ae, (uint64_t)nv * MID * 2u, "q4 bv4 ae"),
+                  *dGo16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_go16, (uint64_t)nv * OUT * 2u, "q4 bv4 go16"),
+                  *dGh16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_gh16, (uint64_t)nv * MID * 2u, "q4 bv4 gh16"),
+                  *dGu16 = (__nv_bfloat16 *)v41_grow(&g_q4bv4_gu16, (uint64_t)nv * MID * 2u, "q4 bv4 gu16");
+    float *dHg = (float *)v41_grow(&g_q4vq4_hg, (uint64_t)nv * MID * 4u, "q4 bv4 hg"),
+          *dHu = (float *)v41_grow(&g_q4vq4_hu, (uint64_t)nv * MID * 4u, "q4 bv4 hu"),
+          *dOa = (float *)v41_grow(&g_q4vq4_o, (uint64_t)nv * OUT * 4u, "q4 bv4 oa"),
+          *dGo = (float *)v41_grow(&g_q4bv4_go, (uint64_t)nv * OUT * 4u, "q4 bv4 go"),
+          *dGa = (float *)v41_grow(&g_q4bv4_ga, (uint64_t)nv * MID * 4u, "q4 bv4 ga"),
+          *dGx = (float *)v41_grow(&g_q4bv4_gx, (uint64_t)nv * IN * 4u, "q4 bv4 gx");
 
     ok = bad && dpair && dW1 && dW3 && dW2 && dXa && dHg && dHu && dAe && dOa && dGo && dGo16 && dGa && dGh16 && dGu16 && dGx &&
          cudaMemsetAsync(bad, 0, 4u, cs) == cudaSuccess &&
@@ -428,33 +460,21 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
         q4_vq4_deq_bf16_kernel<<<n13, 256u, 0, cs>>>(dW3, blob, e, 1u, MID, IN, NULL, bad);
         q4_vq4_deq_bf16_kernel<<<n2, 256u, 0, cs>>>(dW2, blob, e, 2u, OUT, MID, gr_all ? gr_all + (size_t)e * OUT : NULL, bad);
         ok = cuda_ok(cudaGetLastError(), "q4 bv4 deq") &&
-             cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_T, CUBLAS_OP_N, (int)MID, (int)c, (int)IN, &one,
-                                    dW1, CUDA_R_16BF, (int)IN, dXa + o0 * IN, CUDA_R_16BF, (int)IN, &zero,
-                                    dHg + o0 * MID, CUDA_R_32F, (int)MID, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 f w1") &&
-             cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_T, CUBLAS_OP_N, (int)MID, (int)c, (int)IN, &one,
-                                    dW3, CUDA_R_16BF, (int)IN, dXa + o0 * IN, CUDA_R_16BF, (int)IN, &zero,
-                                    dHu + o0 * MID, CUDA_R_32F, (int)MID, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 f w3");
+             cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_T, CUBLAS_OP_N, (int)MID, (int)c, (int)IN, &one, dW1, CUDA_R_16BF, (int)IN, dXa + o0 * IN, CUDA_R_16BF, (int)IN, &zero, dHg + o0 * MID, CUDA_R_32F, (int)MID, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 f w1") &&
+             cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_T, CUBLAS_OP_N, (int)MID, (int)c, (int)IN, &one, dW3, CUDA_R_16BF, (int)IN, dXa + o0 * IN, CUDA_R_16BF, (int)IN, &zero, dHu + o0 * MID, CUDA_R_32F, (int)MID, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 f w3");
         if (ok) {
             q4_vq4_pf_swiglu_kernel<<<(unsigned)((nc_mid + 255u) / 256u), 256u, 0, cs>>>(dAe + o0 * MID, dHg + o0 * MID, dHu + o0 * MID, nc_mid);
             ok = cuda_ok(cudaGetLastError(), "q4 bv4 f swiglu") &&
-                 cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_T, CUBLAS_OP_N, (int)OUT, (int)c, (int)MID, &one,
-                                        dW2, CUDA_R_16BF, (int)MID, dAe + o0 * MID, CUDA_R_16BF, (int)MID, &zero,
-                                        dOa + o0 * OUT, CUDA_R_32F, (int)OUT, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 f w2") &&
-                 cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_N, CUBLAS_OP_N, (int)MID, (int)c, (int)OUT, &one,
-                                        dW2, CUDA_R_16BF, (int)MID, dGo16 + o0 * OUT, CUDA_R_16BF, (int)OUT, &zero,
-                                        dGa + o0 * MID, CUDA_R_32F, (int)MID, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 b w2");
+                 cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_T, CUBLAS_OP_N, (int)OUT, (int)c, (int)MID, &one, dW2, CUDA_R_16BF, (int)MID, dAe + o0 * MID, CUDA_R_16BF, (int)MID, &zero, dOa + o0 * OUT, CUDA_R_32F, (int)OUT, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 f w2") &&
+                 cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_N, CUBLAS_OP_N, (int)MID, (int)c, (int)OUT, &one, dW2, CUDA_R_16BF, (int)MID, dGo16 + o0 * OUT, CUDA_R_16BF, (int)OUT, &zero, dGa + o0 * MID, CUDA_R_32F, (int)MID, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 b w2");
         }
         if (ok) {
             bwd_swiglu_kernel<<<(unsigned)((nc_mid + 255u) / 256u), 256u, 0, cs>>>(dHg + o0 * MID, dHu + o0 * MID, dGa + o0 * MID, dHg + o0 * MID, dHu + o0 * MID, nc_mid, clamp);
             q4_vq4_f32_to_bf16_kernel<<<(unsigned)((nc_mid + 255u) / 256u), 256u, 0, cs>>>(dGh16 + o0 * MID, dHg + o0 * MID, nc_mid);
             q4_vq4_f32_to_bf16_kernel<<<(unsigned)((nc_mid + 255u) / 256u), 256u, 0, cs>>>(dGu16 + o0 * MID, dHu + o0 * MID, nc_mid);
             ok = cuda_ok(cudaGetLastError(), "q4 bv4 b swiglu") &&
-                 cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_N, CUBLAS_OP_N, (int)IN, (int)c, (int)MID, &one,
-                                        dW1, CUDA_R_16BF, (int)IN, dGh16 + o0 * MID, CUDA_R_16BF, (int)MID, &zero,
-                                        dGx + o0 * IN, CUDA_R_32F, (int)IN, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 b w1") &&
-                 cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_N, CUBLAS_OP_N, (int)IN, (int)c, (int)MID, &one,
-                                        dW3, CUDA_R_16BF, (int)IN, dGu16 + o0 * MID, CUDA_R_16BF, (int)MID, &one,
-                                        dGx + o0 * IN, CUDA_R_32F, (int)IN, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 b w3");
+                 cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_N, CUBLAS_OP_N, (int)IN, (int)c, (int)MID, &one, dW1, CUDA_R_16BF, (int)IN, dGh16 + o0 * MID, CUDA_R_16BF, (int)MID, &zero, dGx + o0 * IN, CUDA_R_32F, (int)IN, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 b w1") &&
+                 cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_N, CUBLAS_OP_N, (int)IN, (int)c, (int)MID, &one, dW3, CUDA_R_16BF, (int)IN, dGu16 + o0 * MID, CUDA_R_16BF, (int)MID, &one, dGx + o0 * IN, CUDA_R_32F, (int)IN, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "q4 bv4 b w3");
         }
     }
     if (ok) {

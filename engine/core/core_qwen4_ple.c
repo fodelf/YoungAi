@@ -367,7 +367,7 @@ bool qwen4_ple_prepare_host(ds4_engine *e, ds4_v41_state *st) {
     return true;
 }
 
-bool qwen4_ple_apply_emb(ds4_engine *e, ds4_v41_state *st, const ds4_qwen4_layer_weights *ql) {
+bool qwen4_ple_proj_and_gate(ds4_engine *e, ds4_v41_state *st, const ds4_qwen4_layer_weights *ql) {
     ds4_qwen4_state *q = st->q4;
     const ds4_qwen4_cfg *c = &g_ds4_qwen4;
     const ds4_model *m = &e->model;
@@ -396,9 +396,16 @@ bool qwen4_ple_apply_emb(ds4_engine *e, ds4_v41_state *st, const ds4_qwen4_layer
         return false;
     if (!ds4_gpu_qwen4_ple_gate_tensor(q->ple_gv, q->ple_kn, q->ple_qn, q->ple_v, HC, E, n))
         return false;
-    if (!ds4_gpu_qwen4_group_rmsnorm_tensor(q->ple_gvn, q->ple_gv, m->map, m->size,
-                                            ql->ple_conv_norm->abs_offset, HC, E, n, eps, 1))
-        return false;
+    return ds4_gpu_qwen4_group_rmsnorm_tensor(q->ple_gvn, q->ple_gv, m->map, m->size,
+                                              ql->ple_conv_norm->abs_offset, HC, E, n, eps, 1) != 0;
+}
+
+bool qwen4_ple_apply_emb(ds4_engine *e, ds4_v41_state *st, const ds4_qwen4_layer_weights *ql) {
+    ds4_qwen4_state *q = st->q4;
+    const ds4_qwen4_cfg *c = &g_ds4_qwen4;
+    const ds4_model *m = &e->model;
+    const uint32_t n = st->n, HCE = (uint32_t)c->n_hc * DS4_N_EMBD;
+    if (!qwen4_ple_proj_and_gate(e, st, ql)) return false;
     if (q->spec_verify && q->ple_hist_save &&
         !ds4_gpu_qwen4_conv_save_tensor(q->ple_hist_save, q->ple_hist, q->ple_gvn,
                                         (uint32_t)((c->ple_conv_kernel - 1) * c->ple_conv_dilation), HCE, n, 0))

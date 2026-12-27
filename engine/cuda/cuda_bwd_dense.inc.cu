@@ -66,6 +66,30 @@ int ds4_gpu_bwd_matmul_t_tensor(ds4_gpu_tensor *gx, const void *model_map, uint6
     if (!yb) return 0;
     v41_x_to_bf16_kernel<<<(unsigned)((yn + 255) / 256), 256, 0, g_cur_stream>>>(yb, (const float *)gy->ptr, yn);
     if (!cuda_ok(cudaGetLastError(), "bwd gy→bf16")) return 0;
+    if (wtype == DS4_GGT_Q4_K && (in_dim % V41_Q4K_BLK) == 0u) {
+        const uint64_t tot_elems = in_dim * out_dim;
+        const __nv_bfloat16 *phit = v41_pwc_find(model_map, weight_offset, tot_elems);
+        if (!phit && g_v41_pwc.on) {
+            const uint64_t bpr = in_dim / V41_Q4K_BLK, nblk = out_dim * bpr;
+            const uint64_t bytes = nblk * V41_Q4K_BYTES;
+            if (weight_offset <= model_size && bytes <= model_size - weight_offset) {
+                const uint8_t *w = (const uint8_t *)cuda_model_range_ptr(model_map, weight_offset, bytes, "bwd q4k pwc");
+                __nv_bfloat16 *pw = w ? v41_pwc_alloc(model_map, weight_offset, tot_elems) : NULL;
+                if (pw) {
+                    v41_q4k_to_bf16_kernel<<<(unsigned)((nblk + 7) / 8), dim3(32, 8), 0, g_cur_stream>>>(pw, w, nblk);
+                    if (!cuda_ok(cudaGetLastError(), "bwd q4k→bf16 pwc")) return 0;
+                    phit = pw;
+                }
+            }
+        }
+        if (phit) {
+            const float a1 = 1.f, b = accumulate ? 1.f : 0.f;
+            return cublas_ok(cublasGemmEx(g_cublas, CUBLAS_OP_N, CUBLAS_OP_N, (int)in_dim, (int)n_tok, (int)out_dim, &a1,
+                                          phit, CUDA_R_16BF, (int)in_dim, yb, CUDA_R_16BF, (int)out_dim, &b,
+                                          (float *)gx->ptr, CUDA_R_32F, (int)in_dim, CUDA_R_32F, CUBLAS_GEMM_DEFAULT),
+                             "bwd bf16 pwc gemm");
+        }
+    }
     /* 按输出维(权重行)分块: 与前向预填同一个 400 MB 暂存上限(出口头 129280 行分 4 块), 每块的贡献 beta=1 累加 */
     uint64_t tile = V41_BF16_STAGE_ELEMS / in_dim;
     tile = tile < 32u ? 32u : (tile & ~31ull);

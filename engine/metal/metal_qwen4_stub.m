@@ -148,3 +148,7 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
     (void)layer; (void)n_tok;
     return 0;
 }
+
+void ds4_gpu_qwen4_vq4_cache_bind(const ds4_q4_vq4_cache_slot *slot, int save_mode) { (void)slot; (void)save_mode; }
+void ds4_gpu_qwen4_qsa_cache_bind(const ds4_q4_qsa_cache_slot *slot, int save_mode) { (void)slot; (void)save_mode; }
+void ds4_gpu_qwen4_gdn_cache_bind(const ds4_q4_gdn_cache_slot *slot, int save_mode) { (void)slot; (void)save_mode; }

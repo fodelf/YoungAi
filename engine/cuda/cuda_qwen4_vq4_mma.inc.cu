@@ -215,9 +215,10 @@ __device__ __forceinline__ static void q4_vq4_mma_step(float acc[4][4], const ui
     }
 }
 
-/* Fused gate + up + SwiGLU -> BF16 dAe (grid = (max_items, MID / 64), block = 256, smem = 48 KB). */
+/* Fused gate + up + SwiGLU -> BF16 dAe (+ optional BF16 dHg16/dHu16 cache for training). */
 __global__ static void __launch_bounds__(256, 2)
-q4_vq4_mma_gu_kernel(__nv_bfloat16 *dAe, const uint8_t *blob, const q4_vq4_item *items,
+q4_vq4_mma_gu_kernel(__nv_bfloat16 *dAe, __nv_bfloat16 *dHg16, __nv_bfloat16 *dHu16,
+                     const uint8_t *blob, const q4_vq4_item *items,
                      const uint32_t *d_n_items, const __nv_bfloat16 *dXa,
                      uint32_t IN, uint32_t MID) {
     if (blockIdx.x >= *d_n_items) return;
@@ -259,19 +260,23 @@ q4_vq4_mma_gu_kernel(__nv_bfloat16 *dAe, const uint8_t *blob, const q4_vq4_item 
             for (uint32_t e = 0; e < 2u; e++) {
                 const uint32_t n = wn * 32u + f * 8u + (lane & 3u) * 2u + e;
                 if (n < it.nt) {
-                    const float gb = v41_bf16r(acc_g[f][r2 * 2u + e] * gg);
-                    const float ub = v41_bf16r(acc_u[f][r2 * 2u + e] * gu);
+                    const float gf = acc_g[f][r2 * 2u + e] * gg;
+                    const float uf = acc_u[f][r2 * 2u + e] * gu;
+                    const float gb = v41_bf16r(gf), ub = v41_bf16r(uf);
+                    const uint64_t idx = (uint64_t)(it.o0 + n) * MID + m;
+                    if (dHg16) dHg16[idx] = __float2bfloat16_rn(gf);
+                    if (dHu16) dHu16[idx] = __float2bfloat16_rn(uf);
                     const float act = v41_bf16r(gb / (1.0f + expf(-gb)));
-                    dAe[(uint64_t)(it.o0 + n) * MID + m] = __float2bfloat16_rn(act * ub);
+                    dAe[idx] = __float2bfloat16_rn(act * ub);
                 }
             }
         }
     }
 }
 
-/* Down projection W2 @ dAe -> FP32 dOa (grid = (max_items, OUT / m_per_blk), block = 256, smem = 48 KB). */
+/* Down projection W2 @ dAe -> FP32 dOa (+ optional BF16 dOa16 cache for training). */
 __global__ static void __launch_bounds__(256, 2)
-q4_vq4_mma_dn_kernel(float *dOa, const uint8_t *blob, const q4_vq4_item *items,
+q4_vq4_mma_dn_kernel(float *dOa, __nv_bfloat16 *dOa16, const uint8_t *blob, const q4_vq4_item *items,
                      const uint32_t *d_n_items, const __nv_bfloat16 *dAe,
                      const float *gr_all, uint32_t MID, uint32_t OUT, uint32_t m_per_blk) {
     if (blockIdx.x >= *d_n_items) return;
@@ -316,8 +321,16 @@ q4_vq4_mma_dn_kernel(float *dOa, const uint8_t *blob, const q4_vq4_item *items,
                     for (uint32_t e = 0; e < 2u; e++) {
                         const uint32_t n = wn * 32u + f * 8u + (lane & 3u) * 2u + e;
                         if (n < it.nt) {
-                            dOa[(uint64_t)(it.o0 + n) * OUT + row0] = acc0[f][r2 * 2u + e] * g0;
-                            dOa[(uint64_t)(it.o0 + n) * OUT + row1] = acc1[f][r2 * 2u + e] * g1;
+                            const float v0 = acc0[f][r2 * 2u + e] * g0;
+                            const float v1 = acc1[f][r2 * 2u + e] * g1;
+                            const uint64_t i0 = (uint64_t)(it.o0 + n) * OUT + row0;
+                            const uint64_t i1 = (uint64_t)(it.o0 + n) * OUT + row1;
+                            dOa[i0] = v0;
+                            dOa[i1] = v1;
+                            if (dOa16) {
+                                dOa16[i0] = __float2bfloat16_rn(v0);
+                                dOa16[i1] = __float2bfloat16_rn(v1);
+                            }
                         }
                     }
                 }
@@ -343,7 +356,12 @@ q4_vq4_mma_dn_kernel(float *dOa, const uint8_t *blob, const q4_vq4_item *items,
             #pragma unroll
             for (uint32_t e = 0; e < 2u; e++) {
                 const uint32_t n = wn * 32u + f * 8u + (lane & 3u) * 2u + e;
-                if (n < it.nt) dOa[(uint64_t)(it.o0 + n) * OUT + m] = acc[f][r2 * 2u + e] * g;
+                if (n < it.nt) {
+                    const float v = acc[f][r2 * 2u + e] * g;
+                    const uint64_t idx = (uint64_t)(it.o0 + n) * OUT + m;
+                    dOa[idx] = v;
+                    if (dOa16) dOa16[idx] = __float2bfloat16_rn(v);
+                }
             }
         }
     }

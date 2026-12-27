@@ -204,6 +204,13 @@ __global__ static void q4_vq4_dec_red_kernel(float *out, const float *tmp, const
 
 static v41_scratch g_q4vq4_w1, g_q4vq4_w3, g_q4vq4_w2, g_q4vq4_x, g_q4vq4_hg, g_q4vq4_hu, g_q4vq4_ae, g_q4vq4_o, g_q4vq4_inv, g_q4vq4_bad;
 static v41_scratch g_q4vq4_cnt, g_q4vq4_off, g_q4vq4_cur, g_q4vq4_items, g_q4vq4_nv;
+static const ds4_q4_vq4_cache_slot *g_q4vq4_cslot = NULL;
+static int g_q4vq4_csave = 0;
+
+void ds4_gpu_qwen4_vq4_cache_bind(const ds4_q4_vq4_cache_slot *slot, int save_mode) {
+    g_q4vq4_cslot = slot;
+    g_q4vq4_csave = slot ? save_mode : 0;
+}
 
 typedef struct {
     const uint8_t *bh;
@@ -359,29 +366,40 @@ int ds4_gpu_qwen4_routed_moe_vq4_tensor(ds4_gpu_tensor *out, const void *model_m
     }
     if (mma_ok) {
         const uint32_t max_items = (npair < n_expert + (npair >> 6) + 1u) ? npair : (n_expert + (npair >> 6) + 1u);
+        const int save_c = (g_q4vq4_cslot && g_q4vq4_csave && n_tok > DS4_V41_GEMV_MAX_TOK);
         uint32_t *dcnt = (uint32_t *)v41_grow(&g_q4vq4_cnt, (uint64_t)n_expert * 4u, "q4 vq4 cnt");
         uint32_t *doff = (uint32_t *)v41_grow(&g_q4vq4_off, (uint64_t)n_expert * 4u, "q4 vq4 off");
         uint32_t *dcur = (uint32_t *)v41_grow(&g_q4vq4_cur, (uint64_t)n_expert * 4u, "q4 vq4 cur");
-        uint32_t *dnv  = (uint32_t *)v41_grow(&g_q4vq4_nv, 8u, "q4 vq4 nv");
-        q4_vq4_item *ditems = (q4_vq4_item *)v41_grow(&g_q4vq4_items, (uint64_t)max_items * sizeof(q4_vq4_item), "q4 vq4 items");
-        int32_t *dlist = (int32_t *)v41_grow(&g_bwd_inverse, (uint64_t)npair * 4u, "q4 vq4 list");
+        uint32_t *dnv  = save_c ? (uint32_t *)g_q4vq4_cslot->nv->ptr
+                                : (uint32_t *)v41_grow(&g_q4vq4_nv, 8u, "q4 vq4 nv");
+        q4_vq4_item *ditems = save_c ? (q4_vq4_item *)g_q4vq4_cslot->items->ptr
+                                     : (q4_vq4_item *)v41_grow(&g_q4vq4_items, (uint64_t)max_items * sizeof(q4_vq4_item), "q4 vq4 items");
+        int32_t *dlist = save_c ? (int32_t *)g_q4vq4_cslot->list->ptr
+                                : (int32_t *)v41_grow(&g_bwd_inverse, (uint64_t)npair * 4u, "q4 vq4 list");
         if (!dcnt || !doff || !dcur || !dnv || !ditems || !dlist) return 0;
-        if (!vqp_grow((void **)&g_vqp.inv, &g_vqp.inv_cap, (uint64_t)npair, sizeof(int32_t), "q4 vq4 inv") ||
-            !vqp_grow((void **)&g_vqp.ys, &g_vqp.ys_cap, (uint64_t)npair * OUT, sizeof(float), "q4 vq4 ys")) return 0;
+        if (!vqp_grow((void **)&g_vqp.ys, &g_vqp.ys_cap, (uint64_t)npair * OUT, sizeof(float), "q4 vq4 ys")) return 0;
+        int32_t *dinv = save_c ? (int32_t *)g_q4vq4_cslot->inv->ptr : NULL;
+        if (!dinv) {
+            if (!vqp_grow((void **)&g_vqp.inv, &g_vqp.inv_cap, (uint64_t)npair, sizeof(int32_t), "q4 vq4 inv")) return 0;
+            dinv = g_vqp.inv;
+        }
         __nv_bfloat16 *dXa = (__nv_bfloat16 *)v41_grow(&g_q4vq4_x, (uint64_t)npair * IN * 2u, "q4 vq4 x");
         __nv_bfloat16 *dAe = (__nv_bfloat16 *)v41_grow(&g_q4vq4_ae, (uint64_t)npair * MID * 2u, "q4 vq4 ae");
         if (!dXa || !dAe) return 0;
         if (cudaMemsetAsync(dcnt, 0, (size_t)n_expert * 4u, cs) != cudaSuccess) return 0;
         q4_vq4_count_kernel<<<(npair + 255u) / 256u, 256u, 0, cs>>>(dcnt, (const int32_t *)sel->ptr, npair, n_expert);
         q4_vq4_scan_items_kernel<<<1u, 256u, 0, cs>>>(dcnt, doff, dcur, ditems, dnv, dnv + 1u, n_expert);
-        q4_vq4_scatter_kernel<<<(npair + 255u) / 256u, 256u, 0, cs>>>(dlist, g_vqp.inv, dcur, (const int32_t *)sel->ptr, npair, n_expert);
+        q4_vq4_scatter_kernel<<<(npair + 255u) / 256u, 256u, 0, cs>>>(dlist, dinv, dcur, (const int32_t *)sel->ptr, npair, n_expert);
         q4_vq4_gather_x_bf16_kernel<<<npair, 256u, 0, cs>>>(dXa, (const float *)x->ptr, dlist, dnv, k_used, IN);
         q4_vq4_mma_gu_kernel<<<dim3(max_items, MID >> 6), 256u, 49152u, cs>>>(
-            dAe, blob, ditems, dnv + 1u, dXa, IN, MID);
+            dAe, save_c ? (__nv_bfloat16 *)g_q4vq4_cslot->hg16->ptr : NULL,
+            save_c ? (__nv_bfloat16 *)g_q4vq4_cslot->hu16->ptr : NULL,
+            blob, ditems, dnv + 1u, dXa, IN, MID);
         const uint32_t dn_mb = ((OUT & 255u) == 0u) ? 256u : (((OUT & 127u) == 0u) ? 128u : 64u);
         q4_vq4_mma_dn_kernel<<<dim3(max_items, OUT / dn_mb), 256u, 49152u, cs>>>(
-            g_vqp.ys, blob, ditems, dnv + 1u, dAe, gr_all, MID, OUT, dn_mb);
-        q4_vq4_red_tokens_kernel<<<n_tok, 256u, 0, cs>>>((float *)out->ptr, g_vqp.ys, g_vqp.inv, (const float *)w->ptr, n_tok, k_used, OUT);
+            g_vqp.ys, save_c ? (__nv_bfloat16 *)g_q4vq4_cslot->oa16->ptr : NULL,
+            blob, ditems, dnv + 1u, dAe, gr_all, MID, OUT, dn_mb);
+        q4_vq4_red_tokens_kernel<<<n_tok, 256u, 0, cs>>>((float *)out->ptr, g_vqp.ys, dinv, (const float *)w->ptr, n_tok, k_used, OUT);
         if (!cuda_ok(cudaGetLastError(), "q4 vq4 mma pf")) { g_vqp_last_tok = 0; return 0; }
         g_vqp_last_tok = n_tok; g_vqp_last_used = k_used; g_vqp_last_out = OUT;
         return 1;

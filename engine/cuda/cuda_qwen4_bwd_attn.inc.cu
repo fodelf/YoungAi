@@ -102,8 +102,9 @@ __global__ static void q4_bwd_qsa_attn_kernel(float *g_q, float *g_gate, float *
 __global__ static void q4_bwd_qsa_gqa8_kernel(float *g_q, float *g_gate, float *g_k, float *g_v,
                                               const float *g_out, const float *q,
                                               const __nv_bfloat16 *kc, const __nv_bfloat16 *vc,
-                                              const float *gate, const int32_t *topk, uint32_t pos0,
-                                              uint32_t n_head, uint32_t n_kv,
+                                              const float *gate, const int32_t *topk,
+                                              const float *lse_in, const __nv_bfloat16 *ad_in,
+                                              uint32_t pos0, uint32_t n_head, uint32_t n_kv,
                                               uint32_t ratio, uint32_t ng_budget) {
     const uint32_t kvh = blockIdx.x, t = blockIdx.y;
     const uint32_t tid = threadIdx.x, warp = tid >> 5, lane = tid & 31u;
@@ -123,41 +124,58 @@ __global__ static void q4_bwd_qsa_gqa8_kernel(float *g_q, float *g_gate, float *
     __shared__ float s_ds[8][8], s_p[8][8];
     __shared__ uint32_t s_kp[8];
 
-    float m = -INFINITY, l = 0.0f, acc[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    for (uint32_t base = 0u; base < nkeys; base += 8u) {
-        const uint32_t nt = (nkeys - base < 8u) ? (nkeys - base) : 8u;
-        if (warp < nt) {
-            uint32_t idx = base + warp;
-            uint32_t kp = sparse ? (idx < ng_budget * ratio ? ((uint32_t)gt[idx / ratio] * ratio + (idx % ratio))
-                                                            : (tail_s + (idx - ng_budget * ratio)))
-                                 : idx;
-            const uint64_t ko = ((uint64_t)kp * n_kv + kvh) * 256u + lane * 8u;
-            *(uint4 *)&ks[warp][lane * 8u] = *(const uint4 *)(kc + ko);
-            *(uint4 *)&vs[warp][lane * 8u] = *(const uint4 *)(vc + ko);
+    const bool use_c = (lse_in != NULL && ad_in != NULL);
+    float m = -INFINITY, l = 0.0f, inv_l = 0.0f, lse_v = 0.0f;
+    float ad_v[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    if (use_c) {
+        lse_v = lse_in[(uint64_t)t * n_head + h];
+        const uint4 av4 = *(const uint4 *)(ad_in + oo);
+        __nv_bfloat162 ab[4];
+        memcpy(ab, &av4, 16);
+        #pragma unroll
+        for (int i = 0; i < 4; i++) {
+            const float2 af = __bfloat1622float2(ab[i]);
+            ad_v[2 * i] = af.x; ad_v[2 * i + 1] = af.y;
         }
-        __syncthreads();
-        for (uint32_t u = 0u; u < nt; u++) {
-            const uint4 kv4 = *(const uint4 *)&ks[u][lane * 8u];
-            const uint4 vv4 = *(const uint4 *)&vs[u][lane * 8u];
-            __nv_bfloat162 kb[4], vb[4];
-            memcpy(kb, &kv4, 16); memcpy(vb, &vv4, 16);
-            float dot = 0.0f;
-            #pragma unroll
-            for (int i = 0; i < 4; i++) {
-                const float2 kf = __bfloat1622float2(kb[i]);
-                dot += qv[2 * i] * kf.x + qv[2 * i + 1] * kf.y;
+    } else {
+        for (uint32_t base = 0u; base < nkeys; base += 8u) {
+            const uint32_t nt = (nkeys - base < 8u) ? (nkeys - base) : 8u;
+            if (warp < nt) {
+                uint32_t idx = base + warp;
+                uint32_t kp = sparse ? (idx < ng_budget * ratio ? ((uint32_t)gt[idx / ratio] * ratio + (idx % ratio))
+                                                                : (tail_s + (idx - ng_budget * ratio)))
+                                     : idx;
+                const uint64_t ko = ((uint64_t)kp * n_kv + kvh) * 256u + lane * 8u;
+                *(uint4 *)&ks[warp][lane * 8u] = *(const uint4 *)(kc + ko);
+                *(uint4 *)&vs[warp][lane * 8u] = *(const uint4 *)(vc + ko);
             }
-            const float s = q4_fast_warp_sum(dot) * scale;
-            const float mn = fmaxf(m, s), al = expf(m - mn), w = expf(s - mn);
-            m = mn; l = l * al + w;
-            #pragma unroll
-            for (int i = 0; i < 4; i++) {
-                const float2 vf = __bfloat1622float2(vb[i]);
-                acc[2 * i] = acc[2 * i] * al + w * vf.x;
-                acc[2 * i + 1] = acc[2 * i + 1] * al + w * vf.y;
+            __syncthreads();
+            for (uint32_t u = 0u; u < nt; u++) {
+                const uint4 kv4 = *(const uint4 *)&ks[u][lane * 8u];
+                const uint4 vv4 = *(const uint4 *)&vs[u][lane * 8u];
+                __nv_bfloat162 kb[4], vb[4];
+                memcpy(kb, &kv4, 16); memcpy(vb, &vv4, 16);
+                float dot = 0.0f;
+                #pragma unroll
+                for (int i = 0; i < 4; i++) {
+                    const float2 kf = __bfloat1622float2(kb[i]);
+                    dot += qv[2 * i] * kf.x + qv[2 * i + 1] * kf.y;
+                }
+                const float s = q4_fast_warp_sum(dot) * scale;
+                const float mn = fmaxf(m, s), al = expf(m - mn), w = expf(s - mn);
+                m = mn; l = l * al + w;
+                #pragma unroll
+                for (int i = 0; i < 4; i++) {
+                    const float2 vf = __bfloat1622float2(vb[i]);
+                    ad_v[2 * i] = ad_v[2 * i] * al + w * vf.x;
+                    ad_v[2 * i + 1] = ad_v[2 * i + 1] * al + w * vf.y;
+                }
             }
+            __syncthreads();
         }
-        __syncthreads();
+        inv_l = 1.0f / l;
+        #pragma unroll
+        for (int i = 0; i < 8; i++) ad_v[i] *= inv_l;
     }
 
     const float4 go0 = *(const float4 *)(g_out + oo), go1 = *(const float4 *)(g_out + oo + 4u);
@@ -165,10 +183,9 @@ __global__ static void q4_bwd_qsa_gqa8_kernel(float *g_q, float *g_gate, float *
     const float go[8] = { go0.x, go0.y, go0.z, go0.w, go1.x, go1.y, go1.z, go1.w };
     const float gv[8] = { gt0.x, gt0.y, gt0.z, gt0.w, gt1.x, gt1.y, gt1.z, gt1.w };
     float ga[8], gg[8], dsum = 0.0f;
-    const float inv_l = 1.0f / l;
     #pragma unroll
     for (int i = 0; i < 8; i++) {
-        const float ad = acc[i] * inv_l;
+        const float ad = ad_v[i];
         const float sig = 1.0f / (1.0f + expf(-gv[i]));
         gg[i] = go[i] * ad * sig * (1.0f - sig);
         ga[i] = go[i] * v41_bf16r(sig);
@@ -217,7 +234,7 @@ __global__ static void q4_bwd_qsa_gqa8_kernel(float *g_q, float *g_gate, float *
                 dot_v += ga[2 * i] * vf.x + ga[2 * i + 1] * vf.y;
             }
             const float s = q4_fast_warp_sum(dot_k) * scale;
-            const float p = expf(s - m) * inv_l;
+            const float p = use_c ? expf(s - lse_v) : (expf(s - m) * inv_l);
             const float ds = p * (q4_fast_warp_sum(dot_v) - D_val) * scale;
             #pragma unroll
             for (int i = 0; i < 8; i++) gq[i] += ds * kf_a[i];
@@ -267,10 +284,13 @@ int ds4_gpu_qwen4_bwd_qsa_attn_tensor(ds4_gpu_tensor *g_q, ds4_gpu_tensor *g_gat
     if (!cuda_ok(cudaMemsetAsync(g_k->ptr, 0, kv_bytes, g_cur_stream), "q4 bwd qsa zero k") ||
         !cuda_ok(cudaMemsetAsync(g_v->ptr, 0, kv_bytes, g_cur_stream), "q4 bwd qsa zero v")) return 0;
     if (head_dim == 256u && n_kv > 0u && n_head == n_kv * 8u) {
+        const int use_c = (g_q4qsa_cslot && !g_q4qsa_csave && n_tok > 10u && g_q4qsa_cslot->lse && g_q4qsa_cslot->ad16);
         q4_bwd_qsa_gqa8_kernel<<<dim3(n_kv, n_tok), 256u, 0, g_cur_stream>>>(
             (float *)g_q->ptr, (float *)g_gate->ptr, (float *)g_k->ptr, (float *)g_v->ptr,
             (const float *)g_out->ptr, (const float *)q->ptr, (const __nv_bfloat16 *)kc->ptr,
             (const __nv_bfloat16 *)vc->ptr, (const float *)gate->ptr, (const int32_t *)topk->ptr,
+            use_c ? (const float *)g_q4qsa_cslot->lse->ptr : NULL,
+            use_c ? (const __nv_bfloat16 *)g_q4qsa_cslot->ad16->ptr : NULL,
             pos0, n_head, n_kv, ratio, ng_budget);
     } else {
         q4_bwd_qsa_attn_kernel<<<dim3(n_head, n_tok), head_dim, 0, g_cur_stream>>>(

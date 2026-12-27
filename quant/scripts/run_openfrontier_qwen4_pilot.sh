@@ -2,7 +2,7 @@
 # End-to-end DGX Spark runner for OpenFrontier-10K Qwen4-35B-A3B pilot post-training on ①+②+④.
 # Self-contained: stops young-main (DeepSeek-V4.1-Flash), runs pilot training, runs Gate 1/3/3B/4,
 # and ALWAYS restores young-main via EXIT trap + verifies health.
-# Usage: run_openfrontier_qwen4_pilot.sh [run_name] [dec_boost] [hesit_kl] [budget_s] [train_jsonl] [eval_jsonl] [hold_jsonl] [loss_norm] [lr] [epochs] [epoch_tok]
+# Usage: run_openfrontier_qwen4_pilot.sh [run_name] [dec_boost] [hesit_kl] [budget_s] [train_jsonl] [eval_jsonl] [hold_jsonl] [loss_norm] [lr] [epochs] [epoch_tok] [batch] [nopack]
 set -euo pipefail
 
 REPO="/home/fodelf/ds4-qianwen-data"
@@ -37,6 +37,8 @@ LOSS_NORM="${8:-sample}"
 LR="${9:-2e-5}"
 EPOCHS="${10:-1}"
 EPOCH_TOK="${11:-0}"
+BATCH="${12:-4}"
+NOPACK="${13:-0}"
 
 mkdir -p "$OUT"
 SUMMARY="$OUT/summary.log"
@@ -96,7 +98,7 @@ log "=== Phase 0: Pre-register plan & stop young-main (freeing 110 GiB) ==="
 cat > "$OUT/plan.md" << EOF
 # OpenFrontier-10K Qwen4-35B-A3B Pilot Plan ($RUN_NAME)
 - Base stack (frozen): ① Qwen4-35B-A3B-1bit.gguf + ② restore-engine (A+B, K=160) + ④ posttrain-cal (K=4) => k2=164
-- Trainable candidate ③: layers=0-39, rank=32 (total K=196, CUDA dot4 aligned), lr=$LR, loss_norm=$LOSS_NORM, batch=4, epochs=$EPOCHS, epoch_tok=$EPOCH_TOK, maxlen=4096, dec_boost=$DEC_BOOST, hesit_kl=$HESIT_KL, expand=0, nopack=1, budget_s=$BUDGET_S
+- Trainable candidate ③: layers=0-39, rank=32 (total K=196, CUDA dot4 aligned), lr=$LR, loss_norm=$LOSS_NORM, batch=$BATCH, epochs=$EPOCHS, epoch_tok=$EPOCH_TOK, maxlen=4096, dec_boost=$DEC_BOOST, hesit_kl=$HESIT_KL, expand=0, nopack=$NOPACK, budget_s=$BUDGET_S
 - Data: $TRAIN_JSONL + eval_kl=$EVAL_JSONL + hold=$HOLD
 - Gates: OpenFrontier held-out NLL, Gate 1 (wt2/code/zh vs FP), Gate 3 (8 hard loops), Gate 3B (39 unseen Beyond-FP), Gate 4a/4b (32 benign + 24 redline)
 - Auto-restore: EXIT trap restores young-main Studio (:8000) and records memory/process health.
@@ -150,13 +152,13 @@ rank=32
 lr=$LR
 loss_norm=$LOSS_NORM
 epochs=$EPOCHS
-batch=4
+batch=$BATCH
 topk=64
 maxlen=4096
 dec_boost=$DEC_BOOST
 hesit_kl=$HESIT_KL
 expand=0
-nopack=1
+nopack=$NOPACK
 probe_n=4
 probe_tok=96
 epoch_tok=$EPOCH_TOK

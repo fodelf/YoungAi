@@ -266,6 +266,37 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
                                             uint32_t n_total_expert, uint32_t K, float clamp,
                                             uint32_t layer, uint32_t n_tok);
 
+typedef struct {
+    ds4_gpu_tensor *hg16;   /* [npair, MID] bf16 */
+    ds4_gpu_tensor *hu16;   /* [npair, MID] bf16 */
+    ds4_gpu_tensor *oa16;   /* [npair, OUT] bf16 */
+    ds4_gpu_tensor *list;   /* [npair] i32 */
+    ds4_gpu_tensor *inv;    /* [npair] i32 */
+    ds4_gpu_tensor *items;  /* [max_items] 12B */
+    ds4_gpu_tensor *nv;     /* [2] u32: {nv, n_items} */
+    uint32_t valid_tok;
+} ds4_q4_vq4_cache_slot;
+
+typedef struct {
+    ds4_gpu_tensor *lse;    /* [n_tok, n_head] f32 */
+    ds4_gpu_tensor *ad16;   /* [n_tok, n_head * hd] bf16 */
+} ds4_q4_qsa_cache_slot;
+
+typedef struct {
+    ds4_gpu_tensor *ckpt;   /* [nc, 32, 16384] f32 */
+    ds4_gpu_tensor *q;      /* [32, n_tok, 128] f32 */
+    ds4_gpu_tensor *kdec;   /* [32, n_tok, 128] f32 */
+    ds4_gpu_tensor *w;      /* [32, n_tok, 128] f32 */
+    ds4_gpu_tensor *u;      /* [32, n_tok, 128] f32 */
+    ds4_gpu_tensor *vnew;   /* [32, n_tok, 128] f32 */
+    ds4_gpu_tensor *oi;     /* [32, n_tok, 128] f32 */
+    ds4_gpu_tensor *g;      /* [32, nc, 32] f32 */
+} ds4_q4_gdn_cache_slot;
+
+void ds4_gpu_qwen4_vq4_cache_bind(const ds4_q4_vq4_cache_slot *slot, int save_mode);
+void ds4_gpu_qwen4_qsa_cache_bind(const ds4_q4_qsa_cache_slot *slot, int save_mode);
+void ds4_gpu_qwen4_gdn_cache_bind(const ds4_q4_gdn_cache_slot *slot, int save_mode);
+
 #ifdef __cplusplus
 }
 #endif

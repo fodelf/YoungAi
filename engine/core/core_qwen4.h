@@ -165,7 +165,10 @@ bool qwen4_ple_open(ds4_engine *e, ds4_v41_state *st);
 void qwen4_ple_close(ds4_qwen4_state *q);
 bool qwen4_ple_prepare_host(ds4_engine *e, ds4_v41_state *st);
 bool qwen4_ple_apply(ds4_engine *e, ds4_v41_state *st, const ds4_qwen4_layer_weights *ql);
+bool qwen4_ple_proj_and_gate(ds4_engine *e, ds4_v41_state *st, const ds4_qwen4_layer_weights *ql);
 bool qwen4_ple_apply_emb(ds4_engine *e, ds4_v41_state *st, const ds4_qwen4_layer_weights *ql);
+bool qwen4_proj(ds4_gpu_tensor *out, const ds4_model *m, const ds4_tensor *w,
+                const ds4_gpu_tensor *x, uint32_t n_tok, int round_bf16);
 bool qwen4_hc_pre_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_tensor *wnorm,
                       const ds4_tensor *wdown, const ds4_tensor *wup, const ds4_tensor *winj,
                       ds4_gpu_tensor *mid_raw_save);
@@ -177,6 +180,7 @@ bool qwen4_moe_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_layer_
                          const ds4_gpu_tensor *frozen_sel, ds4_gpu_tensor *sh_o_save);
 typedef struct ds4_qwen4_act_cache {
     uint32_t layer_lo, layer_hi, valid_n;
+    int vq_on, qsa_on, gdn_on;
     ds4_gpu_tensor *sub[DS4_MAX_LAYER];      /* [cap, E] bf16 */
     ds4_gpu_tensor *y[DS4_MAX_LAYER];        /* [cap, E] f32 */
     ds4_gpu_tensor *rw[DS4_MAX_LAYER];       /* [cap, K] f32 */
@@ -191,10 +195,20 @@ typedef struct ds4_qwen4_act_cache {
     ds4_gpu_tensor *qsa_qg[DS4_MAX_LAYER];   /* [cap, 8192] bf16 */
     ds4_gpu_tensor *qsa_k[DS4_MAX_LAYER];    /* [cap, 512] bf16 */
     ds4_gpu_tensor *qsa_v[DS4_MAX_LAYER];    /* [cap, 512] bf16 */
+    ds4_q4_vq4_cache_slot vq[DS4_MAX_LAYER];
+    ds4_gpu_tensor *qsa_lse[DS4_MAX_LAYER];  /* [cap, 16] f32 */
+    ds4_gpu_tensor *qsa_ad[DS4_MAX_LAYER];   /* [cap, 4096] bf16 */
+    ds4_q4_gdn_cache_slot gdn[DS4_MAX_LAYER];
 } ds4_qwen4_act_cache;
 
 bool qwen4_act_cache_save_attn(const ds4_v41_state *st, uint32_t il, int is_full);
 bool qwen4_act_cache_save_moe(const ds4_v41_state *st, uint32_t il);
+bool qwen4_gdn_cache_slice(ds4_q4_gdn_cache_slot *out, const ds4_q4_gdn_cache_slot *base,
+                           uint32_t r0, uint32_t n_seg, uint32_t c0, uint32_t nc_seg);
+void qwen4_gdn_cache_slice_free(ds4_q4_gdn_cache_slot *s);
+bool qwen4_qsa_cache_slice(ds4_q4_qsa_cache_slot *out, const ds4_qwen4_act_cache *ac,
+                           uint32_t il, uint32_t r0, uint32_t n_seg);
+void qwen4_qsa_cache_slice_free(ds4_q4_qsa_cache_slot *s);
 bool qwen4_mtp_alloc(ds4_v41_state *st, int dev_sample);
 void qwen4_mtp_free(ds4_v41_state *st);
 bool qwen4_mtp_prefill_chunk(ds4_engine *e, ds4_v41_state *st, const int32_t *ids, uint32_t n);

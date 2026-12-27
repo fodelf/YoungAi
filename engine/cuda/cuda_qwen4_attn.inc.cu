@@ -329,6 +329,14 @@ __global__ static void q4_qsa_attn_kernel(float *out, const float *q, const __nv
     out[oo] = v41_bf16r(v41_bf16r(acc / l) * v41_bf16r(gv));
 }
 
+static const ds4_q4_qsa_cache_slot *g_q4qsa_cslot = NULL;
+static int g_q4qsa_csave = 0;
+
+void ds4_gpu_qwen4_qsa_cache_bind(const ds4_q4_qsa_cache_slot *slot, int save_mode) {
+    g_q4qsa_cslot = slot;
+    g_q4qsa_csave = slot ? save_mode : 0;
+}
+
 static int q4_qsa_attn_dispatch(ds4_gpu_tensor *out, const ds4_gpu_tensor *topk, const ds4_gpu_tensor *q,
                                 const ds4_gpu_tensor *kc, const ds4_gpu_tensor *vc, const ds4_gpu_tensor *gate,
                                 uint32_t n_tok, uint32_t pos0, const ds4_gpu_tensor *pos_dev, uint32_t pos_cap,
@@ -357,12 +365,14 @@ static int q4_qsa_attn_dispatch(ds4_gpu_tensor *out, const ds4_gpu_tensor *topk,
                                                   n_head, n_kv, ratio, ng_budget);
         }
         if (!pd) {
+            float *lse_p = (g_q4qsa_cslot && g_q4qsa_csave && g_q4qsa_cslot->lse) ? (float *)g_q4qsa_cslot->lse->ptr : NULL;
+            __nv_bfloat16 *ad_p = (g_q4qsa_cslot && g_q4qsa_csave && g_q4qsa_cslot->ad16) ? (__nv_bfloat16 *)g_q4qsa_cslot->ad16->ptr : NULL;
             const uint32_t p_dense_max = ng_budget * ratio + ratio - 2u;
             const uint32_t dense_tok = (pos0 > p_dense_max) ? 0u
                 : ((n_tok < p_dense_max - pos0 + 1u) ? n_tok : (p_dense_max - pos0 + 1u));
             if (dense_tok > 0u) {
                 q4_qsa_prefill_mma_kernel<<<dim3((dense_tok + 31u) / 32u, n_head), 256u, 39296u, g_cur_stream>>>(
-                    (float *)out->ptr, (const float *)q->ptr, (const __nv_bfloat16 *)kc->ptr,
+                    (float *)out->ptr, lse_p, ad_p, (const float *)q->ptr, (const __nv_bfloat16 *)kc->ptr,
                     (const __nv_bfloat16 *)vc->ptr, (const float *)gate->ptr,
                     pos0, n_head, n_kv, dense_tok);
                 if (!cuda_ok(cudaGetLastError(), "q4 qsa mma prefill")) return 0;
@@ -371,7 +381,8 @@ static int q4_qsa_attn_dispatch(ds4_gpu_tensor *out, const ds4_gpu_tensor *topk,
                 const uint64_t qoff = (uint64_t)dense_tok * n_head * 256u;
                 const uint64_t toff = (uint64_t)dense_tok * ng_budget;
                 q4_qsa_sparse_prefill_kernel<<<dim3(n_tok - dense_tok, n_kv), 256u, 0, g_cur_stream>>>(
-                    (float *)out->ptr + qoff, (const float *)q->ptr + qoff,
+                    (float *)out->ptr + qoff, lse_p ? (lse_p + (uint64_t)dense_tok * n_head) : NULL,
+                    ad_p ? (ad_p + qoff) : NULL, (const float *)q->ptr + qoff,
                     (const __nv_bfloat16 *)kc->ptr, (const __nv_bfloat16 *)vc->ptr,
                     (const float *)gate->ptr + qoff, (const int32_t *)topk->ptr + toff,
                     pos0 + dense_tok, n_head, n_kv, ratio, ng_budget);

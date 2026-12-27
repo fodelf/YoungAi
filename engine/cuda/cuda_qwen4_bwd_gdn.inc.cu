@@ -349,14 +349,15 @@ int ds4_gpu_qwen4_bwd_gdn_step_tensor(ds4_gpu_tensor *g_qkv_c, ds4_gpu_tensor *g
     const uint64_t hcg = 32ull * nc * Q4_GDN_BT * 4u;
     const uint64_t ckb = (uint64_t)nc * 32u * 16384u * 4u;
 
-    float *dq = (float *)v41_grow(&g_q4_gdn_q, hnd, "q4 bgdn q");
-    float *dk = (float *)v41_grow(&g_q4_gdn_k, hnd, "q4 bgdn k");
-    float *dw = (float *)v41_grow(&g_q4_gdn_w, hnd, "q4 bgdn w");
-    float *du = (float *)v41_grow(&g_q4_gdn_u, hnd, "q4 bgdn u");
-    float *dv = (float *)v41_grow(&g_q4_gdn_vnew, hnd, "q4 bgdn vnew");
-    float *doi = (float *)v41_grow(&g_q4_gdn_oi, hnd, "q4 bgdn oi");
-    float *dg = (float *)v41_grow(&g_q4_gdn_g, hcg, "q4 bgdn g");
-    float *ckpt = (float *)v41_grow(&g_q4_gdn_ckpt, ckb, "q4 bgdn ckpt");
+    const int use_c = (g_q4gdn_cslot && !g_q4gdn_csave && n_tok >= Q4_GDN_BT && g_q4gdn_cslot->ckpt);
+    float *dq = use_c ? (float *)g_q4gdn_cslot->q->ptr : (float *)v41_grow(&g_q4_gdn_q, hnd, "q4 bgdn q");
+    float *dk = use_c ? (float *)g_q4gdn_cslot->kdec->ptr : (float *)v41_grow(&g_q4_gdn_k, hnd, "q4 bgdn k");
+    float *dw = use_c ? (float *)g_q4gdn_cslot->w->ptr : (float *)v41_grow(&g_q4_gdn_w, hnd, "q4 bgdn w");
+    float *du = use_c ? (float *)g_q4gdn_cslot->u->ptr : (float *)v41_grow(&g_q4_gdn_u, hnd, "q4 bgdn u");
+    float *dv = use_c ? (float *)g_q4gdn_cslot->vnew->ptr : (float *)v41_grow(&g_q4_gdn_vnew, hnd, "q4 bgdn vnew");
+    float *doi = use_c ? (float *)g_q4gdn_cslot->oi->ptr : (float *)v41_grow(&g_q4_gdn_oi, hnd, "q4 bgdn oi");
+    float *dg = use_c ? (float *)g_q4gdn_cslot->g->ptr : (float *)v41_grow(&g_q4_gdn_g, hcg, "q4 bgdn g");
+    float *ckpt = use_c ? (float *)g_q4gdn_cslot->ckpt->ptr : (float *)v41_grow(&g_q4_gdn_ckpt, ckb, "q4 bgdn ckpt");
     float *gs_ckpt = (float *)v41_grow(&g_q4_gdn_gs_ckpt, ckb, "q4 bgdn gsckpt");
     float *dgoraw = (float *)v41_grow(&g_q4_gdn_goraw, hnd, "q4 bgdn goraw");
     float *dgvnew = (float *)v41_grow(&g_q4_gdn_gvnew, hnd, "q4 bgdn gvnew");
@@ -372,14 +373,16 @@ int ds4_gpu_qwen4_bwd_gdn_step_tensor(ds4_gpu_tensor *g_qkv_c, ds4_gpu_tensor *g
     if (!cuda_ok(cudaMemsetAsync(g_qkv_c->ptr, 0, (uint64_t)n_tok * 8192u * 4u, g_cur_stream), "q4 bgdn zero") ||
         !cuda_ok(cudaMemsetAsync(dglast, 0, 32ull * nc * 4u, g_cur_stream), "q4 bgdn zglast")) return 0;
 
-    q4_gdn_chunk_prep_kernel<<<dim3(nc, 32u), 128u, 0, g_cur_stream>>>(
-        dq, dk, dw, du, dg, (const float *)qkv_c->ptr, (const float *)a_raw->ptr,
-        (const float *)b_raw->ptr, aw, dt, n_tok, eps);
-    if (!cuda_ok(cudaGetLastError(), "q4 bgdn prep")) return 0;
+    if (!use_c) {
+        q4_gdn_chunk_prep_kernel<<<dim3(nc, 32u), 128u, 0, g_cur_stream>>>(
+            dq, dk, dw, du, dg, (const float *)qkv_c->ptr, (const float *)a_raw->ptr,
+            (const float *)b_raw->ptr, aw, dt, n_tok, eps);
+        if (!cuda_ok(cudaGetLastError(), "q4 bgdn prep")) return 0;
 
-    q4_gdn_chunk_recur_ckpt_kernel<<<dim3(8u, 32u), 128u, 0, g_cur_stream>>>(
-        ckpt, dv, doi, dw, du, dq, dk, dg, n_tok, nc);
-    if (!cuda_ok(cudaGetLastError(), "q4 bgdn fckpt")) return 0;
+        q4_gdn_chunk_recur_ckpt_kernel<<<dim3(8u, 32u), 128u, 0, g_cur_stream>>>(
+            ckpt, dv, doi, dw, du, dq, dk, dg, n_tok, nc);
+        if (!cuda_ok(cudaGetLastError(), "q4 bgdn fckpt")) return 0;
+    }
 
     q4_gdn_bwd_out_kernel<<<dim3(nc, 32u), 128u, 0, g_cur_stream>>>(
         (float *)g_z->ptr, dgoraw, dgvnew, dgq, dgk, dgg, (const float *)g_out->ptr,

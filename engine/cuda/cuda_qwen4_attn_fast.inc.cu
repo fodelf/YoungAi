@@ -268,7 +268,8 @@ __global__ static void q4_qsa_dec_merge_kernel(float *out, const float *pacc, co
 
 /* FlashAttention-2 BF16 MMA prefill kernel for causal dense QSA (BQ=32, BK=32, HD=256, 8 warps). */
 __global__ static void __launch_bounds__(256, 2)
-q4_qsa_prefill_mma_kernel(float *out, const float *q, const __nv_bfloat16 *kc, const __nv_bfloat16 *vc,
+q4_qsa_prefill_mma_kernel(float *out, float *lse_out, __nv_bfloat16 *ad_out,
+                          const float *q, const __nv_bfloat16 *kc, const __nv_bfloat16 *vc,
                           const float *gate, uint32_t pos0, uint32_t n_head, uint32_t n_kv,
                           uint32_t dense_tok) {
     const uint32_t qb = blockIdx.x, h = blockIdx.y, kvh = h / (n_head / n_kv);
@@ -398,19 +399,24 @@ q4_qsa_prefill_mma_kernel(float *out, const float *q, const __nv_bfloat16 *kc, c
         const uint32_t r = qm * 16u + (lane >> 2) + r2 * 8u;
         if (r >= nq) continue;
         const float invl = (sL[r] > 0.0f) ? (1.0f / sL[r]) : 0.0f;
+        if (lse_out && wn == 0u && (lane & 3u) == 0u)
+            lse_out[(uint64_t)(t0 + r) * n_head + h] = sM[r] + logf(sL[r]);
         for (uint32_t f = 0; f < 8u; f++) {
             for (uint32_t e = 0; e < 2u; e++) {
                 const uint32_t col = wn * 64u + f * 8u + (lane & 3u) * 2u + e;
                 const uint64_t oo = ((uint64_t)(t0 + r) * n_head + h) * 256u + col;
+                const float ad = o_acc[f][r2 * 2u + e] * invl;
+                if (ad_out) ad_out[oo] = __float2bfloat16_rn(ad);
                 const float gv = v41_bf16r(1.0f / (1.0f + expf(-gate[oo])));
-                out[oo] = v41_bf16r(v41_bf16r(o_acc[f][r2 * 2u + e] * invl) * gv);
+                out[oo] = v41_bf16r(v41_bf16r(ad) * gv);
             }
         }
     }
 }
 
 /* Warp-shuffled GQA sparse attention prefill for rows where ng_comp > ng_budget. */
-__global__ static void q4_qsa_sparse_prefill_kernel(float *out, const float *q, const __nv_bfloat16 *kc,
+__global__ static void q4_qsa_sparse_prefill_kernel(float *out, float *lse_out, __nv_bfloat16 *ad_out,
+                                                    const float *q, const __nv_bfloat16 *kc,
                                                     const __nv_bfloat16 *vc, const float *gate,
                                                     const int32_t *topk, uint32_t pos0, uint32_t n_head,
                                                     uint32_t n_kv, uint32_t ratio, uint32_t ng_budget) {
@@ -478,10 +484,13 @@ __global__ static void q4_qsa_sparse_prefill_kernel(float *out, const float *q, 
         }
         __syncthreads();
     }
+    if (lse_out && lane == 0u) lse_out[(uint64_t)t * n_head + h] = m + logf(l);
     for (uint32_t i = 0; i < 8u; i++) {
         const uint64_t oo = ((uint64_t)t * n_head + h) * 256u + lane * 8u + i;
+        const float ad = (l > 0.0f) ? (acc[i] / l) : 0.0f;
+        if (ad_out) ad_out[oo] = __float2bfloat16_rn(ad);
         const float gv = v41_bf16r(1.0f / (1.0f + expf(-gate[oo])));
-        out[oo] = v41_bf16r(v41_bf16r(l > 0.0f ? acc[i] / l : 0.0f) * gv);
+        out[oo] = v41_bf16r(v41_bf16r(ad) * gv);
     }
 }
 

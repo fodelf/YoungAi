@@ -283,8 +283,14 @@ bool pt_bwd_unpark(const pt_cfg *c, pt_run *r);      /* 步 2 训之前按原分
 bool pt_layers_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t n);
 bool qwen4_bwd_alloc(const pt_cfg *c, pt_run *r);
 void qwen4_bwd_free(pt_run *r);
+bool qwen4_exit_hc_bwd(ds4_engine *e, pt_run *r, uint32_t n);
 bool qwen4_exit_bwd(ds4_engine *e, pt_run *r, const ds4_gpu_tensor *glog, uint32_t r0, uint32_t m_rows, uint32_t n);
 bool qwen4_layers_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t n);
+void qwen4_act_cache_try_alloc(const pt_cfg *c, pt_run *r);
+void qwen4_act_cache_free(struct ds4_qwen4_act_cache **p);
+bool qwen4_pack_alloc(const pt_cfg *c, pt_run *r);
+void qwen4_pack_free(pt_run *r);
+bool qwen4_pack_step(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample *const *ss, uint32_t nb, int grad, double *loss_each, uint32_t *ntok_each);
 
 /* core_ptrain_pack.c: 合批。alloc/free 开关请求槽; step = 一包(ss[0..nb), 总行数 ≤ maxlen)前向 + 各题损失(+ 反传),
  * loss_each/ntok_each 按题出(与 pt_step_sample 同口径: KL 和 / 答案 token 数)。

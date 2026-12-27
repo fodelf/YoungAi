@@ -241,8 +241,39 @@ def build_qwen4(args: argparse.Namespace) -> None:
             })
     if replay_rows:
         pilot_train = pilot_train + replay_rows * max(1, args.replay_repeat)
-        rng.shuffle(pilot_train)
         stats["replay_added"] = len(replay_rows) * max(1, args.replay_repeat)
+
+    extra_rows: list[dict] = []
+    for ep in args.extra_ptrain_jsonl or []:
+        for ln in open(ep, encoding="utf-8"):
+            ln = ln.strip()
+            if not ln:
+                continue
+            obj = json.loads(ln)
+            p_str, t_str = obj.get("prefix", ""), obj.get("text", "")
+            if not p_str or not t_str:
+                continue
+            if est_qwen4_tokens(p_str) + est_qwen4_tokens(t_str) + 16 > cap:
+                continue
+            if forbid and (word_12grams(p_str) & forbid or word_12grams(t_str) & forbid):
+                stats["extra_leak_filtered"] += 1
+                continue
+            extra_rows.append({
+                "id": obj.get("id", f"extra_{len(extra_rows)}"),
+                "domain": f"native_think_{obj.get('kind', 'extra')}",
+                "source": os.path.basename(ep),
+                "model": "qwen4_self",
+                "think": True,
+                "est_tok": est_qwen4_tokens(p_str) + est_qwen4_tokens(t_str) + 16,
+                "chars": len(p_str) + len(t_str),
+                "prefix": p_str,
+                "text": t_str,
+            })
+    if extra_rows:
+        pilot_train = pilot_train + extra_rows * max(1, args.extra_repeat)
+        stats["extra_added"] = len(extra_rows) * max(1, args.extra_repeat)
+    if replay_rows or extra_rows:
+        rng.shuffle(pilot_train)
 
     def write_ptrain_jsonl(path: str, rows: list[dict]) -> tuple[int, int]:
         tot_chars = 0
@@ -304,6 +335,8 @@ def main() -> None:
     p2.add_argument("--prefix-tag", default="of10k_qwen4")
     p2.add_argument("--replay-jsonl", nargs="*", default=[])
     p2.add_argument("--replay-repeat", type=int, default=1)
+    p2.add_argument("--extra-ptrain-jsonl", nargs="*", default=[])
+    p2.add_argument("--extra-repeat", type=int, default=1)
     p2.add_argument("--forbid", nargs="*", default=[])
 
     args = ap.parse_args()
