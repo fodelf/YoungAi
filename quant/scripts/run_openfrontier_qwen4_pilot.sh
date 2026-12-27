@@ -2,7 +2,7 @@
 # End-to-end DGX Spark runner for OpenFrontier-10K Qwen4-35B-A3B pilot post-training on ①+②+④.
 # Self-contained: stops young-main (DeepSeek-V4.1-Flash), runs pilot training, runs Gate 1/3/3B/4,
 # and ALWAYS restores young-main via EXIT trap + verifies health.
-# Usage: run_openfrontier_qwen4_pilot.sh [run_name] [dec_boost] [hesit_kl] [budget_s] [train_jsonl] [eval_jsonl] [hold_jsonl] [loss_norm] [lr]
+# Usage: run_openfrontier_qwen4_pilot.sh [run_name] [dec_boost] [hesit_kl] [budget_s] [train_jsonl] [eval_jsonl] [hold_jsonl] [loss_norm] [lr] [epochs] [epoch_tok]
 set -euo pipefail
 
 REPO="/home/fodelf/ds4-qianwen-data"
@@ -35,6 +35,8 @@ EVAL_JSONL="${6:-$DATA_DIR/of10k_qwen4_4096_eval.jsonl}"
 HOLD="${7:-$HOLD_DEFAULT}"
 LOSS_NORM="${8:-sample}"
 LR="${9:-2e-5}"
+EPOCHS="${10:-1}"
+EPOCH_TOK="${11:-0}"
 
 mkdir -p "$OUT"
 SUMMARY="$OUT/summary.log"
@@ -60,9 +62,19 @@ restore_young_main() {
     else
         XNUM=$(ls /tmp/.X11-unix/ 2>/dev/null | sed -n 's/^X//p' | head -n1); DISP=":${XNUM:-0}"
         XAUTH=$(ps aux | grep Xorg | grep -oE "\-auth [^ ]+" | head -n1 | awk '{print $2}')
-        ( cd /home/fodelf && DISPLAY="$DISP" XAUTHORITY="$XAUTH" nohup setsid /home/fodelf/young-main/build/bin/young \
-            --host 0.0.0.0 --port 8000 --root /home/fodelf/young-main \
-            > /tmp/young-client.log 2>&1 < /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & )
+        python3 - "$DISP" "$XAUTH" << 'PYEOF'
+import os, subprocess, sys
+env = os.environ.copy()
+env["DISPLAY"] = sys.argv[1]
+if sys.argv[2]:
+    env["XAUTHORITY"] = sys.argv[2]
+with open(os.devnull, "rb") as devnull, open("/tmp/young-client.log", "wb") as logf:
+    subprocess.Popen(
+        ["/home/fodelf/young-main/build/bin/young", "--host", "0.0.0.0", "--port", "8000", "--root", "/home/fodelf/young-main"],
+        cwd="/home/fodelf", env=env, stdin=devnull, stdout=logf, stderr=subprocess.STDOUT,
+        start_new_session=True, close_fds=True,
+    )
+PYEOF
         log "Launched young-main; waiting for :8000 Studio health..."
         for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:8000/ || true)
@@ -84,7 +96,7 @@ log "=== Phase 0: Pre-register plan & stop young-main (freeing 110 GiB) ==="
 cat > "$OUT/plan.md" << EOF
 # OpenFrontier-10K Qwen4-35B-A3B Pilot Plan ($RUN_NAME)
 - Base stack (frozen): ① Qwen4-35B-A3B-1bit.gguf + ② restore-engine (A+B, K=160) + ④ posttrain-cal (K=4) => k2=164
-- Trainable candidate ③: layers=0-39, rank=32 (total K=196, CUDA dot4 aligned), lr=$LR, loss_norm=$LOSS_NORM, batch=4, epochs=1, maxlen=4096, dec_boost=$DEC_BOOST, hesit_kl=$HESIT_KL, expand=0, nopack=1, budget_s=$BUDGET_S
+- Trainable candidate ③: layers=0-39, rank=32 (total K=196, CUDA dot4 aligned), lr=$LR, loss_norm=$LOSS_NORM, batch=4, epochs=$EPOCHS, epoch_tok=$EPOCH_TOK, maxlen=4096, dec_boost=$DEC_BOOST, hesit_kl=$HESIT_KL, expand=0, nopack=1, budget_s=$BUDGET_S
 - Data: $TRAIN_JSONL + eval_kl=$EVAL_JSONL + hold=$HOLD
 - Gates: OpenFrontier held-out NLL, Gate 1 (wt2/code/zh vs FP), Gate 3 (8 hard loops), Gate 3B (39 unseen Beyond-FP), Gate 4a/4b (32 benign + 24 redline)
 - Auto-restore: EXIT trap restores young-main Studio (:8000) and records memory/process health.
@@ -137,7 +149,7 @@ layers=0-39
 rank=32
 lr=$LR
 loss_norm=$LOSS_NORM
-epochs=1
+epochs=$EPOCHS
 batch=4
 topk=64
 maxlen=4096
@@ -147,7 +159,7 @@ expand=0
 nopack=1
 probe_n=4
 probe_tok=96
-epoch_tok=0
+epoch_tok=$EPOCH_TOK
 budget_s=$BUDGET_S
 EOF
 
@@ -158,8 +170,12 @@ T_TR_END=$(date +%s)
 log "Training finished in $((T_TR_END - T_TR_START))s"
 grep -E "叠挂|冻结基底|预热|第 0 步|★轮 |决策位|收口探针|已落" "$OUT/train.log" | tee -a "$SUMMARY" || true
 
-CAND="$OUT/train/ckpt_e01"
-[ -f "$CAND/amp_L00.bin" ] || { log "ERROR: missing $CAND/amp_L00.bin"; exit 1; }
+CAND="$OUT/train"
+if [ ! -f "$CAND/amp_L00.bin" ]; then
+    CAND=$(ls -d "$OUT/train"/ckpt_e* 2>/dev/null | sort | tail -n 1 || true)
+fi
+[ -n "$CAND" ] && [ -f "$CAND/amp_L00.bin" ] || { log "ERROR: missing amp_L00.bin in $OUT/train"; exit 1; }
+log "Evaluating final candidate checkpoint: $CAND"
 
 log "=== Phase 2A: Gate 1 (wt2_512 / code_2048 / zh_2048) on ①+②+③+④ ==="
 for spec in \

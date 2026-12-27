@@ -240,9 +240,9 @@ def build_qwen4(args: argparse.Namespace) -> None:
                 "text": text,
             })
     if replay_rows:
-        pilot_train = pilot_train + replay_rows
+        pilot_train = pilot_train + replay_rows * max(1, args.replay_repeat)
         rng.shuffle(pilot_train)
-        stats["replay_added"] = len(replay_rows)
+        stats["replay_added"] = len(replay_rows) * max(1, args.replay_repeat)
 
     def write_ptrain_jsonl(path: str, rows: list[dict]) -> tuple[int, int]:
         tot_chars = 0
@@ -303,6 +303,7 @@ def main() -> None:
     p2.add_argument("--strip-think", action="store_true")
     p2.add_argument("--prefix-tag", default="of10k_qwen4")
     p2.add_argument("--replay-jsonl", nargs="*", default=[])
+    p2.add_argument("--replay-repeat", type=int, default=1)
     p2.add_argument("--forbid", nargs="*", default=[])
 
     args = ap.parse_args()
