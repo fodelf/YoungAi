@@ -92,6 +92,7 @@ bool pt_run_alloc(ds4_engine *e, const pt_cfg *c, pt_run *r) {
         if (f) fclose(f);
         if (ok) fprintf(stderr, "ds4: [ptrain] 放大器 A/B 从 %s 读起(L%u..L%u), Adam 动量从零起\n", c->init, c->layer_lo, c->layer_hi);
     }
+    if (ok) ok = q4_lora_train_alloc(e, c, r);
     if (ok && multi) ok = pt_layer_alloc(c, r);
     if (ok && multi && !c->nopack) ok = pt_pack_alloc(c, r);   /* 合批只接多层模式(只训末层的那条出口反传是按单题写的) */
     free(buf);
@@ -116,6 +117,7 @@ bool pt_run_alloc(ds4_engine *e, const pt_cfg *c, pt_run *r) {
 void pt_run_free(pt_run *r) {
     pt_pack_free(r);   /* 槽的视图指着批态的缓冲: 先摘槽再放批态 */
     pt_layer_free(r);
+    q4_lora_train_free(r);
     ds4_gpu_tensor **all[] = { &r->tid, &r->tp, &r->trest, &r->loss, &r->wrow, &r->gxn, &r->gx, &r->ghc, &r->gpre, &r->gy, &r->T, &r->gT };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (*all[i]) { ds4_gpu_tensor_free(*all[i]); *all[i] = NULL; }
     for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) {
@@ -304,6 +306,7 @@ bool pt_save_amp(const pt_cfg *c, pt_run *r, const char *dir) {
         if (f) fclose(f);
     }
     if (ok) ok = pt_frozen_vq_save(c, dir);
+    if (ok) ok = q4_lora_save(c, r, dir);
     if (!ok) fprintf(stderr, "ds4: [ptrain] ③ 落盘失败 %s\n", dir);
     return ok;
 }

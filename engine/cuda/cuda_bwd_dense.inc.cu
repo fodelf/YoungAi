@@ -272,6 +272,28 @@ int ds4_gpu_bwd_amp_tensor(ds4_gpu_tensor *gA, ds4_gpu_tensor *gB, ds4_gpu_tenso
                          (const float *)B->ptr, (int)D, (const float *)gT->ptr, (int)K, &one, (float *)gx->ptr, (int)D);
     return cublas_ok(st, "bwd amp");
 }
+int ds4_gpu_bwd_lora_tensor(ds4_gpu_tensor *gA, ds4_gpu_tensor *gB, ds4_gpu_tensor *gx, const ds4_gpu_tensor *gy,
+                            const ds4_gpu_tensor *x, const ds4_gpu_tensor *A, const ds4_gpu_tensor *B,
+                            ds4_gpu_tensor *T, ds4_gpu_tensor *gT, uint32_t n_tok, uint32_t D_in, uint32_t D_out, uint32_t K) {
+    if (!gA || !gB || !gy || !x || !A || !B || !T || !gT || !g_cublas_ready || !n_tok || !K || !D_in || !D_out) return 0;
+    (void)cublasSetStream(g_cublas, v41_cublas_stream());
+    const float one = 1.f, zero = 0.f;
+    cublasStatus_t st = cublasSgemm(g_cublas, CUBLAS_OP_T, CUBLAS_OP_N, (int)K, (int)n_tok, (int)D_in, &one,
+                                    (const float *)B->ptr, (int)D_in, (const float *)x->ptr, (int)D_in, &zero, (float *)T->ptr, (int)K);
+    if (st == CUBLAS_STATUS_SUCCESS)
+        st = cublasSgemm(g_cublas, CUBLAS_OP_T, CUBLAS_OP_N, (int)K, (int)n_tok, (int)D_out, &one,
+                         (const float *)A->ptr, (int)D_out, (const float *)gy->ptr, (int)D_out, &zero, (float *)gT->ptr, (int)K);
+    if (st == CUBLAS_STATUS_SUCCESS)
+        st = cublasSgemm(g_cublas, CUBLAS_OP_N, CUBLAS_OP_T, (int)D_out, (int)K, (int)n_tok, &one,
+                         (const float *)gy->ptr, (int)D_out, (const float *)T->ptr, (int)K, &one, (float *)gA->ptr, (int)D_out);
+    if (st == CUBLAS_STATUS_SUCCESS)
+        st = cublasSgemm(g_cublas, CUBLAS_OP_N, CUBLAS_OP_T, (int)D_in, (int)K, (int)n_tok, &one,
+                         (const float *)x->ptr, (int)D_in, (const float *)gT->ptr, (int)K, &one, (float *)gB->ptr, (int)D_in);
+    if (st == CUBLAS_STATUS_SUCCESS && gx)
+        st = cublasSgemm(g_cublas, CUBLAS_OP_N, CUBLAS_OP_N, (int)D_in, (int)n_tok, (int)K, &one,
+                         (const float *)B->ptr, (int)D_in, (const float *)gT->ptr, (int)K, &one, (float *)gx->ptr, (int)D_in);
+    return cublas_ok(st, "bwd lora");
+}
 
 __global__ static void bwd_sumsq_kernel(double *out, const float *g, uint64_t n) {
     __shared__ float sh[32];

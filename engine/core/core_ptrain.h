@@ -79,7 +79,7 @@ typedef struct {
     uint32_t nopack;               /* 1 = 训练/评估不合批(一题一题过, 10-02 之前的路; 只作对照) */
     int32_t dbg_layer;             /* ≥0 = 该层 ffn 半层反传逐步打梯度范数(第一题那几行, core_ptrain_layer.c pt_dbg), 定位哪一步把梯度算大; 缺省 -1 */
     uint32_t poison;               /* 1 = 毒值测试: 每层反传前把梯度暂存整块、状态第 n 行以后、本层窗口填 NaN, 哪层先出 NaN = 那层读了没写过的内存 */
-    float lr, lr_b, lr_min, clip, init_std; uint32_t warmup; /* lr_b=0 沿用 lr; warmup/lr_min=0 保持恒定学习率 */
+    float lr, lr_b, lr_min, clip, init_std, lora_lr; uint32_t warmup, lora_rank; /* lora_rank>0: Qwen4 QSA/GDN/Shared-MLP LoRA */
     float dec_boost, hesit_kl;     /* dec_boost(>1 开启, 缺省 1 关); hesit_kl(>0 开启, 缺省 0 关, 不再对任何模型隐式硬编码): 仅训练期生效, 评估保持纯 KL */
 } pt_cfg;
 
@@ -223,6 +223,7 @@ typedef struct {
     pt_pack pk;                     /* 合批(多层模式才开; 梯度检查/重算对拍/hc 检查仍走单题路, pk.nb = 0) */
     ds4_gpu_tensor *vg_dw, *vg_slot[DS4_MAX_LAYER];   /* V 步(core_ptrain_vstep.c): 按组梯度缓冲 + 每层"专家 → 槽"表(NULL = 该层不收); 逐层反传前设给 ds4_gpu_bwd_moe_vgrad */
     uint32_t total_steps;                             /* 余弦退火总步数估计(warmup/lr_min 启用时由 core_ptrain.c 填入) */
+    struct ds4_q4_lora_train *q4l;                    /* Qwen4 multi-target LoRA (NULL when lora_rank == 0) */
 } pt_run;
 static inline float pt_lr_at(const pt_cfg *c, const pt_run *r, uint32_t step, float base) {
     if (!c->warmup && c->lr_min <= 0.f) return base;
@@ -301,6 +302,17 @@ void qwen4_act_cache_free(struct ds4_qwen4_act_cache **p);
 bool qwen4_pack_alloc(const pt_cfg *c, pt_run *r);
 void qwen4_pack_free(pt_run *r);
 bool qwen4_pack_step(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample *const *ss, uint32_t nb, int grad, double *loss_each, uint32_t *ntok_each);
+bool q4_lora_train_alloc(const ds4_engine *e, const pt_cfg *c, pt_run *r);
+void q4_lora_train_free(pt_run *r);
+bool q4_lora_save(const pt_cfg *c, const pt_run *r, const char *dir);
+bool q4_lora_bwd_slot(pt_run *r, uint32_t il, int sl, ds4_gpu_tensor *gx, const ds4_gpu_tensor *gy, const ds4_gpu_tensor *x, uint32_t n_tok);
+bool q4_lora_bwd_sh_down(pt_run *r, uint32_t il, ds4_gpu_tensor *g_sh, const ds4_gpu_tensor *g_sh_o, ds4_gpu_tensor *sh_h, const ds4_gpu_tensor *sh_g, const ds4_gpu_tensor *sh_u, uint32_t n, uint32_t SFF, int use_cache);
+bool q4_lora_bwd_sh_gu(pt_run *r, uint32_t il, ds4_gpu_tensor *g_xn, const ds4_gpu_tensor *g_sg, const ds4_gpu_tensor *g_su, const ds4_gpu_tensor *xn, uint32_t n);
+bool q4_lora_bwd_attn_in(pt_run *r, uint32_t il, int is_full, ds4_gpu_tensor *g_xn, const ds4_gpu_tensor *g0, const ds4_gpu_tensor *g1, const ds4_gpu_tensor *g2, const ds4_gpu_tensor *attn_xn, uint32_t n);
+bool q4_lora_zero_grad(const pt_cfg *c, pt_run *r);
+bool q4_lora_sumsq(const pt_cfg *c, const pt_run *r, double *ss_io);
+bool q4_lora_adam(const pt_cfg *c, pt_run *r, float lra, float lrb, float gs, uint32_t step);
+bool q4_lora_gradcheck(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample *s, uint32_t il);
 
 /* core_ptrain_pack.c: 合批。alloc/free 开关请求槽; step = 一包(ss[0..nb), 总行数 ≤ maxlen)前向 + 各题损失(+ 反传),
  * loss_each/ntok_each 按题出(与 pt_step_sample 同口径: KL 和 / 答案 token 数)。

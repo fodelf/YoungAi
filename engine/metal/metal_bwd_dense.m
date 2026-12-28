@@ -98,6 +98,16 @@ int ds4_gpu_bwd_amp_tensor(ds4_gpu_tensor *gA, ds4_gpu_tensor *gB, ds4_gpu_tenso
     if (gx && !v41_sgemm(gT, K, 0, B, D, 0, gx, D, n_tok, D, K, 1.0f, 1.0f, "bwd amp gx")) return 0;
     return 1;
 }
+int ds4_gpu_bwd_lora_tensor(ds4_gpu_tensor *gA, ds4_gpu_tensor *gB, ds4_gpu_tensor *gx, const ds4_gpu_tensor *gy, const ds4_gpu_tensor *x, const ds4_gpu_tensor *A,
+                            const ds4_gpu_tensor *B, ds4_gpu_tensor *T, ds4_gpu_tensor *gT, uint32_t n_tok, uint32_t D_in, uint32_t D_out, uint32_t K) {
+    if (!gA || !gB || !gy || !x || !A || !B || !T || !gT || !n_tok || !K || !D_in || !D_out) return 0;
+    if (!v41_sgemm(x, D_in, 0, B, D_in, 1, T, K, n_tok, K, D_in, 1.0f, 0.0f, "bwd lora T")) return 0;
+    if (!v41_sgemm(gy, D_out, 0, A, D_out, 1, gT, K, n_tok, K, D_out, 1.0f, 0.0f, "bwd lora gT")) return 0;
+    if (!v41_sgemm(T, K, 1, gy, D_out, 0, gA, D_out, K, D_out, n_tok, 1.0f, 1.0f, "bwd lora gA")) return 0;
+    if (!v41_sgemm(gT, K, 1, x, D_in, 0, gB, D_in, K, D_in, n_tok, 1.0f, 1.0f, "bwd lora gB")) return 0;
+    if (gx && !v41_sgemm(gT, K, 0, B, D_in, 0, gx, D_in, n_tok, D_in, K, 1.0f, 1.0f, "bwd lora gx")) return 0;
+    return 1;
+}
 static v41_scratch g_bwd_part;
 int ds4_gpu_bwd_sumsq_tensor(const ds4_gpu_tensor *g, uint64_t n, double *out) {
     if (!g || !out) return 0;

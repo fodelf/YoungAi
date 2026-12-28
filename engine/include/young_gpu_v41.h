@@ -351,6 +351,9 @@ int ds4_gpu_v41_amp_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, con
                                  ds4_gpu_tensor *T, uint32_t n_tok, uint32_t D, uint32_t K);
 int ds4_gpu_v41_amp_apply_bf16_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, const ds4_gpu_tensor *A16, const ds4_gpu_tensor *B16,
                                       ds4_gpu_tensor *T, uint32_t n_tok, uint32_t D, uint32_t K);
+/* 矩形低秩 LoRA 前向: y[n][D_out] += (x[n][D_in]·Bᵀ)·A, A[K][D_out] / B[K][D_in] 行主序, T[n][K] 暂存。 */
+int ds4_gpu_v41_lora_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, const ds4_gpu_tensor *A, const ds4_gpu_tensor *B,
+                                  ds4_gpu_tensor *T, uint32_t n_tok, uint32_t D_in, uint32_t D_out, uint32_t K);
 /* 出口平滑补偿(core_v41_exit.c): dh[n][D] = (dg ? x ⊙ dg : 0) + (K > 0 ? (x·B)·A : 0), IEEE f32 累加。 */
 int ds4_gpu_v41_exit_delta_h_tensor(ds4_gpu_tensor *dh, ds4_gpu_tensor *T, const ds4_gpu_tensor *x,
                                     const ds4_gpu_tensor *dg, const ds4_gpu_tensor *A, const ds4_gpu_tensor *B,

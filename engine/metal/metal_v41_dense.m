@@ -304,6 +304,14 @@ int ds4_gpu_v41_amp_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, con
     if (!v41_sgemm(x, D, 0, B, D, 1, T, K, n_tok, K, D, 1.0f, 0.0f, "v41 amp T=xB")) return 0;
     return v41_sgemm(T, K, 0, A, D, 0, y, D, n_tok, D, K, 1.0f, 1.0f, "v41 amp y+=TA");
 }
+int ds4_gpu_v41_lora_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, const ds4_gpu_tensor *A, const ds4_gpu_tensor *B, ds4_gpu_tensor *T,
+                                  uint32_t n_tok, uint32_t D_in, uint32_t D_out, uint32_t K) {
+    if (!y || !x || !A || !B || !T || !n_tok || !K || !D_in || !D_out) return 0;
+    if (ds4_gpu_tensor_bytes(T) < (uint64_t)n_tok * K * 4u || ds4_gpu_tensor_bytes(y) < (uint64_t)n_tok * D_out * 4u ||
+        ds4_gpu_tensor_bytes(x) < (uint64_t)n_tok * D_in * 4u) return 0;
+    if (!v41_sgemm(x, D_in, 0, B, D_in, 1, T, K, n_tok, K, D_in, 1.0f, 0.0f, "v41 lora T=xB")) return 0;
+    return v41_sgemm(T, K, 0, A, D_out, 0, y, D_out, n_tok, D_out, K, 1.0f, 1.0f, "v41 lora y+=TA");
+}
 int ds4_gpu_v41_amp_apply_bf16_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, const ds4_gpu_tensor *A16, const ds4_gpu_tensor *B16, ds4_gpu_tensor *T,
                                       uint32_t n_tok, uint32_t D, uint32_t K) {
     if (!y || !x || !A16 || !B16 || !T || !n_tok || !K || (D & 7u)) return 0;

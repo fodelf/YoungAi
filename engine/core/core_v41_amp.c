@@ -12,6 +12,7 @@
  * 解出来一律是 f32 上设备: 省的是磁盘与解码带宽, GEMM 仍走 f32(K≤512 的两发小 GEMM 不是瓶颈)。 */
 #include "core_internal.h"
 #include "core_v41_exit.h"
+#include "core_qwen4_lora.h"
 #include "young_quantfmt.h"
 #include "young_float.h"
 #include "young_gr_fnv.h"   /* 指纹算法: 引擎核对与解算器落盘共用一份 */
@@ -166,20 +167,17 @@ void v41_amp_cache_drop(void) {
         if (g_pc.S[il]) ds4_gpu_tensor_free(g_pc.S[il]);
     }
     memset(&g_pc, 0, sizeof g_pc);
+    q4_lora_cache_drop();
 }
 /* 状态拿缓存的指针; ampT 是每个状态自己的(按 cap 开) */
 static bool pc_attach(ds4_v41_state *st) {
     for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) { st->ampA[il] = g_pc.A[il]; st->ampB[il] = g_pc.B[il]; st->ampA16[il] = g_pc.A16[il]; st->ampB16[il] = g_pc.B16[il]; st->ampS[il] = g_pc.S[il]; st->ampK[il] = g_pc.K[il]; }
     st->amp_shared = 1; g_pc.refs++;
-    if (!g_pc.n_arm) return true;
-    st->ampT = ds4_gpu_tensor_alloc((uint64_t)st->cap_tok * g_pc.kmax * 4);
-    return st->ampT != NULL;
+    if (!q4_lora_cache_attach(st)) return false;
+    return !g_pc.n_arm || (st->ampT = ds4_gpu_tensor_alloc((uint64_t)st->cap_tok * g_pc.kmax * 4)) != NULL;
 }
 
-/* 训练态(core_ptrain_bwd.c pt_run_alloc)的 A/B/ampT 是它自己开的, 不该占插件缓存的引用。占着会怎样(10-22 实撞, 10-17 缓存上线后第一次训 ③):
- * 轮末探针要挂 (②, ckpt_eNN), 探针批态装插件时缓存换不了组(refs=1 拒丢) → "插件挂不上, 停车", 训练在轮 1 末退出; 退出时 v41_amp_free 又把
- * 训练态自己的张量当共享的漏放。只在状态没拿缓存张量时允许(② 没有低秩件 —— 训练器本来就不接按秩拼接), 拿着就返回 false 让调用方停车:
- * 认领了缓存的张量, 释放时会把别的状态还在用的显存 free 掉。 */
+/* 训练态 A/B 自己开, 不占插件缓存引用(否则轮末探针换组 refs>0 拒丢)。 */
 bool v41_amp_disown(ds4_v41_state *st) {
     if (!st->amp_shared) return true;
     for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) if (st->ampA[il] || st->ampB[il] || st->ampS[il]) return false;
@@ -218,6 +216,7 @@ int v41_amp_adopt(ds4_v41_state *st, uint32_t lo, uint32_t hi) {
     }
     st->amp_shared = 0;
     if (g_pc.refs > 0) g_pc.refs--;
+    q4_lora_state_detach(st);
     return (int)k2;
 }
 
@@ -403,12 +402,9 @@ bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir, const 
         if (K > kmax) kmax = K;
         n_arm++;
     }
-    const int n_vq = v41_vqpatch_load(pt_dir);   /* V 步索引补丁(core_v41_vqpatch.c): 先还原上一组再装这一组; 挂不上就停 */
-    if (n_vq < 0) { g_pc.valid = 1; v41_amp_cache_drop(); return false; }
-    const int n_ex = v41_exit_load(pt_dir, &mb);
-    if (n_ex < 0) { g_pc.valid = 1; v41_amp_cache_drop(); return false; }
-    /* 只有增益覆盖/路由偏置、没有低秩放大器也是合法的一种插件(权重侧反修与后训练的产物都长这样); 只有索引补丁/出口补偿的 ③ 同样合法 */
-    if (!n_arm && n_gr <= 0 && n_rb <= 0 && n_vq <= 0 && n_ex <= 0) {
+    const int n_vq = v41_vqpatch_load(pt_dir), n_ex = v41_exit_load(pt_dir, &mb), n_q4l = q4_lora_cache_load(pt_dir, &mb);
+    if (n_vq < 0 || n_ex < 0 || n_q4l < 0) { g_pc.valid = 1; v41_amp_cache_drop(); return false; }
+    if (!n_arm && n_gr <= 0 && n_rb <= 0 && n_vq <= 0 && n_ex <= 0 && n_q4l <= 0) {
         fprintf(stderr, "ds4: 目录里既没有 amp_Lnn.bin 也没有 gr_Lnn.bin / rb_Lnn.bin(反修 %s / 后训练 %s / 校准 %s)\n",
                 dir && dir[0] ? dir : "(无)", pt_dir && pt_dir[0] ? pt_dir : "(无)", cal_dir && cal_dir[0] ? cal_dir : "(无)");
         return false;
@@ -474,6 +470,7 @@ void v41_amp_free(ds4_v41_state *st) {
     }
     if (st->amp_shared) { st->amp_shared = 0; if (g_pc.refs > 0) g_pc.refs--; }
     if (st->ampT) { ds4_gpu_tensor_free(st->ampT); st->ampT = NULL; }
+    q4_lora_state_detach(st);
 }
 
 /* y[n][D](bf16 格点) += x[n][D]·(B·A) → 舍 bf16 */
