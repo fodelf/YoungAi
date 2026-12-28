@@ -46,8 +46,8 @@ def write_ptf1(path: str, recs: list[dict]) -> None:
             L = len(ids)
             f.write(struct.pack("<I", L))
             f.write(ids.astype("<i4", copy=False).tobytes())
-            f.write(rec["top_id"].astype("<i4", copy=False).tobytes())
-            f.write(rec["top_p"].astype("<f4", copy=False).tobytes())
+            f.write(rec["tid"].astype("<i4", copy=False).tobytes())
+            f.write(rec["tp"].astype("<f4", copy=False).tobytes())
             f.write(rec["rest"].astype("<f4", copy=False).tobytes())
 
 
