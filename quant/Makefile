@@ -70,7 +70,7 @@ AMP_ROOT_SRC := ../common/young_z.c ../common/young_z.h ../common/young_loss.c .
 # 2026-09-26 实撞: 已删的 core_v41_dvocab.c 留下 09-24 的 .o, 引用早没了的 ds4_gpu_v41_rows_copy_tensor,
 # v41_amp_run 链接报 undefined reference, 编程侧车那趟解算直接跳过。只留有同名 .c/.m 源文件的对象;
 # 顺带滤掉 *_cpu.o(源是 x.c 不是 x_cpu.c), 它们和 GPU 版同名符号, 本来就不该一起链。
-LIVE_OBJS = while read o; do rel="$${o#../build/obj/}"; s="../$${rel%.o}"; if [ -f "$$s.c" ] || [ -f "$$s.m" ]; then echo "$$o"; fi; done
+LIVE_OBJS = while read o; do rel="$$(printf '%s' "$$o" | sed 's|^../build/obj/||')"; s="../$${rel%.o}"; if [ -f "$$s.c" ] || [ -f "$$s.m" ]; then echo "$$o"; fi; done
 
 ifeq ($(UNAME_S),Darwin)
 NATIVE ?= -mcpu=native
@@ -300,10 +300,10 @@ $(OUT)/amp/v41_amp_solve.o: $(AMP)/v41_amp_solve.cu $(AMP)/v41_amp_diag.inc.cu
 	$(NVCC) -O3 -fmad=false -arch=native -DV41_AMP_NOMAIN -c $< -o $@
 $(OUT)/amp/v41_fp_moe.o: $(AMP)/v41_fp_moe.cu $(AMP)/v41_fp_moe.h ../common/young_fp8.h ../common/young_float.h
 	@mkdir -p $(dir $@)
-	$(NVCC) -O3 --use_fast_math -arch=native -c $< -o $@
+	$(NVCC) -O3 --use_fast_math -arch=native $(SHARED_INC) -c $< -o $@
 $(OUT)/amp/v41_gr_solve.o: $(AMP)/v41_gr_solve.cu $(AMP)/v41_gr_margin.inc.cu ../common/young_fp8.h
 	@mkdir -p $(dir $@)
-	$(NVCC) -O3 -fmad=false -arch=native -c $< -o $@
+	$(NVCC) -O3 -fmad=false -arch=native $(SHARED_INC) -c $< -o $@
 # 路由偏置侧车的数值件(2026-09-20): 路由重算(与引擎同式); 没有 Python 孪生路, 不需要 -fmad=false
 $(OUT)/amp/v41_route_solve.o: $(AMP)/v41_route_solve.cu $(AMP)/v41_route_solve.h
 	@mkdir -p $(dir $@)
@@ -316,6 +316,7 @@ $(OUT)/amp/v41_amp_run.o: $(AMP)/v41_amp_run.c $(AMP)/v41_calib_dump.inc.c $(QZ)
                       $(AMP)/v41_amp_hook.inc.c $(AMP)/v41_e2e_select.inc.c $(BEN)/anchor_row.h \
                       $(AMP)/v41_fp_moe.h $(AMP)/v41_kl_target.h ../common/young_st41.h ../common/young_quantfmt.h \
                       ../common/young_etgd.h ../common/young_gr_fnv.h ../common/young_gguf.h ../engine/include/young.h ../engine/include/young_v41_api.h
+	@mkdir -p $(dir $@)
 	$(CC) $(BARE) $(NATIVE) -std=c99 -Wall $(SHARED_INC) -I$(CUDA_HOME)/include -c $< -o $@
 $(OUT)/amp/v41_q4_ptf1.o: $(AMP)/v41_q4_ptf1.c ../engine/core/core_ptrain.h ../engine/include/young_gpu_bwd.h ../engine/include/young.h ../engine/include/young_v41_api.h
 	@mkdir -p $(dir $@)
@@ -323,7 +324,7 @@ $(OUT)/amp/v41_q4_ptf1.o: $(AMP)/v41_q4_ptf1.c ../engine/core/core_ptrain.h ../e
 # 蒸馏靶: -fmad=false 与解算器同旗标(同输入两路必须出同一个数); 链 cublas 与 src/common 的 GGUF 读器/type43 解码
 $(OUT)/amp/v41_kl_target.o: $(AMP)/v41_kl_target.cu $(AMP)/v41_kl_target.h ../common/young_gguf.h ../common/young_quantfmt.h
 	@mkdir -p $(dir $@)
-	$(NVCC) -O3 -fmad=false -arch=native -c $< -o $@
+	$(NVCC) -O3 -fmad=false -arch=native $(SHARED_INC) -c $< -o $@
 # GGUF 读器: 父仓只在 ds4_unit 里直接编它, 没有现成 .o —— 这里自己编一份(同一份源, 不是抄第二份实现)
 $(OUT)/amp/young_gguf.o: ../common/young_gguf.c ../common/young_gguf.h
 	@mkdir -p $(dir $@)
