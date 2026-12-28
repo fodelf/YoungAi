@@ -24,7 +24,7 @@ static bool rb_cfg_load(const char *spec, rb_cfg *b, pt_cfg *c, char *ptpath, si
     FILE *f = fopen(spec, "r");
     if (!f) { fprintf(stderr, "ds4: --restore-b 读不了配置 %s\n", spec); return false; }
     char ln[4096], out[1024] = "", *rest = NULL; size_t nrest = 0;
-    bool has_dec_boost = false;
+    bool has_dec_boost = false, has_hesit_kl = false;
     FILE *mem = open_memstream(&rest, &nrest);
     bool ok = mem != NULL;
     while (ok && fgets(ln, sizeof ln, f)) {
@@ -42,6 +42,7 @@ static bool rb_cfg_load(const char *spec, rb_cfg *b, pt_cfg *c, char *ptpath, si
         if (!strncmp(p, "rb_mask=", 8)) { snprintf(b->mask, sizeof b->mask, "%s", p + 8); b->mask[strcspn(b->mask, "\r\n")] = 0; continue; }
         if (!strncmp(p, "init=", 5)) { fprintf(stderr, "ds4: --restore-b 不收 init=(起点用 rb_init=, 允许扩秩)\n"); ok = false; break; }
         if (!strncmp(p, "dec_boost=", 10)) has_dec_boost = true;
+        if (!strncmp(p, "hesit_kl=", 9)) has_hesit_kl = true;
         if (!strncmp(p, "out=", 4)) { snprintf(out, sizeof out, "%s", p + 4); out[strcspn(out, "\r\n")] = 0; }
         fputs(ln, mem);
     }
@@ -60,6 +61,9 @@ static bool rb_cfg_load(const char *spec, rb_cfg *b, pt_cfg *c, char *ptpath, si
     free(rest);
     if (ok) ok = pt_cfg_load(c, ptpath);
     if (ok && !has_dec_boost) c->dec_boost = 4.0f;
+#ifndef __APPLE__
+    if (ok && !has_hesit_kl) c->hesit_kl = 6.0f;
+#endif
     if (ok) ok = pt_loss_config(c);
     if (ok && (b->freeze < 0 || (uint32_t)b->freeze >= c->rank || (b->freeze && !b->init[0]))) { fprintf(stderr, "ds4: --restore-b rb_freeze 要 0 ≤ n < rank 且给了 rb_init(冻的是起点那几个秩)\n"); ok = false; }
     if (ok && (b->anchor < 0.f || (b->anchor > 0.f && !b->init[0]))) { fprintf(stderr, "ds4: --restore-b rb_anchor 要 ≥ 0, 且 > 0 时必须给 rb_init(锚的是起点)\n"); ok = false; }
@@ -319,7 +323,8 @@ static bool rb_aux_log(rb_aux *ax, const pt_cfg *c, pt_run *r, const uint8_t *ma
 
 #ifndef __APPLE__
 static bool rb_loss_mode(const pt_cfg *c, const int32_t *hids, uint32_t nh, bool tr) {
-    return ds4_gpu_bwd_kl_tail(0.f, 1.f) && ds4_gpu_bwd_kl_hesit(tr ? hids : NULL, tr ? nh : 0u, tr ? 6.0f : 0.f) && pt_loss_mode(c, tr);
+    const int hon = tr && c->hesit_kl > 0.f;
+    return ds4_gpu_bwd_kl_tail(0.f, 1.f) && ds4_gpu_bwd_kl_hesit(hon ? hids : NULL, hon ? nh : 0u, hon ? c->hesit_kl : 0.f) && pt_loss_mode(c, tr);
 }
 #else
 static bool rb_loss_mode(const pt_cfg *c, const int32_t *hids, uint32_t nh, bool tr) { (void)hids; (void)nh; return pt_loss_mode(c, tr); }
@@ -407,13 +412,10 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
     if (b.mask[0]) { if (!rb_apply_mask(&d, ord, ntr, gw, b.mask, lf)) goto out; }
     else if (b.gap > 0.f) rb_binarize(&d, ord, ntr, gw, b.gap, b.rest, lf);
     else if (!rb_dec_weight(&c, &d, ord, ntr, gw, &r, lf)) for (uint32_t i = 0; i < ntr; i++) { free(gw[ord[i]]); gw[ord[i]] = NULL; }   /* 不加权: 每位都出梯度 */
-#ifndef __APPLE__
-    const float rb_hlam = 6.0f;
-#else
-    const float rb_hlam = 0.f;
-#endif
-    fprintf(stderr, "ds4: [restore-b] 默认抗犹豫+决策强化: hesit_kl=%.2f(%u ids), margin=%.2f, dec_boost=%.2f\n", (double)rb_hlam, nh, (double)c.margin, (double)c.dec_boost);
+    const float rb_hlam = c.hesit_kl;
+    fprintf(stderr, "ds4: [restore-b] 抗犹豫+决策权重: hesit_kl=%.2f(%u ids), margin=%.2f, dec_boost=%.2f\n", (double)rb_hlam, nh, (double)c.margin, (double)c.dec_boost);
     if (lf) { fprintf(lf, "rb_default hesit_kl %.2f nh %u margin %.3f dec_boost %.2f\n", (double)rb_hlam, nh, (double)c.margin, (double)c.dec_boost); fflush(lf); }
+    r.total_steps = ((ntr + c.batch - 1u) / c.batch) * c.epochs;
     uint64_t rs = 0x2545F4914F6CDD1Dull ^ c.seed;
     uint32_t step = 0;
     const double t0 = now_sec();

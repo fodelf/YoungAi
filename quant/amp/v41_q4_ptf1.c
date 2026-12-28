@@ -111,17 +111,16 @@ int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path,
     }
     free(line); fclose(fi);
     if (!ns || max_l < 2) { fprintf(stderr, "ds4: no valid sequences in %s\n", seqs_path); return 1; }
-    if (max_l > DS4_V41_CHUNK) { fprintf(stderr, "ds4: max_l=%u > chunk=%u\n", max_l, DS4_V41_CHUNK); return 1; }
-
+    const uint32_t cap = max_l - 1u < 1024u ? (max_l - 1u) : 1024u;
     ds4_v41_state st;
-    if (!v41_state_alloc(&st, max_l, max_l + 8u, 0)) return 1;
+    if (!v41_state_alloc(&st, cap, max_l + 8u, 0)) return 1;
     st.no_engram = no_engram || g_ds4_v41_no_engram;
     st.half_prefill = 1; st.head_last_only = 0;
 
     const uint32_t M = max_l - 1u, V = DS4_N_VOCAB;
-    ds4_gpu_tensor *dtid = ds4_gpu_tensor_alloc((uint64_t)M * K * 4u);
-    ds4_gpu_tensor *dtp  = ds4_gpu_tensor_alloc((uint64_t)M * K * 4u);
-    ds4_gpu_tensor *dtr  = ds4_gpu_tensor_alloc((uint64_t)M * 4u);
+    ds4_gpu_tensor *dtid = ds4_gpu_tensor_alloc((uint64_t)cap * K * 4u);
+    ds4_gpu_tensor *dtp  = ds4_gpu_tensor_alloc((uint64_t)cap * K * 4u);
+    ds4_gpu_tensor *dtr  = ds4_gpu_tensor_alloc((uint64_t)cap * 4u);
     int32_t *htid = (int32_t *)malloc((size_t)M * K * 4u);
     float   *htp  = (float *)malloc((size_t)M * K * 4u);
     float   *htr  = (float *)malloc((size_t)M * 4u);
@@ -135,17 +134,23 @@ int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path,
     for (uint32_t i = 0; ok && i < ns; i++) {
         const uint32_t L = seqs[i].n, mm = L - 1u;
         pt_state_reset(&st);
-        ok = v41_forward(e, &st, seqs[i].ids, L) &&
-             ds4_gpu_bwd_topk_tensor(dtid, dtp, dtr, st.logits, 0, mm, V, K) &&
-             ds4_gpu_tensor_read(dtid, 0, htid, (uint64_t)mm * K * 4u) &&
-             ds4_gpu_tensor_read(dtp, 0, htp, (uint64_t)mm * K * 4u) &&
-             ds4_gpu_tensor_read(dtr, 0, htr, (uint64_t)mm * 4u);
+        for (uint32_t c0 = 0; ok && c0 < mm; ) {
+            const uint32_t nc = (mm - c0 < cap) ? (mm - c0) : cap;
+            ok = v41_forward(e, &st, seqs[i].ids + c0, nc) &&
+                 ds4_gpu_bwd_topk_tensor(dtid, dtp, dtr, st.logits, 0, nc, V, K) &&
+                 ds4_gpu_tensor_read(dtid, 0, htid + (size_t)c0 * K, (uint64_t)nc * K * 4u) &&
+                 ds4_gpu_tensor_read(dtp, 0, htp + (size_t)c0 * K, (uint64_t)nc * K * 4u) &&
+                 ds4_gpu_tensor_read(dtr, 0, htr + c0, (uint64_t)nc * 4u);
+            c0 += nc;
+        }
         if (ok) {
             ok = fwrite(&L, 4, 1, fo) == 1 && fwrite(seqs[i].ids, 4, L, fo) == L &&
                  fwrite(htid, 4, (size_t)mm * K, fo) == (size_t)mm * K &&
                  fwrite(htp, 4, (size_t)mm * K, fo) == (size_t)mm * K &&
                  fwrite(htr, 4, mm, fo) == mm;
             tot_rows += mm;
+            if ((i + 1u) % 25u == 0u || i + 1u == ns)
+                fprintf(stderr, "ds4: [make-ptf1] %u/%u seqs (%llu rows)\n", i + 1u, ns, (unsigned long long)tot_rows);
         }
     }
     if (fo) fclose(fo);
