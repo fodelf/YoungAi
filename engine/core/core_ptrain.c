@@ -84,7 +84,6 @@ static bool pt_contcheck(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_dat
     r->cont_s = NULL;
     for (uint32_t il = c->layer_lo; ok && il <= c->layer_hi; il++)   /* 攒进来的梯度不算数 */
         ok = ds4_gpu_tensor_fill_f32(r->gA[il], 0.f, (uint64_t)r->K * DS4_N_EMBD) && ds4_gpu_tensor_fill_f32(r->gB[il], 0.f, (uint64_t)r->K * DS4_N_EMBD);
-    if (ok) ok = q4_lora_zero_grad(c, r);
     const double d1 = fabs(l[4] / t[4] - l[0] / t[0]) / (l[0] / t[0]), d2 = fabs(l[5] / t[5] - l[1] / t[1]) / (l[1] / t[1]);
     const bool s1 = l[2] == l[0] && l[3] == l[1], s2 = t[4] == t[0] && t[5] == t[1] && d1 < 1e-4 && d2 < 1e-3;
     fprintf(stderr, "ds4: [ptrain] contcheck 篇 %u 段长 %u/%u/%u: 反传接力 %.9f/%.9f vs 不反传接力 %.9f/%.9f %s; 从头预填 段 1 %.9f(差 %.2e) 段 2 %.9f(差 %.2e) %s\n",
@@ -189,7 +188,7 @@ static bool pt_gradcheck(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_dat
                     il, (double)eps[q], fd, gn, fd / gn, l0 * norm, lp * norm, lm * norm);
         }
         r->save.replay = 0;
-        if (ok) ok = ds4_gpu_tensor_fill_f32(r->gA[il], 0.f, nel) && ds4_gpu_tensor_fill_f32(r->gB[il], 0.f, nel) && q4_lora_gradcheck(e, c, r, s, il);
+        if (ok) ok = ds4_gpu_tensor_fill_f32(r->gA[il], 0.f, nel) && ds4_gpu_tensor_fill_f32(r->gB[il], 0.f, nel);
     }
     r->save.replay = 0;
     if (D) ds4_gpu_tensor_free(D);
@@ -230,9 +229,8 @@ static bool pt_hccheck(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_data 
                     k, mid ? "中段" : "入口", (double)eps[qe], fd, gn, fd / gn, l0 * norm, lp * norm, lm * norm);
         }
         r->save.hpert = NULL; r->save.hpert_layer = -1; r->save.hpert_mid = 0; r->save.replay = 0; r->hcap_mid = 0;
-        for (uint32_t il = c->layer_lo; ok && il <= c->layer_hi; il++)
+        for (uint32_t il = c->layer_lo; ok && il <= c->layer_hi; il++)   /* 基准那趟攒进来的放大器梯度清掉 */
             ok = ds4_gpu_tensor_fill_f32(r->gA[il], 0.f, (uint64_t)r->K * DS4_N_EMBD) && ds4_gpu_tensor_fill_f32(r->gB[il], 0.f, (uint64_t)r->K * DS4_N_EMBD);
-        if (ok) ok = q4_lora_zero_grad(c, r);
     }
     if (D) ds4_gpu_tensor_free(D);
     if (r->hcap) { ds4_gpu_tensor_free(r->hcap); r->hcap = NULL; }
@@ -254,14 +252,12 @@ bool pt_opt_step(const pt_cfg *c, pt_run *r, uint32_t step, double *gnorm, int *
         if (!ds4_gpu_bwd_sumsq_tensor(r->gA[il], (uint64_t)r->K * DS4_N_EMBD, &a) || !ds4_gpu_bwd_sumsq_tensor(r->gB[il], (uint64_t)r->K * DS4_N_EMBD, &bb)) return false;
         ss += a + bb;
     }
-    if (!q4_lora_sumsq(c, r, &ss)) return false;
     const double gn = sqrt(ss);
     const float gs = (c->clip > 0.f && gn > c->clip) ? (float)(c->clip / gn) : 1.0f;
     const float lra = pt_lr_at(c, r, step, c->lr), lrb = pt_lr_at(c, r, step, c->lr_b > 0.f ? c->lr_b : c->lr);
     for (uint32_t il = c->layer_lo; il <= c->layer_hi; il++)
         if (!ds4_gpu_bwd_adam_tensor(r->st.ampA[il], r->gA[il], r->mA[il], r->vA[il], (uint64_t)r->K * DS4_N_EMBD, lra, 0.9f, 0.999f, 1e-8f, gs, step) ||
             !ds4_gpu_bwd_adam_tensor(r->st.ampB[il], r->gB[il], r->mB[il], r->vB[il], (uint64_t)r->K * DS4_N_EMBD, lrb, 0.9f, 0.999f, 1e-8f, gs, step)) return false;
-    if (!q4_lora_adam(c, r, lra, lrb, gs, step)) return false;
     *gnorm = gn; *clipped = gs < 1.f;
     return true;
 }
@@ -313,17 +309,19 @@ int ds4_engine_ptrain(ds4_engine *e, const char *spec) {
     double t0 = now_sec();
     /* 逐位诊断: 只读不训, 不要预热(预热会把一道训练题的梯度算进缓冲, 诊断用不上); 它会把 A 置零, 所以跑完只能退出 */
     if (c.diag) { rc = pt_diag(e, &c, &r, &d) ? 0 : 1; goto out; }
-    {   /* 预热探底: 最满一包走一趟前向+反传, 峰值余量低于 PT_MEM_FLOOR_MB 直接停车。 */
+    {   /* ★预热探底★: 最满的包(不合批时 = 最长的训练题)完整走一趟前向 + 反传, 按需长的暂存一次长到顶, 内存峰值在开训前就量出来 ——
+         * 10-02 第一次全量全层训练在第 0 步之后被看门狗(2.5 GB 连续两次)杀掉, 那时已经花了 38 分钟。
+         * 余量低于 PT_MEM_FLOOR_MB 直接停车: 看门狗 2500 MB 动手, 多留 500 MB 给评估/探针的零碎。 */
         uint32_t lmax = 0;
         if (!pt_pack_warm(e, &c, &r, &d, &lmax)) goto out;
-        for (uint32_t il = c.layer_lo; il <= c.layer_hi; il++)
+        for (uint32_t il = c.layer_lo; il <= c.layer_hi; il++)   /* 预热这趟的梯度不算数 */
             if (!ds4_gpu_tensor_fill_f32(r.gA[il], 0.f, (uint64_t)r.K * DS4_N_EMBD) || !ds4_gpu_tensor_fill_f32(r.gB[il], 0.f, (uint64_t)r.K * DS4_N_EMBD)) goto out;
-        if (!q4_lora_zero_grad(&c, &r)) goto out;
         const long mem = pt_mem_mb();
         fprintf(stderr, "ds4: [ptrain] 预热(最满一包 %u 行前向 + 反传)后可用内存 %ld MB, 暂存 %.0f MB\n", lmax, mem, (double)ds4_gpu_v41_scratch_bytes() / 1048576.0);
         if (mem >= 0 && mem < PT_MEM_FLOOR_MB) {
-            fprintf(stderr, "ds4: ★[ptrain] 可用内存 %ld MB 低于 %d MB, 停车(降 maxlen 或减层)★\n", mem, PT_MEM_FLOOR_MB);
-            pt_release("预热(停车前)"); goto out;
+            fprintf(stderr, "ds4: ★[ptrain] 可用内存 %ld MB 低于 %d MB, 训练中途会撞看门狗 —— 停车(降 maxlen 或减训练层)★\n", mem, PT_MEM_FLOOR_MB);
+            pt_release("预热(停车前, 看暂存大头)");
+            goto out;
         }
         pt_release("预热");
     }
@@ -331,17 +329,20 @@ int ds4_engine_ptrain(ds4_engine *e, const char *spec) {
     /* 检查(一次装载可串着跑): 合批对账 → 重算对拍 → hc 边界检查 → 放大器梯度检查。除 gradcheck=1(查完接着训)外都是"查完就退出" */
     bool only_check = false;
     if (c.packcheck) { if (!pt_pack_check(e, &c, &r, &d)) goto out; only_check = true; }
-    if (c.rccheck) {
+    if (c.rccheck) {   /* 重算对拍: 第一道训练题前向 + 反传一次(层里打对拍行) */
         double l0 = 0; uint32_t nt = 0;
         if (!ntr || !r.lb.ready || !pt_step_sample(e, &c, &r, &d.s[ord[0]], 1, &l0, &nt)) goto out;
-        for (uint32_t il = c.layer_lo; il <= c.layer_hi; il++)
+        for (uint32_t il = c.layer_lo; il <= c.layer_hi; il++)   /* 这一趟攒进来的放大器梯度不算数 */
             if (!ds4_gpu_tensor_fill_f32(r.gA[il], 0.f, (uint64_t)r.K * DS4_N_EMBD) || !ds4_gpu_tensor_fill_f32(r.gB[il], 0.f, (uint64_t)r.K * DS4_N_EMBD)) goto out;
-        if (!q4_lora_zero_grad(&c, &r)) goto out;
-        c.rccheck = 0; only_check = true;
+        c.rccheck = 0;   /* 只对拍这一趟, 后面的检查/训练不再打 */
+        only_check = true;
     }
     if (c.contcheck) { if (!pt_contcheck(e, &c, &r, &d)) goto out; only_check = true; }
     if (c.nhcl) { if (!pt_hccheck(e, &c, &r, &d)) goto out; only_check = true; }
-    if (c.gradcheck) { if (!pt_gradcheck(e, &c, &r, &d)) goto out; if (c.gradcheck >= 2) only_check = true; }
+    if (c.gradcheck) {
+        if (!pt_gradcheck(e, &c, &r, &d)) goto out;
+        if (c.gradcheck >= 2) only_check = true;
+    }
     if (only_check) { rc = 0; goto out; }
     fprintf(stderr, "ds4: [ptrain] 训练 L%u-L%u 放大器 K=%u, lr %.2g, batch %u, %u 轮, 训练题 %u; 第 0 步评估…\n",
             c.layer_lo, c.layer_hi, c.rank, (double)c.lr, c.batch, c.epochs, ntr);

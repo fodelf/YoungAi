@@ -1,7 +1,6 @@
 /* core_qwen4_pack.c — Qwen4-35B-A3B multi-sample packing (pt_pack) & tiered high-RAM activation cache. */
 #include "core_ptrain.h"
 #include "core_qwen4.h"
-#include "core_qwen4_lora.h"
 #include "core_v41_exit.h"
 #ifndef DS4_NO_GPU
 
@@ -22,8 +21,8 @@ void qwen4_act_cache_free(ds4_qwen4_act_cache **p) {
         ds4_gpu_tensor **pl[] = {
             &ac->sub[il], &ac->y[il], &ac->rw[il],
             &ac->sh_g[il], &ac->sh_u[il], &ac->sh_s[il], &ac->sh_o[il],
-            &ac->gdn_qkv[il], &ac->gdn_z[il], &ac->gdn_a[il], &ac->gdn_b[il], &ac->gdn_o[il],
-            &ac->qsa_qg[il], &ac->qsa_k[il], &ac->qsa_v[il], &ac->qsa_o[il],
+            &ac->gdn_qkv[il], &ac->gdn_z[il], &ac->gdn_a[il], &ac->gdn_b[il],
+            &ac->qsa_qg[il], &ac->qsa_k[il], &ac->qsa_v[il],
             &ac->vq[il].hg16, &ac->vq[il].hu16, &ac->vq[il].oa16,
             &ac->vq[il].list, &ac->vq[il].inv, &ac->vq[il].items, &ac->vq[il].nv,
             &ac->qsa_lse[il], &ac->qsa_ad[il],
@@ -49,7 +48,6 @@ void qwen4_act_cache_try_alloc(const pt_cfg *c, pt_run *r) {
         const int full = (((int)il + 1) % qc->full_interval == 0);
         b_base += n * (E * 2u + E * 4u + K * 4u + SFF * 4u + 2u + E * 2u);
         b_base += full ? n * ((8192u + 512u + 512u) * 2u) : n * ((8192u + 4096u + 32u + 32u) * 2u);
-        if (c->lora_rank) b_base += n * 4096u * 2u;
         b_vq += npair * (MID * 4u + E * 2u + 8u) + max_it * 16u + 8u;
         if (full) b_qsa += n * (16u * 4u + 4096u * 2u);
         else b_gdn += nc_max * 32u * 16384u * 4u + 6u * 32u * n * 128u * 4u + 32u * nc_max * 32u * 4u;
@@ -79,12 +77,10 @@ void qwen4_act_cache_try_alloc(const pt_cfg *c, pt_run *r) {
             ac->gdn_z[il]   = v41_alloc(n * 4096u * 2u, &ok);
             ac->gdn_a[il]   = v41_alloc(n * 32u * 2u, &ok);
             ac->gdn_b[il]   = v41_alloc(n * 32u * 2u, &ok);
-            if (c->lora_rank) ac->gdn_o[il] = v41_alloc(n * 4096u * 2u, &ok);
         } else {
             ac->qsa_qg[il]  = v41_alloc(n * 8192u * 2u, &ok);
             ac->qsa_k[il]   = v41_alloc(n * 512u * 2u, &ok);
             ac->qsa_v[il]   = v41_alloc(n * 512u * 2u, &ok);
-            if (c->lora_rank) ac->qsa_o[il] = v41_alloc(n * 4096u * 2u, &ok);
         }
     }
     if (!ok) { qwen4_act_cache_free(&ac); return; }
@@ -157,13 +153,11 @@ bool qwen4_act_cache_save_attn(const ds4_v41_state *st, uint32_t il, int is_full
         return ds4_gpu_bwd_pack_bf16_tensor(ac->gdn_qkv[il], q->gdn_qkv, n * 8192u) &&
                ds4_gpu_bwd_pack_bf16_tensor(ac->gdn_z[il], q->gdn_z, n * 4096u) &&
                ds4_gpu_bwd_pack_bf16_tensor(ac->gdn_a[il], q->gdn_a, n * 32u) &&
-               ds4_gpu_bwd_pack_bf16_tensor(ac->gdn_b[il], q->gdn_b, n * 32u) &&
-               (!ac->gdn_o[il] || ds4_gpu_bwd_pack_bf16_tensor(ac->gdn_o[il], q->gdn_o, n * 4096u));
+               ds4_gpu_bwd_pack_bf16_tensor(ac->gdn_b[il], q->gdn_b, n * 32u);
     }
     return ds4_gpu_bwd_pack_bf16_tensor(ac->qsa_qg[il], q->qsa_qg, n * 8192u) &&
            ds4_gpu_bwd_pack_bf16_tensor(ac->qsa_k[il], q->qsa_k, n * 512u) &&
-           ds4_gpu_bwd_pack_bf16_tensor(ac->qsa_v[il], q->qsa_v, n * 512u) &&
-           (!ac->qsa_o[il] || ds4_gpu_bwd_pack_bf16_tensor(ac->qsa_o[il], q->qsa_o, n * 4096u));
+           ds4_gpu_bwd_pack_bf16_tensor(ac->qsa_v[il], q->qsa_v, n * 512u);
 }
 
 bool qwen4_act_cache_save_moe(const ds4_v41_state *st, uint32_t il) {
@@ -275,8 +269,8 @@ static bool q4_pack_gdn_layer(const ds4_model *m, pt_run *r, const ds4_qwen4_lay
     const uint32_t R = pk->R;
     ds4_qwen4_act_cache *ac = (r->save.save_act && !r->save.replay && r->save.q4c && r->save.q4c->gdn_on &&
                                il >= r->save.q4c->layer_lo && il <= r->save.q4c->layer_hi) ? r->save.q4c : NULL;
-    bool ok = qwen4_proj_lora(q->gdn_qkv, m, ql->ssm_in, B->xn, R, 1, B, il, Q4L_ATTN_IN0) &&
-              qwen4_proj_lora(q->gdn_z, m, ql->ssm_gate, B->xn, R, 1, B, il, Q4L_ATTN_IN1) &&
+    bool ok = qwen4_proj(q->gdn_qkv, m, ql->ssm_in, B->xn, R, 1) &&
+              qwen4_proj(q->gdn_z, m, ql->ssm_gate, B->xn, R, 1) &&
               qwen4_proj(q->gdn_a, m, ql->ssm_alpha, B->xn, R, 1) &&
               qwen4_proj(q->gdn_b, m, ql->ssm_beta, B->xn, R, 1);
     uint32_t c0 = 0u;
@@ -307,7 +301,7 @@ static bool q4_pack_gdn_layer(const ds4_model *m, pt_run *r, const ds4_qwen4_lay
         q4_free_vec(v, 6);
         c0 += ncs;
     }
-    return ok && qwen4_proj_lora(q->sub, m, ql->ssm_out, q->gdn_o, R, 1, B, il, Q4L_ATTN_OUT);
+    return ok && qwen4_proj(q->sub, m, ql->ssm_out, q->gdn_o, R, 1);
 }
 
 static bool q4_pack_attn_layer(const ds4_model *m, pt_run *r, const ds4_qwen4_layer_weights *ql, uint32_t il) {
@@ -319,9 +313,9 @@ static bool q4_pack_attn_layer(const ds4_model *m, pt_run *r, const ds4_qwen4_la
     const int replay = r->save.replay;
     ds4_qwen4_act_cache *ac = (r->save.save_act && !replay && r->save.q4c && r->save.q4c->qsa_on &&
                                il >= r->save.q4c->layer_lo && il <= r->save.q4c->layer_hi) ? r->save.q4c : NULL;
-    bool ok = qwen4_proj_lora(q->qsa_qg, m, ql->q, B->xn, R, 1, B, il, Q4L_ATTN_IN0) &&
-              qwen4_proj_lora(q->qsa_k, m, ql->k, B->xn, R, 1, B, il, Q4L_ATTN_IN1) &&
-              qwen4_proj_lora(q->qsa_v, m, ql->v, B->xn, R, 1, B, il, Q4L_ATTN_IN2);
+    bool ok = qwen4_proj(q->qsa_qg, m, ql->q, B->xn, R, 1) &&
+              qwen4_proj(q->qsa_k, m, ql->k, B->xn, R, 1) &&
+              qwen4_proj(q->qsa_v, m, ql->v, B->xn, R, 1);
     if (ok && !replay) {
         ok = qwen4_proj(q->gdn_qkv_c, m, ql->idx_q, B->xn, R, 1) &&
              qwen4_proj(q->qsa_ik, m, ql->idx_k, B->xn, R, 1);
@@ -372,7 +366,7 @@ static bool q4_pack_attn_layer(const ds4_model *m, pt_run *r, const ds4_qwen4_la
         }
         q4_free_vec(v, 12);
     }
-    return ok && qwen4_proj_lora(q->sub, m, ql->o, q->qsa_o, R, 1, B, il, Q4L_ATTN_OUT);
+    return ok && qwen4_proj(q->sub, m, ql->o, q->qsa_o, R, 1);
 }
 
 static bool q4_pack_forward(ds4_engine *e, pt_run *r, const pt_sample *const *ss, int save_act) {

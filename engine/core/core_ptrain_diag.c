@@ -170,7 +170,6 @@ static void pt_grad_zero(const pt_cfg *c, pt_run *r) {
     for (uint32_t k = c->layer_lo; k <= c->layer_hi; k++) {
         (void)ds4_gpu_tensor_fill_f32(r->gA[k], 0.f, (uint64_t)r->K * DS4_N_EMBD); (void)ds4_gpu_tensor_fill_f32(r->gB[k], 0.f, (uint64_t)r->K * DS4_N_EMBD);
     }
-    (void)q4_lora_zero_grad(c, r);
 }
 /* 同一题跑一趟: pack = 0 单题路, 1 = 一包两份(同一题; 第二份从第 n 行起) */
 static bool pt_fd_run(ds4_engine *e, const pt_cfg *c, pt_run *r, const pt_sample *s, int pack, int grad, double *loss) {

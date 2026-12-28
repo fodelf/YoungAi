@@ -1,7 +1,6 @@
 /* core_qwen4_state.c — Allocation, reset, and cleanup for Qwen4-35B-A3B state. */
 #include "core_internal.h"
 #include "core_qwen4.h"
-#include "core_qwen4_lora.h"
 
 #ifndef DS4_NO_GPU
 bool v41_state_plugins(ds4_v41_state *st);
@@ -211,8 +210,6 @@ bool qwen4_state_shrink_for_decode(ds4_v41_state *st, uint32_t new_cap) {
         for (uint32_t il = 0u; il < DS4_N_LAYER; il++) if (st->ampK[il] > kmax) kmax = st->ampK[il];
         if (kmax > 0u) ok = q4_shrink_tensor(&st->ampT, nc * (uint64_t)kmax * 4u);
     }
-    if (ok && q->lora_T && q->lora && q->lora->max_rank > 0u)
-        ok = q4_shrink_tensor(&q->lora_T, nc * (uint64_t)q->lora->max_rank * 4u);
     if (ok && q->mtp_active) {
         ok = q4_shrink_tensor(&q->mtp_hn_e, nc * E * 4u) && q4_shrink_tensor(&q->mtp_fe, nc * E * 4u);
     }

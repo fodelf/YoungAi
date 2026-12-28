@@ -134,9 +134,6 @@ typedef struct ds4_qwen4_state {
     ds4_gpu_tensor *mrope_pos_dev;           /* [mrope_cap * 3] i32 (T,H,W) for multimodal prefill */
     uint32_t        mrope_cap, mrope_len;
     int32_t         rope_delta;
-    struct ds4_q4_lora_bank *lora;           /* multi-target QSA/GDN/Shared-MLP LoRA bank (NULL = off) */
-    ds4_gpu_tensor *lora_T;                  /* [cap, max_rank] f32 scratch for LoRA apply */
-    uint8_t         lora_shared;             /* 1 = process cache owned; 0 = training/state owned */
 } ds4_qwen4_state;
 #endif
 
@@ -172,9 +169,6 @@ bool qwen4_ple_proj_and_gate(ds4_engine *e, ds4_v41_state *st, const ds4_qwen4_l
 bool qwen4_ple_apply_emb(ds4_engine *e, ds4_v41_state *st, const ds4_qwen4_layer_weights *ql);
 bool qwen4_proj(ds4_gpu_tensor *out, const ds4_model *m, const ds4_tensor *w,
                 const ds4_gpu_tensor *x, uint32_t n_tok, int round_bf16);
-bool qwen4_proj_lora(ds4_gpu_tensor *out, const ds4_model *m, const ds4_tensor *w,
-                     const ds4_gpu_tensor *x, uint32_t n_tok, int round_bf16,
-                     const ds4_v41_state *st, uint32_t il, int slot);
 bool qwen4_hc_pre_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_tensor *wnorm,
                       const ds4_tensor *wdown, const ds4_tensor *wup, const ds4_tensor *winj,
                       ds4_gpu_tensor *mid_raw_save);
@@ -201,8 +195,6 @@ typedef struct ds4_qwen4_act_cache {
     ds4_gpu_tensor *qsa_qg[DS4_MAX_LAYER];   /* [cap, 8192] bf16 */
     ds4_gpu_tensor *qsa_k[DS4_MAX_LAYER];    /* [cap, 512] bf16 */
     ds4_gpu_tensor *qsa_v[DS4_MAX_LAYER];    /* [cap, 512] bf16 */
-    ds4_gpu_tensor *gdn_o[DS4_MAX_LAYER];    /* [cap, 4096] bf16 (only when lora_rank > 0) */
-    ds4_gpu_tensor *qsa_o[DS4_MAX_LAYER];    /* [cap, 4096] bf16 (only when lora_rank > 0) */
     ds4_q4_vq4_cache_slot vq[DS4_MAX_LAYER];
     ds4_gpu_tensor *qsa_lse[DS4_MAX_LAYER];  /* [cap, 16] f32 */
     ds4_gpu_tensor *qsa_ad[DS4_MAX_LAYER];   /* [cap, 4096] bf16 */

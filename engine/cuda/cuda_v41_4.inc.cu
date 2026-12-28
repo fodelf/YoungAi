@@ -331,19 +331,6 @@ int ds4_gpu_v41_amp_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, con
                      (const float *)A->ptr, (int)D, (const float *)T->ptr, (int)K, &b1, (float *)y->ptr, (int)D);
     return cublas_ok(st, "v41 amp y+=TA");
 }
-int ds4_gpu_v41_lora_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, const ds4_gpu_tensor *A, const ds4_gpu_tensor *B,
-                                  ds4_gpu_tensor *T, uint32_t n_tok, uint32_t D_in, uint32_t D_out, uint32_t K) {
-    if (!y || !x || !A || !B || !T || !g_cublas_ready || !n_tok || !K || !D_in || !D_out) return 0;
-    if (T->bytes < (uint64_t)n_tok * K * 4u || y->bytes < (uint64_t)n_tok * D_out * 4u || x->bytes < (uint64_t)n_tok * D_in * 4u) return 0;
-    const float a1 = 1.0f, b0 = 0.0f, b1 = 1.0f;
-    (void)cublasSetStream(g_cublas, v41_cublas_stream());
-    cublasStatus_t st = cublasSgemm(g_cublas, CUBLAS_OP_T, CUBLAS_OP_N, (int)K, (int)n_tok, (int)D_in, &a1,
-                                    (const float *)B->ptr, (int)D_in, (const float *)x->ptr, (int)D_in, &b0, (float *)T->ptr, (int)K);
-    if (!cublas_ok(st, "v41 lora T=xB")) return 0;
-    st = cublasSgemm(g_cublas, CUBLAS_OP_N, CUBLAS_OP_N, (int)D_out, (int)n_tok, (int)K, &a1,
-                     (const float *)A->ptr, (int)D_out, (const float *)T->ptr, (int)K, &b1, (float *)y->ptr, (int)D_out);
-    return cublas_ok(st, "v41 lora y+=TA");
-}
 
 __global__ static void v41_amp_dec_t_bf16_kernel(float *T, const float *x, const __nv_bfloat16 *B16,
                                                  uint32_t n_tok, uint32_t D, uint32_t K) {

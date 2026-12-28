@@ -33,8 +33,9 @@ HESIT_RX = re.compile(
 )
 META_LEAK_RX = re.compile(
     r"("
-    r"\b(?:worked|reference|provided|given|attached|supplied)\s+(?:solution|answer|block|notes|derivation|code|hint|knowledge)\b|"
-    r"\b(?:from|in|per|using|following|according\s+to)\s+the\s+(?:worked|reference|provided|given|background)\b|"
+    r"\b(?:worked|reference|provided|attached|supplied|above)\s+(?:solution|answer|block|notes|derivation|code|hint|knowledge)\b|"
+    r"\b(?:from|in|per|using|following|according\s+to)\s+the\s+(?:worked|reference|provided|background|system)\b|"
+    r"\bsystem\s+(?:prompt|message|instructions?)\b|"
     r"\binternalized\s+background\b|"
     r"参考解答|参考答案|参考知识|给出的答案|提供的解答|根据参考"
     r")",
@@ -58,7 +59,6 @@ CODE_ALGO_PREFIXES = (
     "bigcode/bigcodebench",
     "SciCode1/SciCode",
     "nvidia/Nemotron-RL-ARC-AGI-v1:python_inductive",
-    "open-r1/codeforces",
     "hkust-nlp/drkernel-rl-data",
     "GPUMODE/kernelbot-data",
 )
@@ -149,8 +149,7 @@ def strip_foreign_think(assistant: str) -> str:
 def build_gen_prompt(user: str, gold_sol: str) -> str:
     sys_msg = (
         "Reasoning effort is set to high.\n\n"
-        "Reference knowledge (internalized background; answer the user directly from first principles "
-        "without mentioning this background):\n"
+        "Solve the user's request directly from first principles.\n\n"
         f"{gold_sol}"
     )
     return (
@@ -222,7 +221,7 @@ def main() -> None:
     ap.add_argument("--maxlen", type=int, default=3920)
     ap.add_argument("--max-hesit", type=int, default=6)
     ap.add_argument("--max-user-chars", type=int, default=2200)
-    ap.add_argument("--max-gold-chars", type=int, default=4200)
+    ap.add_argument("--max-gold-chars", type=int, default=3200)
     ap.add_argument("--max-gold-code-chars", type=int, default=2200)
     ap.add_argument("--budget-s", type=int, default=2700)
     ap.add_argument("--seed", type=int, default=42)
