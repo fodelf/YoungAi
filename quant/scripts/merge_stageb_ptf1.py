@@ -92,7 +92,7 @@ def main() -> None:
             continue
         clean_opd.append({"prefix": p_s, "text": t_s})
 
-    clean_anc = [{"prefix": r["prefix"], "text": r["text"]} if "prefix" in r else {"text": r["text"]} for r in anc_rows]
+    clean_anc = anc_rows
     opd_stream = clean_opd * max(1, args.opd_repeat)
 
     # Deterministic balanced interleaving of OPD-4096 and anchor streams
