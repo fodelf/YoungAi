@@ -21,7 +21,7 @@ cat <<'EOF'
 Usage: bash install.sh [command] [options]
 
 Commands:
-  install            Preflight, download (~22.1 GiB incl. vision sidecar & binaries), verify, start API server (default)
+  install            Preflight, download (~22.0 GiB incl. vision sidecar & binaries), verify, start API server (default)
   download           Download platform binaries and model weights only
   start              Start ds4-server in the background and run a smoke check
   stop               Stop the running ds4-server
@@ -138,7 +138,7 @@ detect_platform() {
                 BIN_DIR="$MODEL/bin"
                 EXCLUDE_ARGS=()
             else
-                die "unsupported platform ${os}/${arch}; prebuilt binaries support macOS Apple Silicon (Darwin/arm64) and DGX Spark (Linux/aarch64). Build from source: git clone https://github.com/fodelf/YoungAi.git && make"
+                die "unsupported platform ${os}/${arch}; prebuilt binaries support macOS Apple Silicon (Darwin/arm64) and DGX Spark (Linux/aarch64). Build from source: git clone -b qianwen-data https://github.com/fodelf/YoungAi.git && make"
             fi
             ;;
     esac
@@ -848,7 +848,7 @@ support_have_bytes() {
 }
 
 probe() {
-    local g_have p_have v_have sup_have sup_tot=240000000 sc_have=0
+    local g_have p_have v_have sup_have sup_tot=160000000 sc_have=0
     echo "repo $REPO"
     echo "base $BASE_REPO"
     if [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ]; then g_have=$GGUF_BYTES

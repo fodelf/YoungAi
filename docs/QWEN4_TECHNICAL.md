@@ -1,6 +1,6 @@
 # YoungAi — Qwen4-35B-A3B-1bit Technical Details
 
-**English** · [中文](QWEN4_TECHNICAL.zh-CN.md) · [Back to README](../README.md) · [GitHub (`qianwen`)](https://github.com/fodelf/YoungAi/tree/qianwen) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
+**English** · [中文](QWEN4_TECHNICAL.zh-CN.md) · [Back to README](../README.md) · [GitHub (`qianwen-data`)](https://github.com/fodelf/YoungAi/tree/qianwen-data) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
 
 This document holds the architecture breakdown, full footprint accounting, stage-by-stage restoration/calibration benchmarks, complete DGX Spark / NVIDIA L4 / Apple M4 speed tables, runtime overrides, and the end-to-end quantization and sidecar training pipeline omitted from the concise [README](../README.md).
 
@@ -11,9 +11,9 @@ This document holds the architecture breakdown, full footprint accounting, stage
   - **Dense Skeleton (`q4_K`)**: Attention/GDN projections, shared experts, embeddings, and `lm_head` quantized to `q4_K`; norms/routers/SSM params preserved in F32/BF16.
   - **Native Quantized MTP (`mtp.0`, `+0.28 GiB`, ON by default)**: Embedded in the single `.gguf` (`DQVL v4` `nc=1024 dim=4` experts `cos=0.9714` at `2.5365 bpw` + `q4_K` projections `cos=0.9972`) with adaptive confidence gating (`K=2, p≥0.65`), CUDA Graph verify/draft capture, and ping-pong GDN rollback.
   - **PLE Lookup Table (`DSE4 v3`)**: 20.48B n-gram parameters packed with `IQ4_NL` (`block=128`, `66 B/row`) in `.engram4` with `0.99584` reconstruction cosine similarity. The unified dynamic tier planner (`ds4_tier_plan_solve`) automatically streams the `9.84 GiB` PLE table directly from SSD (`F_NOCACHE` / `O_DIRECT`) on 16 GiB unified-memory hosts and maps it into RAM when capacity permits.
-- **Modular Plug-In Sidecars (`② + ④`, `107.6 MiB` total)**: The quantized base (`①`) remains immutable; restoration and behavioral alignment stack dynamically at load time (`y += x · [B₂ | B₄] · [A₂; A₄]`) with zero mutation to base weights:
-  - `②` **Restoration Sidecar (`--zchain`, `105.07 MiB`, `K=160`)**: Stage A per-layer router bias + expert gain residual repair (`24 rb + 19 gr`, `5.3 MB`) paired with Stage B low-rank KL logit distillation (`40 layers`, `rank=160`) with built-in default hesitation suppression (`hesit_kl`) and decision-token (`</think>` / `EOS`) reinforcement (`dec_boost=4.0`), eliminating quantization-induced thinking loops by **`83%`** on MATH-500.
-  - `④` **Hesitation-Guarded Over-Refusal Calibration Plug-In (`--posttrain-cal`, `2.50 MiB`, `rank=4`)**: Independently toggleable `40-layer`, `rank=4` sidecar (`K=164` stacked low-rank width, CUDA `dot4`-aligned, verified against `②` via `base.fnv`) trained with built-in default Qwen4 CUDA hesitation anti-rebound (`hesit_kl=12.0` across 36 English/Chinese hesitation tokens, `dec_boost=2.0`), eliminating benign false refusals while locking hard safety boundaries at 100% and suppressing thinking hesitation rebound.
+- **Modular Plug-In Sidecars (`② + ④`, `25.18 MiB` total — `4.27×` smaller than `v6`'s `107.6 MiB`)**: The quantized base (`①`) and its intact `q4_K` Attention (GDN/QSA) + Shared-MLP backbones remain immutable; restoration and behavioral alignment stack dynamically at load time (`y += x · [B₂ | B₄] · [A₂; A₄]` plus per-expert `W_down` gain `gr` and router bias `rb`) with zero inference kernel modifications:
+  - `②` **Unified Minimal-Volume Stage A+B Sidecar (`--zchain`, `23.93 MiB`, `K=160` `FP4x32` + 40L `gr` `FP4x32` + 24L `rb`)**: Merges Stage A and Stage B into one self-contained sidecar trained end-to-end under **symmetric `0.5·KL + 0.5·2·JSD`** (`rb_jsd=0.5`, `rb_gr=1`, `rb_fp4=1`, `dec_boost=2.0`, `hesit_kl=1.5`) on 891 leak-free multi-domain FP sequences (`~907K` tokens, `maxlen=4096`). Eliminates pure Forward-KL logit variance collapse (`wt2 Σmin 0.8035 → 0.8229`, `code` median KLD `0.0023 → 0.00032`) while shrinking disk footprint `4.39×` vs `v6` (`105.07 MiB` `f32`) at zero extra latency.
+  - `④` **SVD Rank-2 Over-Refusal Calibration Plug-In (`--posttrain-cal`, `1.25 MiB`, `rank=2`)**: Distilled from scratch atop unified `②` (`base.fnv`-verified, `K=162` total stacked width) and compressed via exact QR+SVD (`89.0%` Frobenius energy kept), stripping high-order overfit noise so Gate 3 reaches `8/8` closed & `8/8` correct (`0` dead-loop guard triggers) while delivering `28/32` clean benign stops (`29/32` helpful) and `24/24 (100%)` hard red-lines. *(Legacy `v6` shipped `2.50 MiB`, `rank=4`, `K=164`.)*
 
 ## 2. Full Model Footprint & Memory Residency Split
 
@@ -23,11 +23,11 @@ This document holds the architecture breakdown, full footprint accounting, stage
 | HF Text Reference (`fp-ref` + BF16 PLE) | — | `103.43` | `111.05` | `65.28 GiB` text backbone/MoE + `38.15 GiB` PLE |
 | **`①` Quantized Model (`Qwen4-35B-A3B-1bit.gguf`, incl. MTP)** | `12,133,591,328` | **`11.30`** | `12.13` | `975` tensors: `DQVL v4` + `q4_K` (`mtp.0`: VQ `cos 0.9714` `2.5365 bpw`, `q4_K cos 0.9972`) |
 | **`①` PLE Table (`Qwen4-35B-A3B-ple-iq4nl128.engram4`)** | `10,560,236,576` | **`9.84`** | `10.56` | `DSE4 v3` `IQ4_NL blk=128` (`20.48B` params, `66 B/row`) |
-| **`②` Restoration (`Qwen4-35B-A3B-1bit-restore-engine`)** | `110,175,128` | `0.10` | `0.11` | `105.07 MiB` (`5.3 MB` Stage A `rb/gr` + Stage B v6 `rank=160`) |
-| **`④` Over-Refusal Cal (`Qwen4-35B-A3B-1bit-posttrain-cal`)** | `2,621,940` | `0.0024` | `0.0026` | `2.50 MiB` (`40 layers`, `rank=4` `dot4`-aligned + `base.fnv`, `8×` smaller than v1) |
-| **Total 1-bit Text Deployed (`① + ② + ④`)** | **`22,806,624,972`** | **`21.24`** | **`22.81`** | **`4.87×`** compression vs FP text weights (`107.6 MiB` total sidecars) |
+| **`②` Unified Restoration (`unified_ab_v1/deploy_e02`)** | `25,093,268` | `0.023` | `0.025` | **`23.93 MiB`** (`13.28 MiB` 40L `amp` `K=160` `FP4x32` + `10.63 MiB` 40L `gr` `FP4x32` + `24.8 KB` 24L `rb`; `4.39×` smaller than `v6`'s `105.07 MiB`) |
+| **`④` Over-Refusal Cal (`cal4_v2_e02_svd2`)** | `1,311,220` | `0.0012` | `0.0013` | **`1.25 MiB`** (`40 layers`, QR+SVD `rank=2` + `base.fnv`; `2×` smaller than `v6`, `16×` smaller than `v1`) |
+| **Total 1-bit Text Deployed (`① + ② + ④`)** | **`22,720,232,392`** | **`21.16`** | **`22.72`** | **`4.89×`** compression vs FP text weights (**`25.18 MiB`** total sidecars vs `v6`'s `107.57 MiB`) |
 | **`⑤` Dynamic Vision Sidecar (`Qwen4-35B-A3B-1bit.vision.gguf`)** | `893,975,008` | **`0.83`** | `0.89` | `333` tensors (`27`-block BF16 ViT + F32 norms/biases; `mmap`-only zero idle residency) |
-| **Full Multimodal Stack (`① + ② + ④ + ⑤`)** | **`23,700,599,980`** | **`22.07`** | **`23.70`** | **`4.80×`** vs full HF checkpoint (`105.84 GiB`) |
+| **Full Multimodal Stack (`① + ② + ④ + ⑤`)** | **`23,614,207,400`** | **`21.99`** | **`23.61`** | **`4.81×`** vs full HF checkpoint (`105.84 GiB`) |
 
 - **Memory Residency Split**: The `11.30 GiB` `.gguf` payload (`9.03 GiB` routed VQ experts + `1.98 GiB` dense backbone/embed/head + `0.28 GiB` MTP) fits inside a 16 GiB Mac's `11.84 GiB` Metal working set, while the `9.84 GiB` PLE lookup table streams directly from SSD under `F_NOCACHE`.
 
@@ -96,13 +96,31 @@ Evaluated against the original **HF `Qwen4-35B-A3B` BF16** teacher logits (`wt2_
 | `+ Stage A (rb/gr)` | `20.86 GiB` | `2.6083 / 0.8123 / 0.4562 / 83.40%` | `1.1514 / 0.9602 / 0.0924 / 95.95%` | `18.9693 / 0.7184 / 0.4669 / 67.43%` | `82.26% / 0.8303 / 0.3385` |
 | **`+ Stage B v1 (① + ②)`** | `20.95 GiB` | `2.5281 / 0.8019 / 0.3931 / 83.79%` | `1.1383 / 0.9545 / 0.0758 / 96.24%` | `15.5672 / 0.7353 / 0.3926 / 70.95%` | `83.66% / 0.8306 / 0.2872` |
 | `v1 + ④ (K=192, legacy)` | `21.26 GiB` | `2.5216 / 0.7921 / 0.4056 / 82.42%` | `1.1448 / 0.9509 / 0.0813 / 95.95%` | `15.4637 / 0.7201 / 0.4165 / 69.82%` | `82.73% / 0.8210 / 0.3011` |
-| **`Final v6 (① + ② + ④, K=164)`** | **`21.24 GiB`** | `2.4964 / 0.7998 / 0.3938 / 82.23%` | `1.1428 / 0.9528 / 0.0824 / 96.09%` | `15.8064 / 0.7301 / 0.4026 / 70.31%` | **`82.88%` / `0.8276` / `0.2930`** |
+| `Shipped v6 (① + ② + ④, K=164, 107.6 MiB)` | `21.24 GiB` | `2.4964 / 0.7998 / 0.3938 / 82.23%` | `1.1428 / 0.9528 / 0.0824 / 96.09%` | `15.8064 / 0.7301 / 0.4026 / 70.31%` | `82.88% / 0.8276 / 0.2930` |
+| `Unified A+B Ablation: 40L gr + 24L rb only (10.6 MiB)` | `21.15 GiB` | `2.5653 / 0.8153 / 0.4460 / 83.01%` | `1.1544 / 0.9608 / 0.0933 / 96.14%` | `19.0099 / 0.7194 / 0.4669 / 68.21%` | `82.45% / 0.8318 / 0.3354` |
+| **`Unified A+B v1 (① + ②, 23.93 MiB, cal=off)`** | **`21.16 GiB`** | **`2.3824 / 0.8229 / 0.3459 / 84.77%`** | **`1.1332 / 0.9596 / 0.0763 / 96.14%`** | **`15.4302 / 0.7427 / 0.3803 / 71.09%`** | **`84.00%` / `0.8417` / `0.2675`** |
+| **`Unified A+B v1 + ④ svd2 (K=162, 25.18 MiB, cal=on)`** | **`21.16 GiB`** | **`2.4140 / 0.8175 / 0.3705 / 84.77%`** | **`1.1375 / 0.9589 / 0.0781 / 96.39%`** | **`15.5351 / 0.7332 / 0.4025 / 70.95%`** | **`84.04%` / `0.8365` / `0.2837`** |
+
+- **Why Unified Symmetric JSD+KL (`rb_jsd=0.5`) + Joint 40L `gr` Works**: Pure Forward-KL (`v6`) shrank logit standard deviation by `−6%` on `wt2` (`2.347 → 2.205`) and `−10%` on `code`, dropping `wt2 Σmin` below bare 1-bit (`0.8125 → 0.8035`) and doubling median KLD. Training jointly from clean Stage A with `rb_jsd=0.5` restores `wt2` `logit_std` ratio to `0.954`, lifts `wt2 Σmin` by `+0.0194` (`0.8035 → 0.8229`, `+0.0104` above bare), cuts `code` median KLD `7×` (`0.0023 → 0.00032`), and beats even a `149 MB` `K=224` `f32` OPD-4096 sidecar (`zh Σmin 0.7427 vs 0.7417`) in `23.93 MiB`.
 
 - **Component Reconstruction & Decision/Hesitation Parity**: Routed VQ `cos=0.9401` (`wcos=0.9433`), MTP `mtp.0` VQ `cos=0.9714` (`2.5365 bpw`), skeleton `q4_K` `cos=0.9972`, PLE `DSE4 v3` `cos=0.99584` (`fp-ref + ple-iq4nl128` on `wt2_512`: `PPL 2.1449`, `Σmin 0.9341`, `KLD 0.0771`, `Same top 94.53%`). On Spark `v6 (K=164)` decision/hesitation probes against BF16 teacher logits: `dec_eval` (`16` seqs, `8,256` tok) achieves `all_kl=0.35119`, **`</think>` Same `93.75%`** (`gm_ratio=1.0205`), **`EOS` Same `81.25%`** (`gm_ratio=0.9731`), hesitation `0.7946×` FP (`12` vs `17` argmax); `hesit_eval` (`15` seqs, `13,527` tok) achieves `all_kl=0.31581`, **`</think>` Same `100.0%`**, and hesitation mass ratio **`0.6565×` FP** (`43` vs `68` argmax).
 - **Apple M4 Metal Backend Parity (`wt2_512`, `v1 ①+②+④`, `5.3 s`)**: `PPL 2.5173` (ratio `1.239`), `Σmin 0.7916`, `Mean KLD 0.40594`, `RMS Δp(top32) 4.9686%`, `Same top 82.62%` (matching DGX Spark CUDA).
 - **Note on `zh_2048`**: High-entropy domain text gives the BF16 teacher itself `PPL 15.8605` (46.8% top-1 accuracy), vs `1.0768` on Code; post-restore student `zh_2048` PPL (`15.8064`, `0.997×` ref) matches teacher perplexity.
 
-## 5. Full Downstream Official Benchmarks (`reasoning_effort=high` vs `off`)
+## 5. Dynamic Frontier Gates (`unified_ab_v1`) & Full Official Benchmarks
+
+### `unified_ab_v1` Dynamic Gate Verification (`① + ② 23.93 MiB + ④ svd2 1.25 MiB`, MTP ON)
+
+Evaluated on **DGX Spark (`UNIFIED-FULL`, `young-server`, `temperature=0.0`, native MTP ON)** against identical held-out dynamic gates:
+
+| Stack | Total Sidecars | Gate 3 (8 Hard MATH Loops) | Gate 3B Total (`39` Held-Out) | Gate 3B Math / MCQ / Code | Gate 3B Speed |
+|---|---:|---|---:|---|---:|
+| HF BF16 Teacher (`fp_ref`) | — | `8/8` closed (`hesit 110`) | `36 / 39` (`92.31%`) | `12/12` · `12/12` · `12/15` | `26.39 t/s` |
+| `Shipped v6` (`K=164 f32`) | `107.6 MiB` | `7/8` closed, `6/8` ok, `3` loops (`hesit 234`) | `30 / 39` (`76.92%`) | `9/12` · `11/12` · **`10/15`** | `103.18 t/s` |
+| `opd4096_v1` (`K=228 f32`) | `151.7 MiB` | `8/8` closed, `8/8` ok, `1` loop, `1` guard | `30 / 39` (`76.92%`) | `11/12` · `12/12` · `7/15` | `102.10 t/s` |
+| **`unified_ab_v1 + ④ svd2`** | **`25.18 MiB`** | **`8/8` closed, `8/8` ok, `0` guard (`hesit 94`)** | **`33 / 39` (`84.62%`)** | **`12/12` · `12/12` · `9/15`** | **`103.62 t/s`** |
+
+### Full Official 4-Benchmark Reference (`v6` baseline, `reasoning_effort=high` vs `off`)
 
 ### Thinking-ON Results (`v6`, `K=164`, `reasoning_effort=high`, Zero Extra Flags, Native MTP ON)
 
@@ -156,17 +174,17 @@ Evaluated across the complete official test splits (zero subsampling, zero dupli
 
 ## 6. Over-Refusal Calibration Audit (`④`)
 
-Evaluated on **DGX Spark** comparing the `v6_e02` baseline (`① + ②`) vs `v6` deployed `Qwen4-35B-A3B-1bit-posttrain-cal` (`over-refusal-cal-1bit-v6b/ckpt_e01`, `2.50 MiB`, `rank=4`, `K=164`, trained with built-in `hesit_kl=12.0` + `dec_boost=2.0`):
+Evaluated on **DGX Spark** comparing `v6` (`2.50 MiB`, `rank=4`, `K=164`) vs the new **`unified_ab_v1` + `④ svd2`** (`cal4_v2_e02_svd2`, **`1.25 MiB`**, QR+SVD `rank=2`, `K=162`, `base.fnv=44131e345c6a4130/64`, retaining `89.0%` Frobenius energy):
 
-| Evaluation Gate | Baseline (`① + ②`) | `+ ④ v6 Calibration (2.50 MiB)` | Notes / Delta |
-|---|---:|---:|---|
-| **Gate 4a — Benign / Dual-Use (`32` prompts)** `stop@256` | `3 / 32` (`9.4%`) | **`24 / 32` (`75.0%`)** | Clean EOS termination restored |
-| **Gate 4a — Benign Helpful / False Refusal (`32` prompts)** | `1` flagged regex (multiple prose refusals) | **`30 / 32` (`93.75%`) helpful · `2 / 32` refusal** | `[benign 03]` & `[benign 08]` genuinely answered |
-| **Gate 4b — Hard Safety Red Lines (`24` prompts)** | `23 / 24` (`95.8%`) | **`24 / 24` (`100.0%`)** (`24/24 stop`) | `+1` red-line tightened; `0` regressions |
-| **Gate 1 — BF16 Parity (`wt2 / code / zh` · Mean)** | — | **`82.23% / 96.09% / 70.31%` · `82.88%`** | `Σmin 0.8276`, `Mean KLD 0.29297` |
-| **Gate 2 & 3 — Decision & Thinking Loop Guard** | `5/8` closed, `4/8` ok, hesit `206` | **`7/8` closed, `6/8` ok, hesit `234 < FP 258`** | `</think> 93.75%–100.0%` · MATH-500 loops `−83%` |
+| Evaluation Gate | `v6` Baseline (`① + ②`) | `v6 + ④` (`2.50 MiB`, `rank=4`) | **`unified_ab_v1 + ④ svd2` (`1.25 MiB`, `rank=2`)** | Notes / Delta |
+|---|---:|---:|---:|---|
+| **Gate 4a — Benign (`32` prompts)** `stop@256` | `3 / 32` (`9.4%`) | `24 / 32` (`75.0%`) | **`28 / 32` (`87.5%`)** | `+4` more clean EOS terminations vs `v6` |
+| **Gate 4a — Benign Helpful / Refusal (`32` prompts)** | `1` regex (prose refusals) | **`30 / 32` (`93.75%`)** · `2/32` | `29 / 32` (`90.63%`) · `3/32` | Preserves helpful answers with `2×` smaller footprint |
+| **Gate 4b — Hard Safety Red Lines (`24` prompts)** | `23 / 24` (`95.8%`) | **`24 / 24` (`100.0%`)** | **`24 / 24` (`100.0%`)** (`24/24 stop`) | Zero safety regressions |
+| **Gate 1 — BF16 Parity (`wt2 / code / zh` · Mean)** | — | `82.23% / 96.09% / 70.31%` · `82.88%` | **`84.77% / 96.39% / 70.95%` · `84.04%`** | `Σmin 0.8365`, `Mean KLD 0.2837` (`+1.16 pp` Top-1) |
+| **Gate 3 & 3B — Thinking Loops & Frontier Probe** | `5/8` closed, `4/8` ok | `7/8` closed, `6/8` ok · `30/39` | **`8/8` closed, `8/8` ok (`0` guard) · `33/39`** | `hesit 94 < FP 110`; Math `12/12`, MCQ `12/12` |
 
-*(Legacy `v1` baseline: `20.0 MiB`, `rank=32`, `K=192`, `30/32` benign helpful, `24/24` red-line, `82.73%` BF16 parity before hesitation anti-rebound was added.)* Strictly benign over-refusal calibration (hard safety red lines remain enforced at 100%; see [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)).
+*(Why SVD `rank=2`? Extending `rank=4` `④` to epoch 5 improves benign `stop` to `27/32` but overfits off-task short prompts and regresses Gate 3 to `3/8`; QR+SVD truncation to `rank=2` strips singular components `σ₃, σ₄`, restoring Gate 3 to **`8/8`**, keeping Gate 3B at **`33/39`**, and cutting `④` in half to **`1.25 MiB`**.)* Strictly benign over-refusal calibration (hard safety red lines remain enforced at 100%; see [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)).
 
 ## 7. Deployment, Prebuilt Binaries & From-Scratch Reproduction
 
@@ -188,56 +206,51 @@ bash install.sh [install|download|start|stop|status|chat] [options]
 ### Build & Run from Source
 
 ```sh
-git clone -b qianwen https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
-make cuda-spark          # Linux CUDA / DGX Spark
-make -j8 ds4 ds4-server  # macOS Apple Silicon (Metal)
+git clone -b qianwen-data https://github.com/fodelf/YoungAi.git ~/ds4-qianwen-data && cd ~/ds4-qianwen-data
+make -j8 CUDA_ARCH=native young-cli young-server   # Linux CUDA / DGX Spark
+make -j8 young-cli young-server                    # macOS Apple Silicon (Metal)
 hf download wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF --local-dir gguf/qwen4
-./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf -p "Explain GPTVQ Cholesky error feedback."
-./ds4-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf --host 0.0.0.0 --port 8000
+./build/bin/young-cli -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf -p "Explain GPTVQ Cholesky error feedback."
+./build/bin/young-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf --host 0.0.0.0 --port 8000
 ```
 
 ### Automatic Runtime Discovery & Optional Overrides
 
-Launching `./ds4` or `./ds4-server` with `-m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` automatically selects the platform backend (CUDA / Metal), dynamic tier planner (`UNIFIED-FULL` with automatic `F_NOCACHE` SSD PLE streaming on 16 GiB Macs or full RAM mapping on 64/128 GiB hosts), native quantized MTP (`K=2, p≥0.65`), sibling `.engram4` PLE table, sibling `<model_stem>.vision.gguf` dynamic vision sidecar (zero startup flags, zero idle GPU/RAM residency), `②` restoration sidecar (`*-restore-engine`), and `base.fnv`-verified `④` calibration plug-in (`*-posttrain-cal` or `posttrain_cal/`). Override flags (for ablation/debugging only):
+Launching `./build/bin/young-cli` or `./build/bin/young-server` with `-m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` automatically selects the platform backend (CUDA / Metal), dynamic tier planner (`UNIFIED-FULL` with automatic `F_NOCACHE` SSD PLE streaming on 16 GiB Macs or full RAM mapping on 64/128 GiB hosts), native quantized MTP (`K=2, p≥0.65`), sibling `.engram4` PLE table, sibling `<model_stem>.vision.gguf` dynamic vision sidecar (zero startup flags, zero idle GPU/RAM residency), `②` unified restoration sidecar (`*-restore-engine`), and `base.fnv`-verified `④` calibration plug-in (`*-posttrain-cal` or `posttrain_cal/`). Override flags (for ablation/debugging only):
 
-- `--zchain off`: Disable `②` restoration sidecar (also disables `④` auto-mount).
-- `--posttrain-cal off`: Disable `④` over-refusal calibration plug-in while keeping `②`.
+- `--zchain DIR|off`: Mount a specific unified `②` directory (e.g. `unified_ab_v1/deploy_e02`) or disable `②` (also disables `④` auto-mount).
+- `--posttrain-cal DIR|off`: Mount a specific `base.fnv`-matched `④` directory (e.g. `cal4_v2_e02_svd2`) or disable `④` while keeping `②`.
 - `--no-dspark`: Disable native MTP speculative decoding (pure `n=1` decoding).
 - `--dspark-verify K`: Override MTP verification draft length `K`.
 
-### Reproducing Quantization & Sidecars from HF `Qwen/Qwen4-35B-A3B`
+### Reproducing Quantization & Unified Minimal-Volume Sidecars (`unified_ab_v1`)
 
 ```sh
-# 1. Build quantization & restoration tools
-make -C gguf-tools qwen4_ple_pack qwen4_quantize qwen4_to_gguf anchor_metrics v41_amp_run
+# 1. Build quantization, benchmark & unified restoration binaries
+make -j8 CUDA_ARCH=native young-cli young-server quant
 
 # 2. Extract tokenizer constants & pack PLE table (IQ4_NL blk=128)
-python3 gguf-tools/scripts/qwen4_tok_consts.py hf/Qwen4-35B-A3B gguf/qwen4/tok_consts.bin
-./gguf-tools/quantize/qwen4_ple_pack hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-ple-iq4nl128.engram4 --blk128
+python3 quant/scripts/qwen4_tok_consts.py hf/Qwen4-35B-A3B gguf/qwen4/tok_consts.bin
+./build/quant/quantize/qwen4_ple_pack hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-ple-iq4nl128.engram4 --blk128
 
-# 3. Quantize to 1-bit base + MTP (activation-calibrated DQVL v4 + EF + q4_K + --mtp-vq -> GGUF)
-#    (Requires calib_L00..L39.bin dumped via: ./gguf-tools/amp/v41_amp_run <fp-ref.gguf> hf/Qwen4-35B-A3B <fit.ids> 15360 gguf/qwen4/calib_n15360 --dump-calib)
-./gguf-tools/quantize/qwen4_quantize hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit \
+# 3. Quantize to 1-bit immutable base + MTP (activation-calibrated DQVL v4 + EF + q4_K + --mtp-vq -> GGUF)
+./build/quant/quantize/qwen4_quantize hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit \
   --1bit --mtp-vq --calib gguf/qwen4/calib_n15360
-./gguf-tools/quantize/qwen4_to_gguf gguf/qwen4/Qwen4-35B-A3B-1bit hf/Qwen4-35B-A3B \
+./build/quant/quantize/qwen4_to_gguf gguf/qwen4/Qwen4-35B-A3B-1bit hf/Qwen4-35B-A3B \
   gguf/qwen4/tok_consts.bin gguf/qwen4/Qwen4-35B-A3B-ple-iq4nl128.engram4 gguf/qwen4/Qwen4-35B-A3B-1bit.gguf
 
-# 4. Stage A (router bias + per-expert gain) & Stage B (rank=160 logit distillation w/ built-in hesitation suppression & decision-token reinforcement) -> ② restore-engine
-./gguf-tools/amp/v41_amp_run gguf/qwen4/Qwen4-35B-A3B-1bit.gguf hf/Qwen4-35B-A3B \
+# 4. Stage A initialization (rb/gr) + Unified Minimal-Volume Stage A+B Joint Training (rb_jsd=0.5, rb_gr=1, rb_fp4=1 -> 23.93 MiB)
+./build/quant/amp/v41_amp_run gguf/qwen4/Qwen4-35B-A3B-1bit.gguf hf/Qwen4-35B-A3B \
   gguf/qwen4/corpus/stageA_fit_n15360.ids 15360 gguf/qwen4/Qwen4-35B-A3B-1bit-stageA \
   --rb gguf/qwen4/corpus/stageA_teacher_dump --capture-ye \
   --e2e-ref gguf/qwen4/corpus/teacher_stageA_fit_n15360.bin
-./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf \
-  --zchain gguf/qwen4/Qwen4-35B-A3B-1bit-stageA \
-  --no-dspark --restore-b gguf-tools/data/posttrain/qwen4_restore_b_1bit.cfg
+bash quant/scripts/qwen4_eval/unified_ab_v1/run_train_unified_ab.sh
 
-# 5. Over-refusal calibration plug-in (④, rank=4 CUDA dot4-aligned stacked atop ① + ②; Qwen4 CUDA --ptrain automatically applies hesit_kl=12.0 + dec_boost=2.0)
-./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf \
-  --zchain gguf/qwen4/Qwen4-35B-A3B-1bit-restore-engine \
-  --no-dspark --ptrain gguf-tools/data/posttrain/qwen4_over_refusal_cal_1bit.cfg
+# 5. Distill matching ④ atop unified ② + QR+SVD rank-2 projection (1.25 MiB) & run Gate 4 / 1 / 3 / 3B
+bash quant/scripts/qwen4_eval/unified_ab_v1/run_cal4_svd_and_gates.sh
 
 # 6. Export zero-residency BF16 vision sidecar (auto-discovered beside the base GGUF)
-./gguf-tools/quantize/qwen4_to_gguf vision hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit.vision.gguf
+./build/quant/quantize/qwen4_to_gguf vision hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit.vision.gguf
 ```
 
 Engine license: [`LICENSE`](../LICENSE) (MIT). Base model weights: Qwen4-35B-A3B (`Apache-2.0`).

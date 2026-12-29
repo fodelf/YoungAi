@@ -1,118 +1,72 @@
-<div align="center">
-
-<img src="client/web/icon-192.png" width="84" height="84" alt="YoungAi Logo" />
-
-<h1>YoungAi</h1>
-
-<p><strong>Run flagship LLMs locally on the computer you already own.</strong></p>
-
-<p>No cloud bills. No server racks. Whether it's a 16 GB MacBook or a home RTX PC, open YoungAi and run DeepSeek and Qwen4 completely offline.</p>
-
-<p>
-  <a href="https://github.com/fodelf/YoungAi/releases"><img src="https://img.shields.io/github/v/release/fodelf/YoungAi?style=flat-square&color=3b7cf6" alt="Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey?style=flat-square" alt="Platform" />
-  <img src="https://img.shields.io/badge/backend-CUDA%20%7C%20Metal%20%7C%20CPU-orange?style=flat-square" alt="Backend" />
-  <a href="https://discord.com/channels/1583324651172659283/1583324652313514146"><img src="https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
-</p>
-
-<p>
-  <b>English</b> ·
-  <a href="README.zh-CN.md">中文</a> ·
-  <a href="https://github.com/fodelf/YoungAi/releases">Download App</a> ·
-  <a href="https://discord.com/channels/1583324651172659283/1583324652313514146">Discord</a> ·
-  <a href="docs/PRODUCT.md">Workbench Guide</a>
-</p>
-
-</div>
-
+---
+license: mit
+base_model: Qwen/Qwen4-35B-A3B
+base_model_relation: quantized
+language:
+- en
+- zh
+tags:
+- qwen4
+- mixture-of-experts
+- vector-quantization
+- gguf
+- vision
+- cuda
+- dgx-spark
+- metal
+- apple-silicon
+- on-device
+pipeline_tag: image-text-to-text
 ---
 
-## Built for Everyday Hardware
+# YoungAi — Qwen4-35B-A3B-1bit
 
-Big models shouldn't require a data center. YoungAi brings frontier intelligence straight to consumer machines:
+> **103.43 GiB → 21.16 GiB (`4.89×`)** · **`25.18 MiB`** Unified Sidecars (`4.27×` smaller) · **`84.04%`** BF16 Top-1 (`Σmin 0.8365`, Code **`96.39%`**) · **`33/39 (84.62%)`** Frontier Probe (Math **`12/12`**, MCQ **`12/12`**) · Gate 3 **`8/8`** (`0` dead-loop triggers) · **`29/32`** Benign Helpful (`28/32` clean stop) / **`24/24 (100%)`** Safety Red-Lines · DGX Spark **`103.6–110.7 tok/s`** · L4 **`92.8 tok/s`** · 16 GiB M4 **`34.35 tok/s`** (`0 swaps`)
 
-| Your Machine | What Runs Smoothly | Real-World Experience |
+**English** · [中文](README.zh-CN.md) · [Technical Details](docs/QWEN4_TECHNICAL.md) · [GitHub (`qianwen-data`)](https://github.com/fodelf/YoungAi/tree/qianwen-data) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
+
+## Highlights (`unified_ab_v1` Minimal-Volume Deployed Stack)
+
+| Metric | Result | Notes |
 |---|---|---|
-| **16 GB MacBook (`M1` – `M4`)** | **Qwen4-35B-A3B** (1-bit) | Runs offline with zero swap — **`34.3 tok/s`** on M4 (16 GB) and **`18.4 tok/s`** on M1 Pro (16 GB). |
-| **Home RTX PC (`RTX 4090 / 5090` + RAM + NVMe SSD)** | **Qwen4-35B-A3B** & **DeepSeek-V4.1-Flash-1214** | Flies through Qwen4 and brings the `510 GB` DeepSeek-V4.1 (`1M` context) home by automatically coordinating VRAM, system RAM, and SSD behind the scenes. |
-| **128 GB Desktop (`Mac Studio` / `DGX Spark`)** | **Both Models Fully Resident** | Keeps the entire model in memory for peak local speed — **`46.6 tok/s`** on DeepSeek-V4.1 and **`110.7 tok/s`** on Qwen4-35B. |
+| **Total Size** | **`21.16 GiB`** text (`21.99 GiB` w/ vision) | `11.30 GiB` immutable 1-bit base (incl. MTP) + `9.84 GiB` PLE + **`25.18 MiB`** unified plug-ins (`4.27×` smaller than `v6`'s `107.6 MiB`; `+ 0.83 GiB` vision) |
+| **Fidelity vs BF16 (`cal=on`)** | **`84.04%`** mean Top-1 (`Σmin 0.8365`) | Code **`96.39%`** · WikiText-2 **`84.77%`** (`Σmin 0.8175`) · Zh **`70.95%`** (`PPL 15.54` vs ref `15.86`); `Mean KLD 0.2837` (`cal=off`: `84.00%` / `Σmin 0.8417` / `KLD 0.2675`) |
+| **Frontier Probe (`Gate 3B`, `<think>` ON)** | **`33 / 39 (84.62%)`** (`+7.7 pp` vs `v6`) | Held-out 39-item probe (`temp=0`, native MTP ON): **Math `12/12` (100%)** · **MCQ `12/12` (100%)** · **Code `9/15`** · `39/39` closed · **`103.62 tok/s`** (vs BF16 `36/39`, `v6` `30/39`) |
+| **Dead-Loop Gate (`Gate 3`, 8 hard MATH)** | **`8 / 8`** closed · **`8 / 8 (100%)`** correct | `0` dead-loop guard triggers · hesitation **`94` vs BF16 `110` (`0.855×`)** (vs `v6` `7/8` closed, `6/8` correct, `3` multi-paragraph loops) |
+| **Full 4-Bench Reference (`v6` baseline)** | Think ON: **`95.15%`** GSM8K · **`89.40%`** MATH-500 · **`88.88%`** CRUXEval-O | Full official splits (`14,651` non-think items mean **`78.37%`**; MMLU-Pro Think ON **`+10.42 pp`** on completed cats); `unified_ab_v1` shares the same immutable base and improves Gate 1 / 3 / 3B above |
+| **Dynamic Vision (`Qwen4-ViT`)** | **`0.83 GiB`** sidecar · **`0 MiB`** idle VRAM | Auto-detected (zero flags), `0.9994` cos vs BF16 ViT · L4 `1.67 s` (2-img `2.03 s`) / M4 `28.5 s` |
+| **Uncensored / Over-Refusal (`④ svd2`)** | **`90.63%`** benign helpful (`29/32`) · **`28/32`** EOS stop | **`1.25 MiB`** (`rank=2` QR+SVD, `2×` smaller than `v6`, `16×` smaller than `v1`) · **`24/24 (100%)`** hard safety red-lines preserved (`24/24` stop) |
+| **DGX Spark (GB10, CUDA)** | **`103.6–110.7 tok/s`** decode · **`2,490.3 tok/s`** prefill | Default quantized MTP ON · **0-diff** bit-exact greedy parity (`K=162`, zero speed regression vs `v6`'s `103.18 tok/s` on Gate 3B) |
+| **NVIDIA L4 (24 GB, CUDA)** | **`92.84 tok/s`** decode · **`2,761.5 tok/s`** prefill | `13.5 GiB` peak VRAM + RAM-resident PLE · **0-diff** MTP parity (`K=192` ref) |
+| **Apple M4 (16 GiB, Metal)** | **`34.35 tok/s`** decode · **`141.5 tok/s`** prefill | **`0 swaps`** in `16 GiB` RAM via direct `F_NOCACHE` SSD PLE streaming |
 
----
+## Architecture (Minimal-Volume Unified Stack, Zero Exposed User Knobs)
 
-## Why YoungAi
+All components sit alongside the immutable 1-bit base and auto-mount transparently when launching `./build/bin/young-cli` or `./build/bin/young-server -m Qwen4-35B-A3B-1bit.gguf` (zero inference kernel changes on CUDA or Metal):
 
-- **Fits & Flies on Consumer Gear**: 1-bit compression shrinks flagship weights `2.26×–4.87×`, while automatic GPU + RAM + SSD scheduling lets you run models far larger than your VRAM.
-- **Open & Chat — Zero Environment Setup**: Native desktop app and pure C engine with no Python, Conda, or framework dependencies. Download models in one click with built-in resume and local OpenAI/Anthropic APIs.
-- **A Complete Local AI Workbench**: Chat, Coding Agent (live Git diff & safe file edits), Memory, Skills, Database Connectors, Scheduled Tasks, and local Fine-Tuning — everything stays privately on your machine.
-- **Helpful by Default, Safe Where It Counts**: Built-in calibration cuts frustrating false refusals on everyday coding and technical questions (`96.88%` / `93.75%` helpfulness) while keeping `100% (24/24)` hard safety boundaries intact (disable anytime with `--no-cal`).
+- **Equal-Weight Immutable Base (`①`, `21.14 GiB`)**: Uniform 40-layer `DQVL v4` / `q4_K` compression with native quantized MTP (`+0.28 GiB`) embedded inside `Qwen4-35B-A3B-1bit.gguf` and dynamic RAM/SSD tiering for the `9.84 GiB` `IQ4_NL` PLE lookup table. Intact Q4_K Attention (GDN/QSA) and Shared-MLP backbones are never mutated.
+- **Unified Minimal-Volume Stage A+B Restoration (`②`, `23.93 MiB`, `4.39×` smaller than `v6`)**: Joint end-to-end training of 40-layer per-expert `W_down` row gains (`gr`, `10.63 MiB` `FP4x32`) + 40-layer low-rank amplifiers (`K=160`, `13.28 MiB` `FP4x32`) + 24-layer router biases (`rb`, `24.8 KB`) under **symmetric `0.5·KL + 0.5·2·JSD`** (`rb_jsd=0.5`, `dec_boost=2.0`, `hesit_kl=1.5`) on an 891-sample (`~907K`-token, `maxlen=4096`) leak-free multi-domain FP corpus — fixing Forward-KL logit variance collapse (`wt2 Σmin 0.8035 → 0.8229`, `code` median KLD `−7×`) at `0 ms` extra inference latency.
+- **SVD Rank-2 Over-Refusal Calibration (`④`, `1.25 MiB`, `rank=2`)**: Distilled from scratch atop the unified `②` (`base.fnv`-verified) and compressed via exact QR+SVD (`89.0%` Frobenius energy retained, `K_total=162`), stripping off-task memorization noise so Gate 3 stays `8/8` correct (`0` dead-loop triggers) while lifting benign clean EOS termination to `28/32` and holding `24/24 (100%)` hard red-lines.
+- **Zero-Residency Dynamic Vision (`⑤`, `0.83 GiB`)**: `mmap`-only auto-discovery of `Qwen4-35B-A3B-1bit.vision.gguf`; streams the 27 ViT blocks + 3D M-RoPE on demand for `image_url` / `image` requests, then frees GPU buffers and drops page cache immediately (`0 MiB` idle residency).
 
----
+## Quick Start
 
-## Supported Models
-
-| Model | Size (Orig → Local) | Key Benchmarks | Measured Speed | Hardware Recommendation | Downloads & Technical Docs |
-|---|---|---|---|---|---|
-| **DeepSeek-V4.1-Flash-1214** | `510.3 GB → 225.7 GB`<br>(`2.26×` smaller, incl. vision & lookup table) | Code Agreement: **`84.84%`** (`84.45%` w/ cal)<br>English (WT2): **`82.23%`** · `PPL 2.43`<br>Benign Helpful: **`96.88%`** (`31/32`)<br>Safety Red-Lines: **`100%`** (`24/24`)<br>`1M` context · Native Vision · `<think>` | **DGX Spark**: `46.6 / 1,184 tok/s`<br>**A100-80GB**: `42.0 / 1,760 tok/s`<br>**NVIDIA L4**: `4.0 / 48.9 tok/s`<br>**Tesla T4**: `2.8 / 13.0 tok/s` | **Discrete GPU + RAM + SSD**: `RTX 5090 / A100 / L4` (`24–80 GB` VRAM + `64 GB` RAM + NVMe SSD)<br>**Unified Memory**: `128 GB` (DGX Spark / Mac, full resident) | [Hugging Face](https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF)<br>[ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF)<br>[Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) |
-| **Qwen4-35B-A3B-1bit** | `103.4 GiB → 21.24 GiB`<br>(`+ 0.83 GiB` dynamic vision · `4.87×` smaller) | Thinking (`<think>`): **`95.15%`** GSM8K · **`89.40%`** MATH-500 · **`88.88%`** CRUXEval-O<br>BF16 Agreement: **`82.88%`** (`96.09%` Code)<br>Benign Helpful: **`93.75%`** (`30/32`) · Safety **`100%`** (`24/24`) | **DGX Spark**: `110.7 / 2,490.3 tok/s`<br>**NVIDIA L4**: `92.84 / 2,761.5 tok/s`<br>**Apple M4 (16 GB)**: `34.35 / 141.5 tok/s` (`0 swaps`)<br>**Apple M1 Pro (16 GB)**: `18.4 / 116.9 tok/s` | **Apple Silicon Mac**: `16 GB+` Unified Memory<br>**Discrete GPU + RAM**: `RTX 4090 / 5090 / L4` (`12–24 GB` VRAM + `16–32 GB` RAM)<br>**High-RAM**: `32 GB+` (Spark / Mac) for higher speed | [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)<br>[ModelScope](https://modelscope.cn/models/wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF)<br>[Technical Details](docs/QWEN4_TECHNICAL.md) |
-
-<table>
-  <tr>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/img/studio-workbench-en.png" width="100%" alt="YoungAi Desktop Workbench" />
-      <br />
-      <sub><em><b>YoungAi Desktop Workbench</b> — Local Assistant &amp; Coding Agent with live Git diff, sandboxed tools, Memory, Skills, and on-device Fine-Tuning.</em></sub>
-    </td>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/img/pelican-local-1214.png" width="100%" alt="Local Pelican SVG Animation Showcase" />
-      <br />
-      <sub><em><b>100% Offline Pelican Showcase</b> — Complete 2D SVG animation generated locally with DeepSeek-V4.1-Flash-1214 (46.6 tok/s on DGX Spark, zero runtime errors).</em></sub>
-    </td>
-  </tr>
-</table>
-
----
-
-## Get Started in 2 Minutes
-
-### Option 1: Desktop App (Recommended)
-
-Grab the installer for your system from [**GitHub Releases**](https://github.com/fodelf/YoungAi/releases) (macOS Apple Silicon / Intel `.dmg`, Windows `.exe`, Linux `.deb`). Launch **YoungAi** to download models with one click, switch effortlessly, chat, code, and fine-tune — all in one clean interface.
-
-### Option 2: One-Click CLI & OpenAI/Anthropic API
-
-**Qwen4-35B-A3B-1bit** (`16 GB+` Mac / `12–24 GB+` GPU / DGX Spark):
+One-click install & launch (**Apple Silicon Mac 16 GiB+ Metal** & **NVIDIA DGX Spark CUDA 13** — zero compilation, multimodal API enabled automatically with zero extra flags):
 
 ```sh
-curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o qwen4_install.sh
-bash qwen4_install.sh          # download, verify & start OpenAI/Anthropic API (:8000)
-bash qwen4_install.sh chat     # interactive CLI chat
+curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
+bash install.sh          # downloads prebuilt binaries + ~22.0 GiB stack (incl. dynamic vision) & starts API server (:8000)
+bash install.sh chat     # interactive CLI chat (or: bash install.sh chat -p "Hello")
 ```
 
-**DeepSeek-V4.1-Flash-1214** (`RTX 5090 / A100 / L4 + RAM + NVMe SSD` or `128 GB` Unified Memory):
+Or build directly from the `qianwen-data` branch:
 
 ```sh
-curl -fsSL https://huggingface.co/wenzhouwu/DeepSeek-V4.1-Flash-1214-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
-bash install.sh                # download, verify & start OpenAI/Anthropic API (:8000)
-bash install.sh chat           # interactive CLI chat
+git clone -b qianwen-data https://github.com/fodelf/YoungAi.git ~/ds4-qianwen-data && cd ~/ds4-qianwen-data
+make -j8 CUDA_ARCH=native young-cli young-server   # Linux CUDA / DGX Spark
+make -j8 young-cli young-server                    # macOS Apple Silicon (Metal)
 ```
 
-> **Useful options**: `--endpoint https://hf-mirror.com` (also auto-selected when `huggingface.co` is unreachable), `--engram-dir DIR` (reuse existing local lookup tables), `--no-cal` (disable over-refusal calibration), and `--no-xet` (plain HTTPS/LFS). For `x86_64` NVIDIA GPUs or CPU-only hosts, run `download` first and build locally (`make cuda-generic` or `make cpu`).
+For full footprint accounting, ablation tables, `install.sh` options, and step-by-step unified A+B reproduction scripts, see [`docs/QWEN4_TECHNICAL.md`](docs/QWEN4_TECHNICAL.md), [`docs/OVER_REFUSAL_CAL.md`](docs/OVER_REFUSAL_CAL.md), and [`quant/scripts/qwen4_eval/unified_ab_v1/`](quant/scripts/qwen4_eval/unified_ab_v1/).
 
----
-
-## Technical Deep Dives
-
-Curious about how it fits and runs this fast? Full architecture notes, byte-level breakdowns, ablation tables, and calibration reports live under `docs/`:
-
-- [DeepSeek-V4.1-1214 Technical Details](docs/DEEPSEEK_V41_1214_TECHNICAL.md) · [Qwen4 Technical Details](docs/QWEN4_TECHNICAL.md)
-- [Over-Refusal Calibration Report](docs/OVER_REFUSAL_CAL.md) · [Engine & Tiering Architecture](docs/TECHNICAL.md) · [Workbench & Assistant](docs/PRODUCT.md)
-
----
-
-## Community & Support
-
-If YoungAi helps you run flagship models on your own desk, give it a **Star ⭐** on [GitHub](https://github.com/fodelf/YoungAi), come hang out on [Discord](https://discord.com/channels/1583324651172659283/1583324652313514146), and drop a **Like ❤️** on [Hugging Face](https://huggingface.co/wenzhouwu) or [ModelScope](https://modelscope.cn/models/wuwuwenzhou/DeepSeek-V4.1-Flash-1214-1bit-VQ-GGUF).
-
-- **Author**: Wenzhou Wu (`310066827@qq.com`) · Forked from [antirez/ds4](https://github.com/antirez/ds4)
-- **License**: MIT ([`LICENSE`](LICENSE), [`LICENSE-DeepSeek`](LICENSE-DeepSeek); Qwen4 upstream base weights under `Apache-2.0`)
+Engine license: [`LICENSE`](LICENSE) (MIT). Base model weights: Qwen4-35B-A3B (`Apache-2.0`).

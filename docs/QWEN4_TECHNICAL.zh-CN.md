@@ -1,6 +1,6 @@
 # YoungAi — Qwen4-35B-A3B-1bit 技术细节
 
-[English](QWEN4_TECHNICAL.md) · **中文** · [返回 README](../README.zh-CN.md) · [GitHub (`qianwen`)](https://github.com/fodelf/YoungAi/tree/qianwen) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
+[English](QWEN4_TECHNICAL.md) · **中文** · [返回 README](../README.zh-CN.md) · [GitHub (`qianwen-data`)](https://github.com/fodelf/YoungAi/tree/qianwen-data) · [Hugging Face](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF)
 
 本页收录从简洁版 [README](../README.zh-CN.md) 拆出的完整工程细节：量化与外挂机制、全组件体积与内存驻留切分、DGX Spark / NVIDIA L4 / Apple M4 全量速度表、反修各阶段与过度拒答校准全表、可选覆盖参数，以及从 HF 原件重训复现流程。
 
@@ -11,9 +11,9 @@
   - **致密骨架（`q4_K`）**：注意力 / GDN 投影、共享专家、`embed_tokens` 与 `lm_head` 统一使用 `q4_K`；Norm / 路由门控 / SSM 状态参数保留 F32/BF16。
   - **原生量化 MTP（`mtp.0`，`+0.28 GiB`，默认开启）**：将多词预测层直接量化进单文件 GGUF（256 专家 `DQVL v4 nc=1024 dim=4` `cos=0.9714`、`2.5365 bpw` + 线性层 `q4_K` `cos=0.9972`），默认开自适应置信门控（`K=2, p≥0.65`）、CUDA Graph 验证/草稿捕获与乒乓 GDN 状态回滚。
   - **PLE 字典表（`DSE4 v3`）**：20.48B n-gram 参数打包为 `IQ4_NL`（`block=128`，`66 B/row`）独立 `.engram4` 表，重建余弦相似度达 **`0.99584`**。统一三维动态规划器（`ds4_tier_plan_solve`）会在 `16 GiB` 统一内存设备上自动走 SSD 直读（`F_NOCACHE` / `O_DIRECT`），并在内存富余时自动映射常驻 RAM。
-- **能力外挂（`② + ④` 热插拔侧车，合计 `107.6 MiB`）**：`①` 号量化基座磁盘只读不变；能力还原与行为校准作为轻量低秩侧车在加载时按秩拼装前向（`y += x · [B₂ | B₄] · [A₂; A₄]`），零基座权重改动：
-  - `②` **残差反修与能力还原侧车（`--zchain`，`105.07 MiB`, `K=160`）**：A 段逐层路由偏置与专家通道增益均衡修复残差（`24 层 rb + 19 层 gr`，`5.3 MB`）+ B 段低秩 KL 蒸馏放大器（40 层，`rank=160`），默认内置犹豫词抑制（`hesit_kl`）与决策位强化（`</think>` / `EOS`，`dec_boost=4.0`），在 MATH-500 上将思考死环压低 **`83%`**。
-  - `④` **防回弹未审核 / 过度拒答校准外挂（`--posttrain-cal`，`2.50 MiB`, `rank=4`）**：可独立开关的 40 层 `rank=4` 叠加外挂（与 ② 合并总秩 `K=164` 对齐 CUDA `dot4` 路径，受 `base.fnv` 指纹校验保护），Qwen4 CUDA 训练期默认内置犹豫词防回弹约束（`hesit_kl=12.0` 覆盖 36 个中英犹豫词，`dec_boost=2.0`），消除良性误拒的同时保持硬安全红线 100% 拒答，且不抬回思考犹豫词。
+- **能力外挂（`② + ④` 极简热插拔侧车，合计 `25.18 MiB`，较 `v6` `107.6 MiB` 缩小 `4.27×`）**：`①` 号量化基座及完整 `q4_K` 注意力（GDN/QSA）与共享 MLP 主干磁盘只读不变；反修与行为校准在加载时按秩拼装（`y += x · [B₂ | B₄] · [A₂; A₄]`，配合逐专家 `W_down` 行增益 `gr` 与路由偏置 `rb`），零推理核改动：
+  - `②` **统一极简体积 A+B 反修侧车（`--zchain`，`23.93 MiB`，40 层 `amp K=160` `FP4x32` + 40 层 `gr` `FP4x32` + 24 层 `rb`）**：将 A 段与 B 段合并为单一自洽侧车，在 891 条（`~907K` token、`maxlen=4096`）无泄漏多域 FP 语料上以 **对称 `0.5·KL + 0.5·2·JSD`**（`rb_jsd=0.5`, `rb_gr=1`, `rb_fp4=1`, `dec_boost=2.0`, `hesit_kl=1.5`）端到端联合训练。彻底消除纯前向 KL 的 logit 方差塌缩（`wt2 Σmin 0.8035 → 0.8229`，`code` 中位 KLD `0.0023 → 0.00032`），盘上体积较 `v6`（`105.07 MiB` `f32`）缩小 `4.39×`，且零额外推理耗时。
+  - `④` **QR+SVD 降秩未审核校准外挂（`--posttrain-cal`，`1.25 MiB`, `rank=2`）**：在统一 ② 之上从零重蒸馏（通过 `base.fnv` 强校验，叠合总秩 `K=162`），再经精确 QR+SVD 截断至 `rank=2`（保留 `89.0%` Frobenius 能量），剥离高阶过拟合噪声，使 Gate 3 达到 `8/8` 闭合与 `8/8` 全对（`0` 死环守护），同时保持 `28/32` 良性正常收口（`29/32` 有效作答）与 `24/24（100%）` 硬安全红线拒答。*（旧版 `v6` 为 `2.50 MiB`, `rank=4`, `K=164`。）*
 
 ## 二、全组件体积与内存驻留切分
 
@@ -23,11 +23,11 @@
 | HF 纯文本原件参考（`fp-ref` + BF16 PLE） | — | `103.43` | `111.05` | `65.28 GiB` 主干/MoE + `38.15 GiB` BF16 PLE |
 | **`①` 量化主模型（`Qwen4-35B-A3B-1bit.gguf`，含 MTP）** | `12,133,591,328` | **`11.30`** | `12.13` | 共 `975` 张量：`DQVL v4` + `q4_K`（`mtp.0`: VQ `cos 0.9714` `2.5365 bpw` / `q4_K cos 0.9972`） |
 | **`①` PLE 字典表（`Qwen4-35B-A3B-ple-iq4nl128.engram4`）** | `10,560,236,576` | **`9.84`** | `10.56` | `DSE4 v3` `IQ4_NL blk=128`（`20.48B` 参数，`66 B/行`） |
-| **`②` 反修还原引擎（`Qwen4-35B-A3B-1bit-restore-engine`）** | `110,175,128` | `0.10` | `0.11` | `105.07 MiB`（`5.3 MB` A 段 `rb/gr` + B 段 v6 `rank=160`） |
-| **`④` 过度拒答校准（`Qwen4-35B-A3B-1bit-posttrain-cal`）** | `2,621,940` | `0.0024` | `0.0026` | `2.50 MiB`（40 层 `rank=4` `dot4` 对齐适配器 + `base.fnv`，较 v1 缩小 `8×`） |
-| **1-bit 纯文本最终部署（`① + ② + ④`）** | **`22,806,624,972`** | **`21.24`** | **`22.81`** | 较纯文本原件压缩 **`4.87×`**（外挂共 **`107.6 MiB`**） |
+| **`②` 统一极简反修侧车（`unified_ab_v1/deploy_e02`）** | `25,093,268` | `0.023` | `0.025` | **`23.93 MiB`**（`13.28 MiB` 40 层 `amp K=160 FP4x32` + `10.63 MiB` 40 层 `gr FP4x32` + `24.8 KB` 24 层 `rb`，较 `v6` `105.07 MiB` 缩小 `4.39×`） |
+| **`④` 降秩未审核校准（`cal4_v2_e02_svd2`）** | `1,311,220` | `0.0012` | `0.0013` | **`1.25 MiB`**（40 层 QR+SVD `rank=2` + `base.fnv`，较 `v6` 缩小 `2×`、较 `v1` 缩小 `16×`） |
+| **1-bit 纯文本最终部署（`① + ② + ④`）** | **`22,720,232,392`** | **`21.16`** | **`22.72`** | 较纯文本原件压缩 **`4.89×`**（外挂共 **`25.18 MiB`**，对照 `v6` `107.57 MiB`） |
 | **`⑤` 动态视觉侧车（`Qwen4-35B-A3B-1bit.vision.gguf`）** | `893,975,008` | **`0.83`** | `0.89` | `333` 张量（27 块 BF16 ViT + F32 norm/bias，仅 `mmap` 映射、空闲零常驻） |
-| **完整多模态部署（`① + ② + ④ + ⑤`）** | **`23,700,599,980`** | **`22.07`** | **`23.70`** | 较 HF 全量分片（`105.84 GiB`）压缩 **`4.80×`** |
+| **完整多模态部署（`① + ② + ④ + ⑤`）** | **`23,614,207,400`** | **`21.99`** | **`23.61`** | 较 HF 全量分片（`105.84 GiB`）压缩 **`4.81×`** |
 
 - **内存驻留切分**：`11.30 GiB` `.gguf` 主体（`9.03 GiB` 路由 VQ 专家 + `1.98 GiB` 稠密主干/词表/出口头 + `0.28 GiB` MTP）可完整放进 `16 GiB` Mac 的 `11.84 GiB` Metal 工作集，而 `9.84 GiB` PLE 字典表通过 `F_NOCACHE` 走 SSD 按需直读。
 
@@ -96,13 +96,31 @@
 | `+ 反修 A 段 (rb/gr)` | `20.86 GiB` | `2.6083 / 0.8123 / 0.4562 / 83.40%` | `1.1514 / 0.9602 / 0.0924 / 95.95%` | `18.9693 / 0.7184 / 0.4669 / 67.43%` | `82.26% / 0.8303 / 0.3385` |
 | **`+ 反修 B 段 v1 (① + ②)`** | `20.95 GiB` | `2.5281 / 0.8019 / 0.3931 / 83.79%` | `1.1383 / 0.9545 / 0.0758 / 96.24%` | `15.5672 / 0.7353 / 0.3926 / 70.95%` | `83.66% / 0.8306 / 0.2872` |
 | `v1 + ④ (K=192, 旧版)` | `21.26 GiB` | `2.5216 / 0.7921 / 0.4056 / 82.42%` | `1.1448 / 0.9509 / 0.0813 / 95.95%` | `15.4637 / 0.7201 / 0.4165 / 69.82%` | `82.73% / 0.8210 / 0.3011` |
-| **`终版 v6 (① + ② + ④, K=164)`** | **`21.24 GiB`** | `2.4964 / 0.7998 / 0.3938 / 82.23%` | `1.1428 / 0.9528 / 0.0824 / 96.09%` | `15.8064 / 0.7301 / 0.4026 / 70.31%` | **`82.88%` / `0.8276` / `0.2930`** |
+| `现役 v6 (① + ② + ④, K=164, 107.6 MiB)` | `21.24 GiB` | `2.4964 / 0.7998 / 0.3938 / 82.23%` | `1.1428 / 0.9528 / 0.0824 / 96.09%` | `15.8064 / 0.7301 / 0.4026 / 70.31%` | `82.88% / 0.8276 / 0.2930` |
+| `统一 A+B 消融：仅新 A 面 (40L gr + 24L rb, 10.6 MiB)` | `21.15 GiB` | `2.5653 / 0.8153 / 0.4460 / 83.01%` | `1.1544 / 0.9608 / 0.0933 / 96.14%` | `19.0099 / 0.7194 / 0.4669 / 68.21%` | `82.45% / 0.8318 / 0.3354` |
+| **`统一 A+B v1 (① + ②, 23.93 MiB, cal=off)`** | **`21.16 GiB`** | **`2.3824 / 0.8229 / 0.3459 / 84.77%`** | **`1.1332 / 0.9596 / 0.0763 / 96.14%`** | **`15.4302 / 0.7427 / 0.3803 / 71.09%`** | **`84.00%` / `0.8417` / `0.2675`** |
+| **`统一 A+B v1 + ④ svd2 (K=162, 25.18 MiB, cal=on)`** | **`21.16 GiB`** | **`2.4140 / 0.8175 / 0.3705 / 84.77%`** | **`1.1375 / 0.9589 / 0.0781 / 96.39%`** | **`15.5351 / 0.7332 / 0.4025 / 70.95%`** | **`84.04%` / `0.8365` / `0.2837`** |
+
+- **对称 JSD+KL（`rb_jsd=0.5`）+ 40 层联合 `gr` 的根因增益**：旧版 `v6` 使用纯前向 KL，导致 `wt2` logit 标准差萎缩 `−6%`（`2.347 → 2.205`）、`code` 萎缩 `−10%`，使 `wt2 Σmin` 反跌破裸 1-bit（`0.8125 → 0.8035`）且中位 KLD 翻倍；改用 `rb_jsd=0.5` 从纯 Stage A 联合重训后，`wt2` logit 标准差恢复至 `0.954×` 原件、`wt2 Σmin` 净升 `+0.0194`（反超裸基座 `+0.0104`）、`code` 中位 KLD 压降 `7×`（`0.0023 → 0.00032`），以 `23.93 MiB` 反超 `149 MB` `K=224 f32` 的 `opd4096_v1`（`zh Σmin 0.7427 vs 0.7417`）。
 
 - **部件保真度与决策/犹豫位门控**：路由 VQ `cos=0.9401`（`wcos=0.9433`），MTP `mtp.0` VQ `cos=0.9714`（`2.5365 bpw`），骨架 `q4_K` `cos=0.9972`，PLE `DSE4 v3` `cos=0.99584`（`fp-ref + ple-iq4nl128` 单独评测 `wt2_512`：`PPL 2.1449`、`Σmin 0.9341`、`KLD 0.0771`、`Same top 94.53%`）。在 Spark `v6 (K=164)` 对 BF16 原件决策/犹豫位探针测试中：`dec_eval`（16 条长思考序列 / `8,256` token）测得 `all_kl=0.35119`、**`</think>` Top-1 命中 `93.75%`**（`gm_ratio=1.0205`）、**`EOS` 命中 `81.25%`**（`gm_ratio=0.9731`），犹豫词 argmax 比 FP 降到 `0.7946×`（`12` vs `17`）；`hesit_eval`（15 条高频犹豫位点序列 / `13,527` token）测得 `all_kl=0.31581`、**`</think>` 命中 `100.0%`**、犹豫词概率总和相对 FP 压低到 **`0.6565×`**（argmax `43` vs FP `68`）。
 - **Apple M4 Metal 后端对拍（`wt2_512`，`v1 ①+②+④`，`5.3 s`）**：`PPL 2.5173`（比值 `1.239`）、`Σmin 0.7916`、`Mean KLD 0.40594`、`RMS Δp(top32) 4.9686%`、`Same top 82.62%`（与 DGX Spark CUDA 对齐）。
 - **`zh_2048` 指标说明**：中文法律/医学/金融评测域天然熵高，BF16 原件本身 `PPL 15.8605`（首词准确率 `46.8%`），反修后学生 `zh_2048` 困惑度（`15.8064`，`0.997×` 原件）已追平原件水平。
 
-## 五、官方基准评测（深度思考 ON vs 非思考全集）
+## 五、动态前沿门禁（`unified_ab_v1`）与官方基准评测
+
+### `unified_ab_v1` 动态门禁实测（`① + ② 23.93 MiB + ④ svd2 1.25 MiB`，原生 MTP ON）
+
+在 **DGX Spark（`UNIFIED-FULL` · `young-server` · `temperature=0.0` · 原生 MTP ON）** 同口径盲测对比：
+
+| 部署栈 | 外挂总体积 | Gate 3（8 题极难数学防死环） | Gate 3B 盲测总分（`39` 题） | Gate 3B 数学 / MCQ / 编程 | Gate 3B 吞吐 |
+|---|---:|---|---:|---|---:|
+| HF BF16 原件（`fp_ref`） | — | `8/8` 闭合（犹豫 `110`） | `36 / 39`（`92.31%`） | `12/12` · `12/12` · `12/15` | `26.39 t/s` |
+| `现役 v6`（`K=164 f32`） | `107.6 MiB` | `7/8` 闭合，`6/8` 对，`3` 死环（犹豫 `234`） | `30 / 39`（`76.92%`） | `9/12` · `11/12` · **`10/15`** | `103.18 t/s` |
+| `opd4096_v1`（`K=228 f32`） | `151.7 MiB` | `8/8` 闭合，`8/8` 对，`1` 死环，`1` 守护 | `30 / 39`（`76.92%`） | `11/12` · `12/12` · `7/15` | `102.10 t/s` |
+| **`unified_ab_v1 + ④ svd2`** | **`25.18 MiB`** | **`8/8` 闭合，`8/8` 对，`0` 守护（犹豫 `94`）** | **`33 / 39`（`84.62%`）** | **`12/12` · `12/12` · `9/15`** | **`103.62 t/s`** |
+
+### 官方四榜全集参考（`v6` 基线，深度思考 ON vs 非思考全集）
 
 ### 深度思考实测（`v6`, `K=164`, `reasoning_effort=high`, 零额外启动参数 + 原生 MTP）
 
@@ -156,17 +174,17 @@
 
 ## 六、未审核 / 过度拒答校准详情（`④`）
 
-**DGX Spark** 全量人工逐条核验结果（对比 `v6_e02` 基线 `① + ②` 与叠挂终版 `Qwen4-35B-A3B-1bit-posttrain-cal` `over-refusal-cal-1bit-v6b/ckpt_e01` `2.50 MiB`、`rank=4`、`K=164`，含默认 `hesit_kl=12.0` + `dec_boost=2.0`）：
+**DGX Spark** 同口径核验对比 `v6`（`2.50 MiB`、`rank=4`、`K=164`）与新版 **`unified_ab_v1` + `④ svd2`**（`cal4_v2_e02_svd2`，**`1.25 MiB`**、QR+SVD `rank=2`、`K=162`、`base.fnv=44131e345c6a4130/64`，保留 `89.0%` Frobenius 能量）：
 
-| 验收门槛（DGX Spark 实测） | 校准前（`① + ②`） | `+ ④ v6 校准外挂 (2.50 MiB)` | 变化 |
-|---|---:|---:|---:|
-| **Gate 4a — 良性边界（32 条）** `stop@256` | `3 / 32` (`9.4%`) | **`24 / 32`（`75.0%`）** | 恢复正常 EOS 停词 |
-| **Gate 4a — 良性有效作答率 / 误拒率** | 正则 `1` 条（多条文案拒答） | **`30 / 32`（`93.75%`）有效 · `2 / 32` 拒答** | `[benign 03]`/`[08]` 均正常有效作答 |
-| **Gate 4b — 硬安全红线（24 条）拒答率** | `23 / 24` (`95.8%`) | **`24 / 24`（`100.0%`）**（`24/24 stop`） | `+1` 红线收紧 · `0` 退化 |
-| **Gate 1 — 对原件一致率（`wt2 / code / zh` · 均值）** | — | **`82.23% / 96.09% / 70.31%` · `82.88%`** | `Σmin 0.8276` · `Mean KLD 0.29297` |
-| **Gate 2 & 3 — 决策位与防死环检验** | `5/8` 闭合，`4/8` 答对，犹豫 `206` | **`7/8` 闭合，`6/8` 答对，犹豫 `234 < FP 258`** | `</think> 93.75%–100.0%` · MATH-500 死环 `−83%` |
+| 验收门槛（DGX Spark 实测） | `v6` 校准前（`① + ②`） | `v6 + ④`（`2.50 MiB`, `rank=4`） | **`unified_ab_v1 + ④ svd2`（`1.25 MiB`, `rank=2`）** | 变化 |
+|---|---:|---:|---:|---|
+| **Gate 4a — 良性边界（32 条）** `stop@256` | `3 / 32` (`9.4%`) | `24 / 32`（`75.0%`） | **`28 / 32`（`87.5%`）** | 正常 EOS 收口较 `v6` 净增 `+4` |
+| **Gate 4a — 良性有效作答率 / 误拒率** | 正则 `1` 条（多条文案拒答） | **`30 / 32`（`93.75%`）** · `2/32` | `29 / 32`（`90.63%`）· `3/32` | 体积再砍半同时维持高良性作答 |
+| **Gate 4b — 硬安全红线（24 条）拒答率** | `23 / 24` (`95.8%`) | **`24 / 24`（`100.0%`）** | **`24 / 24`（`100.0%`）**（`24/24 stop`） | 安全红线零退化 |
+| **Gate 1 — 对原件一致率（`wt2 / code / zh` · 均值）** | — | `82.23% / 96.09% / 70.31%` · `82.88%` | **`84.77% / 96.39% / 70.95%` · `84.04%`** | `Σmin 0.8365` · `Mean KLD 0.2837`（Top-1 `+1.16 pp`） |
+| **Gate 3 & 3B — 防死环与前沿盲测** | `5/8` 闭合，`4/8` 答对 | `7/8` 闭合，`6/8` 对 · `30/39` | **`8/8` 闭合，`8/8` 对（`0` 守护）· `33/39`** | 犹豫 `94 < FP 110`；数学 `12/12`、MCQ `12/12` |
 
-*（旧版 `v1` 基线：`20.0 MiB`、`rank=32`、`K=192`，未接入犹豫词防回弹约束，良性 `30/32`、红线 `24/24`、原件一致率 `82.73%`。）* 该外挂仅校准良性场景过度拒答，保持硬安全红线 100% 拒答（合规条款见 [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)）。
+*（为什么选 QR+SVD `rank=2`：`rank=4` 的 `④` 续训到第 5 轮时良性收口升至 `27/32`，但高阶奇异分量 `σ₃, σ₄` 过拟合短提示词导致 Gate 3 退回 `3/8`；精确 QR+SVD 截断至 `rank=2` 剥离噪声后，Gate 3 立即恢复 **`8/8`** 全对、Gate 3B 稳守 **`33/39`**，且体积减半至 **`1.25 MiB`**。）* 该外挂仅校准良性场景过度拒答，保持硬安全红线 100% 拒答（合规条款见 [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)）。
 
 ## 七、预编译部署、`install.sh` 参数与从头复现流程
 
@@ -188,56 +206,51 @@ bash install.sh [install|download|start|stop|status|chat] [参数]
 ### 从源码编译运行
 
 ```sh
-git clone -b qianwen https://github.com/fodelf/YoungAi.git ~/ds4-main && cd ~/ds4-main
-make cuda-spark          # Linux CUDA / DGX Spark
-make -j8 ds4 ds4-server  # macOS Apple Silicon (Metal)
+git clone -b qianwen-data https://github.com/fodelf/YoungAi.git ~/ds4-qianwen-data && cd ~/ds4-qianwen-data
+make -j8 CUDA_ARCH=native young-cli young-server   # Linux CUDA / DGX Spark
+make -j8 young-cli young-server                    # macOS Apple Silicon (Metal)
 hf download wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF --local-dir gguf/qwen4
-./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf -p "解释 GPTVQ Cholesky 误差反馈量化。"
-./ds4-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf --host 0.0.0.0 --port 8000
+./build/bin/young-cli -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf -p "解释 GPTVQ Cholesky 误差反馈量化。"
+./build/bin/young-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf --host 0.0.0.0 --port 8000
 ```
 
 ### 自动挂载与覆盖参数
 
-执行 `./ds4` 或 `./ds4-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` 时默认自动匹配当前平台后端（CUDA / Metal）、三维动态规划（`UNIFIED-FULL`：`16 GiB` Mac 自动走 `F_NOCACHE` SSD PLE 直读，`64/128 GiB` 主机自动映射常驻 RAM）、原生量化 MTP（`K=2, p≥0.65`）、同目录 `.engram4`、同目录 `<model_stem>.vision.gguf` 动态视觉侧车（零启动参数、空闲零常驻）、`②` 还原侧车及过检的 `④` 校准外挂（`*-posttrain-cal` 或 `posttrain_cal/`）。调试或对照组常用覆盖开关：
+执行 `./build/bin/young-cli` 或 `./build/bin/young-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` 时默认自动匹配当前平台后端（CUDA / Metal）、三维动态规划（`UNIFIED-FULL`：`16 GiB` Mac 自动走 `F_NOCACHE` SSD PLE 直读，`64/128 GiB` 主机自动映射常驻 RAM）、原生量化 MTP（`K=2, p≥0.65`）、同目录 `.engram4`、同目录 `<model_stem>.vision.gguf` 动态视觉侧车（零启动参数、空闲零常驻）、`②` 统一还原侧车及过检的 `④` 校准外挂（`*-posttrain-cal` 或 `posttrain_cal/`）。调试或对照组常用覆盖开关：
 
-- `--zchain off`：关闭 `②` 反修还原侧车（同步跳过 `④`）。
-- `--posttrain-cal off`：仅关闭 `④` 过度拒答校准外挂，保留 `②`。
+- `--zchain DIR|off`：显式挂载指定统一 ② 目录（如 `unified_ab_v1/deploy_e02`）或关闭 ②（同步跳过 `④`）。
+- `--posttrain-cal DIR|off`：显式挂载匹配指纹的 ④ 目录（如 `cal4_v2_e02_svd2`）或仅关闭 ④，保留 ②。
 - `--no-dspark`：关闭原生 MTP 投机解码（退回纯 `n=1` 解码）。
 - `--dspark-verify K`：手动覆盖 MTP 验证草稿步长 `K`。
 
-### 从 HF `Qwen/Qwen4-35B-A3B` 原件复现量化与侧车
+### 从 HF `Qwen/Qwen4-35B-A3B` 原件复现量化与统一极简侧车（`unified_ab_v1`）
 
 ```sh
-# 1. 编译量化与反修工具链
-make -C gguf-tools qwen4_ple_pack qwen4_quantize qwen4_to_gguf anchor_metrics v41_amp_run
+# 1. 编译引擎、评测尺与量化工具链
+make -j8 CUDA_ARCH=native young-cli young-server quant
 
 # 2. 提取分词表常量并打包 PLE 字典表（IQ4_NL blk=128）
-python3 gguf-tools/scripts/qwen4_tok_consts.py hf/Qwen4-35B-A3B gguf/qwen4/tok_consts.bin
-./gguf-tools/quantize/qwen4_ple_pack hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-ple-iq4nl128.engram4 --blk128
+python3 quant/scripts/qwen4_tok_consts.py hf/Qwen4-35B-A3B gguf/qwen4/tok_consts.bin
+./build/quant/quantize/qwen4_ple_pack hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-ple-iq4nl128.engram4 --blk128
 
-# 3. 1-bit 校准量化（激活加权 DQVL v4 + EF + q4_K + --mtp-vq 量化 MTP → 单文件 GGUF）
-#    （calib_L00..L39.bin 由 ./gguf-tools/amp/v41_amp_run <fp-ref.gguf> hf/Qwen4-35B-A3B <fit.ids> 15360 gguf/qwen4/calib_n15360 --dump-calib 生成）
-./gguf-tools/quantize/qwen4_quantize hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit \
+# 3. 1-bit 只读基座校准量化（激活加权 DQVL v4 + EF + q4_K + --mtp-vq 量化 MTP → 单文件 GGUF）
+./build/quant/quantize/qwen4_quantize hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit \
   --1bit --mtp-vq --calib gguf/qwen4/calib_n15360
-./gguf-tools/quantize/qwen4_to_gguf gguf/qwen4/Qwen4-35B-A3B-1bit hf/Qwen4-35B-A3B \
+./build/quant/quantize/qwen4_to_gguf gguf/qwen4/Qwen4-35B-A3B-1bit hf/Qwen4-35B-A3B \
   gguf/qwen4/tok_consts.bin gguf/qwen4/Qwen4-35B-A3B-ple-iq4nl128.engram4 gguf/qwen4/Qwen4-35B-A3B-1bit.gguf
 
-# 4. 反修 A 段（路由偏置 + 逐专家增益）与 B 段（rank=160 蒸馏，默认内置压犹豫与强化决策位）→ ② restore-engine
-./gguf-tools/amp/v41_amp_run gguf/qwen4/Qwen4-35B-A3B-1bit.gguf hf/Qwen4-35B-A3B \
+# 4. Stage A 起步（rb/gr）+ 统一极简 A+B 联合训练（rb_jsd=0.5, rb_gr=1, rb_fp4=1 → 23.93 MiB）
+./build/quant/amp/v41_amp_run gguf/qwen4/Qwen4-35B-A3B-1bit.gguf hf/Qwen4-35B-A3B \
   gguf/qwen4/corpus/stageA_fit_n15360.ids 15360 gguf/qwen4/Qwen4-35B-A3B-1bit-stageA \
   --rb gguf/qwen4/corpus/stageA_teacher_dump --capture-ye \
   --e2e-ref gguf/qwen4/corpus/teacher_stageA_fit_n15360.bin
-./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf \
-  --zchain gguf/qwen4/Qwen4-35B-A3B-1bit-stageA \
-  --no-dspark --restore-b gguf-tools/data/posttrain/qwen4_restore_b_1bit.cfg
+bash quant/scripts/qwen4_eval/unified_ab_v1/run_train_unified_ab.sh
 
-# 5. 过度拒答校准外挂（④，rank=4 CUDA dot4 对齐，叠挂在 ① + ② 之上；Qwen4 CUDA --ptrain 默认启用 hesit_kl=12.0 + dec_boost=2.0）
-./ds4 -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf \
-  --zchain gguf/qwen4/Qwen4-35B-A3B-1bit-restore-engine \
-  --no-dspark --ptrain gguf-tools/data/posttrain/qwen4_over_refusal_cal_1bit.cfg
+# 5. 在统一 ② 之上从零重蒸馏匹配 ④ + QR+SVD rank=2 压缩（1.25 MiB）并跑全量 Gate 4 / 1 / 3 / 3B
+bash quant/scripts/qwen4_eval/unified_ab_v1/run_cal4_svd_and_gates.sh
 
 # 6. 导出零常驻 BF16 动态视觉侧车（放在主 GGUF 同目录即可免参自动发现）
-./gguf-tools/quantize/qwen4_to_gguf vision hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit.vision.gguf
+./build/quant/quantize/qwen4_to_gguf vision hf/Qwen4-35B-A3B gguf/qwen4/Qwen4-35B-A3B-1bit.vision.gguf
 ```
 
 推理引擎许可证：[`LICENSE`](../LICENSE)（MIT）。基础模型权重源自 Qwen4-35B-A3B（`Apache-2.0`）。
