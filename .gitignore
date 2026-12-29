@@ -89,3 +89,6 @@ ui_logs/
 .modelscope*
 *modelscope*token*
 ms_token*
+.ms_token*
+.hf_token*
+*.token
