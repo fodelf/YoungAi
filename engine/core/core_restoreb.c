@@ -7,15 +7,9 @@
 #define RB_MEM_FLOOR_MB 3000   /* 与 ③ 的 PT_MEM_FLOOR_MB 同值: 看门狗 2500 MB 动手, 多留 500 MB 给评估的零碎 */
 
 typedef struct {
-    float gap;               /* rb_gap: 缺口分位; 0 = 不加权(每位都出梯度, 与 ③ 的损失同式) */
-    float rest;              /* rb_rest: 缺口以外的位的权重(0~1, 缺省 0); 为什么要它见 rb_binarize */
-    char init[1024];         /* rb_init: 起点段 B 目录(amp_Lnn.bin + base.fnv); 空 = A=0 从零起 */
-    char dump[1024], aux[1024];   /* rb_dump: 只取料; rb_aux: 逐层靶目录(见头注释 ④) */
-    float auxw;              /* rb_auxw: 逐层项相对出口 KL 的梯度范数(第 1 步定标); 0 = 只量 */
-    int route; float route_lr;   /* rb_route / rb_route_lr: 带路由(见头注释 ⑤) */
-    char mask[1024];         /* rb_mask: 位置掩码文件(见头注释 ⑥) */
-    int freeze;              /* rb_freeze: 冻住前几个秩(见头注释 ⑦); 0 = 不冻 */
-    float anchor;            /* rb_anchor: 参数锚的 λ(见头注释 ⑧); 0 = 只攒 F 不拉 */
+    float gap, rest, auxw, route_lr, anchor, jsd, gr_lr, gr_wd, gr_lo, gr_hi;
+    int route, freeze, gr, fp4;
+    char init[1024], dump[1024], aux[1024], mask[1024];
 } rb_cfg;
 
 /* 配置分两半: rb_* 自己收, 其余写 <out>/pt.cfg 交 pt_cfg_load(③ 不认的键它会拒, 所以不能整份交过去) */
@@ -39,6 +33,13 @@ static bool rb_cfg_load(const char *spec, rb_cfg *b, pt_cfg *c, char *ptpath, si
         if (!strncmp(p, "rb_route_lr=", 12)) { b->route_lr = (float)atof(p + 12); continue; }
         if (!strncmp(p, "rb_freeze=", 10)) { b->freeze = atoi(p + 10); continue; }
         if (!strncmp(p, "rb_anchor=", 10)) { b->anchor = (float)atof(p + 10); continue; }
+        if (!strncmp(p, "rb_jsd=", 7)) { b->jsd = (float)atof(p + 7); continue; }
+        if (!strncmp(p, "rb_gr=", 6)) { b->gr = atoi(p + 6); continue; }
+        if (!strncmp(p, "rb_gr_lr=", 9)) { b->gr_lr = (float)atof(p + 9); continue; }
+        if (!strncmp(p, "rb_gr_wd=", 9)) { b->gr_wd = (float)atof(p + 9); continue; }
+        if (!strncmp(p, "rb_gr_lo=", 9)) { b->gr_lo = (float)atof(p + 9); continue; }
+        if (!strncmp(p, "rb_gr_hi=", 9)) { b->gr_hi = (float)atof(p + 9); continue; }
+        if (!strncmp(p, "rb_fp4=", 7)) { b->fp4 = atoi(p + 7); continue; }
         if (!strncmp(p, "rb_mask=", 8)) { snprintf(b->mask, sizeof b->mask, "%s", p + 8); b->mask[strcspn(b->mask, "\r\n")] = 0; continue; }
         if (!strncmp(p, "init=", 5)) { fprintf(stderr, "ds4: --restore-b 不收 init=(起点用 rb_init=, 允许扩秩)\n"); ok = false; break; }
         if (!strncmp(p, "dec_boost=", 10)) has_dec_boost = true;
@@ -48,7 +49,7 @@ static bool rb_cfg_load(const char *spec, rb_cfg *b, pt_cfg *c, char *ptpath, si
     }
     fclose(f);
     if (mem) fclose(mem);
-    if (ok && (!out[0] || b->gap < 0.f || b->gap >= 1.f || b->rest < 0.f || b->rest > 1.f || b->auxw < 0.f || (b->route && (b->route_lr <= 0.f || b->aux[0])) || (b->mask[0] && b->gap > 0.f))) {
+    if (ok && (!out[0] || b->gap < 0.f || b->gap >= 1.f || b->rest < 0.f || b->rest > 1.f || b->auxw < 0.f || b->jsd < 0.f || b->jsd > 1.f || (b->route && (b->route_lr <= 0.f || b->aux[0])) || (b->mask[0] && b->gap > 0.f))) {
         fprintf(stderr, "ds4: --restore-b 配置缺 out= / rb_gap 不在 [0,1) / rb_rest 不在 [0,1] / rb_auxw < 0 / rb_route 没给 rb_route_lr 或与 rb_aux 同开 / rb_mask 与 rb_gap 同开\n"); ok = false; }
     if (ok) {
         mkdir(out, 0755);
@@ -263,36 +264,6 @@ static void rb_binarize(const pt_data *d, const uint32_t *ord, uint32_t n, float
     if (lf) { fprintf(lf, "gap q %.3f thr %.5f sel %llu tot %llu klshare %.4f rest %.3f\n", (double)gap, (double)thr, (unsigned long long)nsel, (unsigned long long)tot, sall > 0 ? ssel / sall : 0.0, (double)rest); fflush(lf); }
 }
 
-/* 位置掩码(⑥): 读 "s e" 区间表, 每题答案位 j(目标在序列下标 sa0+j)落在某个区间里权重 1, 否则 0; 打一行账 */
-static bool rb_apply_mask(const pt_data *d, const uint32_t *ord, uint32_t n, float **gw, const char *path, FILE *lf) {
-    FILE *f = fopen(path, "r");
-    if (!f) { fprintf(stderr, "ds4: ★[restore-b] 读不了掩码 %s★\n", path); return false; }
-    uint32_t cap = 0, nr = 0, (*rg)[2] = NULL, a, z;
-    while (fscanf(f, "%u %u", &a, &z) == 2) {
-        if (z <= a) continue;
-        if (nr == cap) { cap = cap ? cap * 2u : 64u; rg = realloc(rg, (size_t)cap * sizeof *rg); }
-        rg[nr][0] = a; rg[nr][1] = z; nr++;
-    }
-    fclose(f);
-    if (!nr) { fprintf(stderr, "ds4: ★[restore-b] 掩码 %s 一个区间都没有★\n", path); free(rg); return false; }
-    uint64_t on = 0, tot = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        const pt_sample *s = &d->s[ord[i]];
-        float *g = gw[ord[i]];
-        if (!g) continue;
-        for (uint32_t j = 0; j < s->m; j++) {
-            const uint32_t p = s->sa0 + j;
-            bool in = false;
-            for (uint32_t k = 0; k < nr && !in; k++) in = p >= rg[k][0] && p < rg[k][1];
-            g[j] = in ? 1.f : 0.f; on += in; tot++;
-        }
-    }
-    free(rg);
-    fprintf(stderr, "ds4: [restore-b] 位置掩码 %s: %u 个区间, 答案位 %llu 里练 %llu 位(%.1f%%), 其余权重 0\n", path, nr, (unsigned long long)tot, (unsigned long long)on, tot ? 100.0 * on / tot : 0.0);
-    if (lf) { fprintf(lf, "mask ranges %u on %llu tot %llu\n", nr, (unsigned long long)on, (unsigned long long)tot); fflush(lf); }
-    return on > 0;
-}
-
 /* 打乱训练序: 按篇打乱、篇内段序不动(前缀形态按篇接力要同篇的段挨着过, 见 pt_run.cont_s) */
 static void rb_shuffle(const pt_data *d, uint32_t *ord, uint32_t n, uint64_t *rs) {
     uint32_t *docs = xmalloc((size_t)(n + 1) * 4), nd = 0, *tmp = xmalloc((size_t)(n + 1) * 4), k = 0;
@@ -322,13 +293,20 @@ static bool rb_aux_log(rb_aux *ax, const pt_cfg *c, pt_run *r, const uint8_t *ma
 }
 
 #ifndef __APPLE__
-static bool rb_loss_mode(const pt_cfg *c, const int32_t *hids, uint32_t nh, bool tr) {
+static bool rb_loss_mode(const pt_cfg *c, float jsd, const int32_t *hids, uint32_t nh, bool tr) {
     const int hon = tr && c->hesit_kl > 0.f;
-    return ds4_gpu_bwd_kl_tail(0.f, 1.f) && ds4_gpu_bwd_kl_hesit(hon ? hids : NULL, hon ? nh : 0u, hon ? c->hesit_kl : 0.f) && pt_loss_mode(c, tr);
+    return ds4_gpu_bwd_kl_tail(0.f, 1.f) && ds4_gpu_bwd_kl_jsd(tr ? jsd : 0.f) &&
+           ds4_gpu_bwd_kl_hesit(hon ? hids : NULL, hon ? nh : 0u, hon ? c->hesit_kl : 0.f) && pt_loss_mode(c, tr);
 }
 #else
-static bool rb_loss_mode(const pt_cfg *c, const int32_t *hids, uint32_t nh, bool tr) { (void)hids; (void)nh; return pt_loss_mode(c, tr); }
+static bool rb_loss_mode(const pt_cfg *c, float jsd, const int32_t *hids, uint32_t nh, bool tr) { (void)jsd; (void)hids; (void)nh; return pt_loss_mode(c, tr); }
 #endif
+
+typedef struct { ds4_engine *e; const pt_cfg *c; pt_run *r; ds4_gpu_tensor *w; const pt_sample *s; } rb_gc_ctx;
+static bool rb_gc_cb(void *ud, int grad, double *loss, uint32_t *ntok) {
+    rb_gc_ctx *g = ud;
+    return rb_step(g->e, g->c, g->r, g->w, g->s, NULL, 0, grad, loss, ntok, NULL, NULL);
+}
 
 int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
     if (!e || !spec || !ds4_engine_is_v41(e) || !e->metal_ready) { fprintf(stderr, "ds4: --restore-b 要 V4.1 模型 + GPU 后端\n"); return 1; }
@@ -352,10 +330,12 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
     rb_aux *ax = NULL; uint8_t *amask = NULL;
     rb_route rt; memset(&rt, 0, sizeof rt); rt.lr = b.route_lr;
     rb_anchor an; memset(&an, 0, sizeof an);
-    double aw = -1;   /* 逐层项的绝对权重: 第 1 步按两份梯度范数定(rb_auxw × ‖∇KL‖/‖∇逐层(w=1)‖), 之后不变 */
+    rb_gr gr; memset(&gr, 0, sizeof gr);
+    double aw = -1;
     int32_t hids[128] = {0}; uint32_t nh = 0;
     if (!ok || (b.init[0] && !rb_load_init(&c, &r, b.init))) goto out;
     if (b.route && !rb_route_alloc(&rt, &c, &r, b.init)) goto out;
+    if (b.gr && !rb_gr_alloc(&gr, &c, g_ds4_v41_amp_dir, b.gr_lr, b.gr_wd, b.gr_lo, b.gr_hi)) goto out;
     for (uint32_t i = 0; i < d.ns; i++) if (d.s[i].src == 0 && d.s[i].top_id && pt_runnable(&r, &d.s[i])) { ord[ntr++] = i; gw[i] = xmalloc_zeroed(d.s[i].m, sizeof **gw); }
     if (!ntr) { fprintf(stderr, "ds4: [restore-b] 没有能训的题\n"); goto out; }
     if (b.dump[0]) {   /* ④ 只取料: 料里最长那条(前缀形态的整篇)整条前向一遍, 落完就走 —— 不预热、不训 */
@@ -379,15 +359,21 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
         fprintf(stderr, "ds4: [restore-b] 逐层靶接上 %u / %u 段, rb_auxw %.3g%s\n", nc, ntr, (double)b.auxw, b.auxw > 0.f ? "" : "(只量不训, 对照)");
     }
     nh = rb_collect_hesit_ids(e, hids, 128);
-    if (!rb_loss_mode(&c, hids, nh, false)) goto out;
-    {   /* 预热(③ 的预热原样调用): 最长一题完整走一趟前向 + 反传, 内存峰值开训前量出来; 这趟的梯度清掉 */
+    if (!rb_loss_mode(&c, b.jsd, hids, nh, false)) goto out;
+    {   /* 预热: 最长一题完整走一趟前向 + 反传, 清掉梯度 */
         uint32_t lmax = 0;
         if (!pt_pack_warm(e, &c, &r, &d, &lmax)) goto out;
         for (uint32_t il = c.layer_lo; il <= c.layer_hi; il++)
             if (!ds4_gpu_tensor_fill_f32(r.gA[il], 0.f, (uint64_t)r.K * DS4_N_EMBD) || !ds4_gpu_tensor_fill_f32(r.gB[il], 0.f, (uint64_t)r.K * DS4_N_EMBD)) goto out;
+        if (!rb_gr_zero(&gr, &c)) goto out;
         const long mem = pt_mem_mb();
         fprintf(stderr, "ds4: [restore-b] 预热(最长 %u 行)后可用内存 %ld MB\n", lmax, mem);
         if (mem >= 0 && mem < RB_MEM_FLOOR_MB) { fprintf(stderr, "ds4: ★[restore-b] 可用内存 %ld MB 低于 %d MB, 停车★\n", mem, RB_MEM_FLOOR_MB); goto out; }
+    }
+    if (c.gradcheck) {
+        rb_gc_ctx gctx = { e, &c, &r, w, &d.s[ord[0]] };
+        if (!rb_loss_mode(&c, b.jsd, hids, nh, true) || !rb_gradcheck_run(&c, &r, &gr, rb_gc_cb, &gctx) || !rb_loss_mode(&c, b.jsd, hids, nh, false)) goto out;
+        if (c.gradcheck >= 2) { rc = 0; goto out; }
     }
     double kl0 = 0, kl1 = 0;
     if (b.freeze) fprintf(stderr, "ds4: [restore-b] 冻住前 %d 个秩(起点 %s), 只训后 %u 个\n", b.freeze, b.init, c.rank - (uint32_t)b.freeze);
@@ -413,8 +399,8 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
     else if (b.gap > 0.f) rb_binarize(&d, ord, ntr, gw, b.gap, b.rest, lf);
     else if (!rb_dec_weight(&c, &d, ord, ntr, gw, &r, lf)) for (uint32_t i = 0; i < ntr; i++) { free(gw[ord[i]]); gw[ord[i]] = NULL; }   /* 不加权: 每位都出梯度 */
     const float rb_hlam = c.hesit_kl;
-    fprintf(stderr, "ds4: [restore-b] 抗犹豫+决策权重: hesit_kl=%.2f(%u ids), margin=%.2f, dec_boost=%.2f\n", (double)rb_hlam, nh, (double)c.margin, (double)c.dec_boost);
-    if (lf) { fprintf(lf, "rb_default hesit_kl %.2f nh %u margin %.3f dec_boost %.2f\n", (double)rb_hlam, nh, (double)c.margin, (double)c.dec_boost); fflush(lf); }
+    fprintf(stderr, "ds4: [restore-b] 抗犹豫+决策权重: hesit_kl=%.2f(%u ids), margin=%.2f, dec_boost=%.2f, jsd=%.2f, gr=%d, fp4=%d\n", (double)rb_hlam, nh, (double)c.margin, (double)c.dec_boost, (double)b.jsd, b.gr, b.fp4);
+    if (lf) { fprintf(lf, "rb_default hesit_kl %.2f nh %u margin %.3f dec_boost %.2f jsd %.3f gr %d fp4 %d\n", (double)rb_hlam, nh, (double)c.margin, (double)c.dec_boost, (double)b.jsd, b.gr, b.fp4); fflush(lf); }
     r.total_steps = ((ntr + c.batch - 1u) / c.batch) * c.epochs;
     uint64_t rs = 0x2545F4914F6CDD1Dull ^ c.seed;
     uint32_t step = 0;
@@ -422,7 +408,7 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
     for (uint32_t ep = 1; ep <= c.epochs; ep++) {
         rb_shuffle(&d, ord, ntr, &rs);
         r.cont_s = NULL;
-        if (!rb_loss_mode(&c, hids, nh, true)) goto out;
+        if (!rb_loss_mode(&c, b.jsd, hids, nh, true)) goto out;
         for (uint32_t b0 = 0; b0 < ntr; b0 += c.batch) {
             const uint32_t b1 = b0 + c.batch < ntr ? b0 + c.batch : ntr;
             double ls = 0; uint32_t nt = 0;
@@ -460,9 +446,11 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
             const double nco = 2.0 * (c.layer_hi - c.layer_lo + 1) * (double)r.K * DS4_N_EMBD;
             if (an.lam > 0.f && lf) fprintf(lf, "anchor step %u pen %.6g pull %.6g\n", step, apen, sqrt(agn2 / nco));
             if (an.lam > 0.f && (step <= 3 || step % 10 == 0)) fprintf(stderr, "ds4: [restore-b] 步 %u 锚: Σ F·Δθ² %.4g, 拉回位移 rms %.3g(lr %.2g), 总梯度 %.4g\n", step, apen, sqrt(agn2 / nco), (double)c.lr, gn);
-            double gns = 0;
+            double gns = 0, gngr = 0;
             if (rt.on && !rb_route_step(&rt, &c, &r, step, &gns)) goto out;
+            if (gr.on && !rb_gr_step(&gr, &c, &r, step, &gngr, NULL)) goto out;
             if (rt.on && lf) fprintf(lf, "route step %u gnorm %.4g\n", step, gns);
+            if (gr.on && lf) fprintf(lf, "gr step %u gnorm %.4g\n", step, gngr);
             const long mem = pt_mem_mb();
             if (lf) { fprintf(lf, "step %u ep %u loss %.5f gnorm %.4g t %.0f mem %ld\n", step, ep, nt ? ls / nt : 0.0, gn, now_sec() - t0, mem); fflush(lf); }
             if (lf && as.tgt > 0) { fprintf(lf, "aux step %u resid %.5f wresid %.5f gaux %.4g\n", step, as.res / as.tgt, as.wtgt > 0 ? as.wres / as.wtgt : 0.0, sqrt(as.gn2)); fflush(lf); }
@@ -470,7 +458,7 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
                 fprintf(stderr, "ds4: [restore-b] 步 %u 逐层靶: 敏感方向上剩 %.4f, 不加权剩 %.4f\n", step, as.wtgt > 0 ? as.wres / as.wtgt : 0.0, as.res / as.tgt);
             if (mem >= 0 && mem < RB_MEM_FLOOR_MB) { fprintf(stderr, "ds4: ★[restore-b] 训练中可用内存 %ld MB 低于 %d MB, 停车★\n", mem, RB_MEM_FLOOR_MB); goto out; }
         }
-        if (!rb_loss_mode(&c, hids, nh, false)) goto out;
+        if (!rb_loss_mode(&c, b.jsd, hids, nh, false)) goto out;
         rb_dec_begin(e, &r);
         if (!rb_pass(e, &c, &r, w, &d, eo, nev, gw, 0, &kl1)) goto out;
         fprintf(stderr, "ds4: [restore-b] ★轮 %u 末: 全料逐位 KL %.4f(第 0 步 %.4f), %u 步, %.0f s★\n", ep, kl1, kl0, step, now_sec() - t0);
@@ -479,14 +467,16 @@ int ds4_engine_restoreb(ds4_engine *e, const char *spec) {
         rb_dec_log(&r, et, lf);
         if (ax && !rb_aux_log(ax, &c, &r, amask, et, lf)) goto out;
         char ck[1200]; snprintf(ck, sizeof ck, "%s/ckpt_e%02u", c.out, ep);
-        if (!pt_save_amp(&c, &r, ck) || (rt.on && !rb_route_save(&c, &r, ck)) || !rb_anchor_save(&an, &c, ck)) goto out;
+        if (!(b.fp4 ? rb_save_amp_fp4(&c, &r, ck, gr.on != 0) : pt_save_amp(&c, &r, ck)) ||
+            (gr.on && !rb_gr_save(&gr, &c, ck, g_ds4_v41_amp_dir)) ||
+            (rt.on && !rb_route_save(&c, &r, ck)) || !rb_anchor_save(&an, &c, ck)) goto out;
     }
-    fprintf(stderr, "ds4: [restore-b] 段 B 已落 %s/ckpt_eNN(amp_L%02u..L%02u.bin + base.fnv)\n", c.out, c.layer_lo, c.layer_hi);
+    fprintf(stderr, "ds4: [restore-b] 产物已落 %s/ckpt_eNN(amp_L%02u..L%02u.bin + base.fnv)\n", c.out, c.layer_lo, c.layer_hi);
     rc = 0;
 out:
-    (void)rb_loss_mode(&c, hids, nh, false);
+    (void)rb_loss_mode(&c, 0.f, hids, nh, false);
     if (lf) fclose(lf);
-    rb_aux_close(ax); free(amask); rb_route_free(&rt); rb_anchor_free(&an);
+    rb_gr_free(&gr); rb_aux_close(ax); free(amask); rb_route_free(&rt); rb_anchor_free(&an);
     for (uint32_t i = 0; i < d.ns; i++) free(gw[i]);
     free(gw); free(ord); free(ev);
     if (w) ds4_gpu_tensor_free(w);

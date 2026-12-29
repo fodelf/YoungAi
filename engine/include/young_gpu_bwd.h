@@ -55,6 +55,14 @@ int ds4_gpu_bwd_kl_margin(float lam, float p1, float gap);
 /* 抗犹豫单侧质量 KL(Stage B): 仅在学生犹豫词总概率 P_H > 教师 Q_H 时加 λ·D_KL(Bern(Q_H)||Bern(P_H)),
  * 严格单侧、零和、有界、C¹ 光滑; 评估趟传 lam=0 关闭。 */
 int ds4_gpu_bwd_kl_hesit(const int32_t *ids, uint32_t n, float lam);
+/* 双向对称 JSD 混合(默认 beta=0 = 纯前向 KL, 与历史逐位同): L = (1-beta)*KL(P||Q) + beta*2*JSD(P,Q)。 */
+int ds4_gpu_bwd_kl_jsd(float beta);
+/* Qwen4 统一反修 A+B: 绑定第 layer 层 gr 梯度缓冲 [NE][OUT] f32(NULL 关; layer==UINT32_MAX 全卸)。 */
+int ds4_gpu_qwen4_bwd_gr_bind(uint32_t layer, ds4_gpu_tensor *g_gr);
+/* 把设备端 gr 张量 [NE][OUT] f32 直接同步到前向/反传使用的 g_v41_gr[layer](免主机往返)。 */
+int ds4_gpu_v41_update_gr_tensor(uint32_t layer, const ds4_gpu_tensor *gr, uint32_t n_expert, uint32_t out_dim);
+/* 解耦 L2 拉回起点 p0 并安全钳位到 [lo, hi]: p = clamp(p - wd*(p - p0), lo, hi)。 */
+int ds4_gpu_bwd_clamp_pull_tensor(ds4_gpu_tensor *p, const ds4_gpu_tensor *p0, uint64_t n, float wd, float lo, float hi);
 
 /* 教师 top-K: logits 第 row0..row0+m-1 行 → 概率最大的 K 个 (id, p) 与余量 1 − Σp(softmax 全词表)。
  * ★会改写 logits 这几行★(选中的位置置 −inf, 选 K 轮)—— 调用方读完才许调。tid[m][K] / tp[m][K] / trest[m]。 */

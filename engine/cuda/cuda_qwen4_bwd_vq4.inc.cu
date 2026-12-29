@@ -362,6 +362,8 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
                 dGo16, (const float *)gy->ptr, (const float *)rw->ptr, dlist, blob, ditems, dnv + 1u, gr_all, K, MID, OUT);
             q4_vq4_bwd_rowdot_kernel<<<npair, 256u, 0, cs>>>(
                 (float *)gw->ptr, (const float *)gy->ptr, (const __nv_bfloat16 *)g_q4vq4_cslot->oa16->ptr, dlist, dnv, K, OUT);
+            if (layer < Q4_MAX_LAYERS && g_q4_ggr[layer])
+                q4_vq4_bwd_gr_acc_kernel<<<npair, 256u, 0, cs>>>(g_q4_ggr[layer], (const float *)gy->ptr, (const float *)rw->ptr, (const __nv_bfloat16 *)g_q4vq4_cslot->oa16->ptr, (const int32_t *)sel->ptr, dlist, dnv, gr_all, K, OUT);
             q4_vq4_bwd_mma_w2t_kernel<<<dim3(max_items, MID >> 6), 256u, 49152u, cs>>>(
                 dGa, blob, ditems, dnv + 1u, dGo16, MID, OUT);
             q4_vq4_bwd_swiglu_prescale_kernel<<<max_items, 256u, 0, cs>>>(
@@ -399,6 +401,8 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
             dOa, NULL, blob, ditems, dnv + 1u, dAe, gr_all, MID, OUT, out_mb);
         q4_vq4_bwd_rowdot_kernel<<<npair, 256u, 0, cs>>>(
             (float *)gw->ptr, (const float *)gy->ptr, dOa, dlist, dnv, K, OUT);
+        if (layer < Q4_MAX_LAYERS && g_q4_ggr[layer])
+            q4_vq4_bwd_gr_acc_kernel<<<npair, 256u, 0, cs>>>(g_q4_ggr[layer], (const float *)gy->ptr, (const float *)rw->ptr, dOa, (const int32_t *)sel->ptr, dlist, dnv, gr_all, K, OUT);
         q4_vq4_bwd_mma_w2t_kernel<<<dim3(max_items, MID >> 6), 256u, 49152u, cs>>>(
             dGa, blob, ditems, dnv + 1u, dGo16, MID, OUT);
         q4_vq4_bwd_swiglu_prescale_kernel<<<max_items, 256u, 0, cs>>>(
@@ -479,6 +483,8 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
     }
     if (ok) {
         bwd_rowdot_kernel<<<nv, 256u, 0, cs>>>((float *)gw->ptr, (const float *)gy->ptr, dOa, dpair, K, OUT);
+        if (layer < Q4_MAX_LAYERS && g_q4_ggr[layer])
+            q4_vq4_bwd_gr_acc_kernel<<<nv, 256u, 0, cs>>>(g_q4_ggr[layer], (const float *)gy->ptr, (const float *)rw->ptr, dOa, (const int32_t *)sel->ptr, dpair, NULL, gr_all, K, OUT);
         ok = cuda_ok(cudaGetLastError(), "q4 bv4 gw") &&
              bwd_scatter_dispatch((float *)gx->ptr, dGx, dpair, list_h, K, IN, n_tok, nv, layer, cs);
     }

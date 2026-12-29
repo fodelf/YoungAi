@@ -187,3 +187,11 @@ int ds4_gpu_v41_vq_code_patch(const void *model_map, uint64_t model_size, uint64
     (void)model_map; (void)model_size; (void)blob_offset; (void)blob_bytes; (void)IN; (void)MID; (void)OUT; (void)recs; (void)n; (void)mismatch; fprintf(stderr, "ds4: [V步·补丁] Metal 未实现\n"); return 0;
 }
 int ds4_gpu_bwd_moe_capture(int on) { (void)on; return 1; }      /* 专家反向照常重算(见 metal_bwd_layer.m) */
+int ds4_gpu_bwd_kl_jsd(float beta) { return beta <= 0.f ? 1 : 0; }
+int ds4_gpu_qwen4_bwd_gr_bind(uint32_t layer, ds4_gpu_tensor *g_gr) { (void)layer; (void)g_gr; return 1; }
+int ds4_gpu_v41_update_gr_tensor(uint32_t layer, const ds4_gpu_tensor *gr, uint32_t n_expert, uint32_t out_dim) {
+    (void)layer; (void)gr; (void)n_expert; (void)out_dim; return 0;
+}
+int ds4_gpu_bwd_clamp_pull_tensor(ds4_gpu_tensor *p, const ds4_gpu_tensor *p0, uint64_t n, float wd, float lo, float hi) {
+    (void)p; (void)p0; (void)n; (void)wd; (void)lo; (void)hi; return 0;
+}

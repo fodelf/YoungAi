@@ -53,5 +53,22 @@ void rb_anchor_free(rb_anchor *an);
 bool rb_layers_bwd(ds4_engine *e, const pt_cfg *c, pt_run *r, uint32_t n, rb_auxstep *as, rb_route *rt);
 uint32_t rb_collect_hesit_ids(ds4_engine *e, int32_t *out, uint32_t cap);
 
+/* core_restoreb_gr.c: Qwen4 统一反修 A+B —— 40 层逐专家 W_down 行增益 gr 端到端联合训练 + FP4x32 紧凑落盘 + 有限差分梯度检查 */
+typedef struct {
+    int on;
+    float lr, wd, lo, hi;
+    uint32_t layer_lo, layer_hi;
+    ds4_gpu_tensor *p[DS4_MAX_LAYER], *p0[DS4_MAX_LAYER], *g[DS4_MAX_LAYER], *m[DS4_MAX_LAYER], *v[DS4_MAX_LAYER];
+} rb_gr;
+bool rb_gr_alloc(rb_gr *gr, const pt_cfg *c, const char *base_dir, float lr, float wd, float lo, float hi);
+bool rb_gr_zero(rb_gr *gr, const pt_cfg *c);
+bool rb_gr_step(rb_gr *gr, const pt_cfg *c, const pt_run *r, uint32_t step, double *gn, double *rms_d);
+bool rb_gr_save(const rb_gr *gr, const pt_cfg *c, const char *dir, const char *src_rb_dir);
+bool rb_save_amp_fp4(const pt_cfg *c, pt_run *r, const char *dir, bool skip_fnv);
+void rb_gr_free(rb_gr *gr);
+typedef bool (*rb_eval_fn)(void *ctx, int grad, double *loss, uint32_t *ntok);
+bool rb_gradcheck_run(const pt_cfg *c, pt_run *r, rb_gr *gr, rb_eval_fn fn, void *ctx);
+bool rb_apply_mask(const pt_data *d, const uint32_t *ord, uint32_t n, float **gw, const char *path, FILE *lf);
+
 #endif /* !DS4_NO_GPU */
 #endif

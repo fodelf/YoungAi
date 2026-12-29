@@ -13,6 +13,11 @@ static struct { float lam, p1, gap; } g_kl_margin;   /* 边际项(ds4_gpu_bwd.h 
 int ds4_gpu_bwd_kl_margin(float lam, float p1, float gap) { g_kl_margin.lam = lam > 0.f ? lam : 0.f; g_kl_margin.p1 = p1; g_kl_margin.gap = gap > 0.f ? gap : 0.f; return 1; }
 __constant__ int32_t c_kl_hids[BWD_HMAX];
 static struct { float lam; uint32_t n; } g_kl_hesit;
+static float g_kl_jsd_beta;
+int ds4_gpu_bwd_kl_jsd(float beta) {
+    g_kl_jsd_beta = beta <= 0.f ? 0.f : (beta >= 1.f ? 1.f : beta);
+    return 1;
+}
 int ds4_gpu_bwd_kl_hesit(const int32_t *ids, uint32_t n, float lam) {
     if (lam <= 0.f || !ids || n == 0u) { g_kl_hesit.lam = 0.f; g_kl_hesit.n = 0u; return 1; }
     int32_t dedup[BWD_HMAX]; uint32_t nu = 0u;
@@ -51,10 +56,11 @@ __device__ static void bwd_block_argmax(float *v, int32_t *j, float *shv, int32_
 __global__ static void bwd_kl_topk_kernel(float *g, float *loss, const float *z, uint32_t row0, uint32_t V,
                                           const int32_t *tid, const float *tp, const float *trest, const float *w, uint32_t K, float scale,
                                           float tail_tau, float tail_cap, float mg_lam, float mg_p1, float mg_gap,
-                                          uint32_t hn, float hlam) {
+                                          uint32_t hn, float hlam, float jsd_beta) {
     __shared__ float sh[32];
     __shared__ int32_t shj[32];
     __shared__ float ps_k[BWD_KMAX];
+    __shared__ float us_k[BWD_KMAX];
     __shared__ float ps_h[BWD_HMAX];
     __shared__ uint32_t mask[BWD_VMASK_WORDS];
     const uint32_t i = blockIdx.x;
@@ -88,13 +94,35 @@ __global__ static void bwd_kl_topk_kernel(float *g, float *loss, const float *z,
             ps_h[u] = (hid >= 0 && (uint32_t)hid < V) ? expf(zr[hid] - lse) : 0.f;
         }
     __syncthreads();
-    __shared__ float s_off, s_w, s_gap, s_h_in, s_h_out;
+    __shared__ float s_off, s_w, s_gap, s_h_in, s_h_out, s_ubar;
     __shared__ int32_t s_t1;
     if (threadIdx.x == 0) {
-        float l = 0.f;
-        for (uint32_t k = 0; k < K; k++) if (pt[k] > 0.f) l += pt[k] * (logf(pt[k]) - logf(fmaxf(ps_k[k], 1e-30f)));
+        float l_fkl = 0.f;
+        for (uint32_t k = 0; k < K; k++) if (pt[k] > 0.f) l_fkl += pt[k] * (logf(pt[k]) - logf(fmaxf(ps_k[k], 1e-30f)));
         const float rt = fmaxf(trest[i], 0.f);
-        if (rt > 1e-12f) l += rt * (logf(rt) - logf(fmaxf(rs, 1e-30f)));
+        if (rt > 1e-12f) l_fkl += rt * (logf(rt) - logf(fmaxf(rs, 1e-30f)));
+        float l = l_fkl;
+        const float off_fkl = rs > 1e-30f ? 1.f - rt / rs : 0.f;
+        if (jsd_beta > 0.f) {
+            float l_jsd = 0.f, ubar = 0.f;
+            for (uint32_t k = 0; k < K; k++) {
+                const float pk = pt[k], qk = ps_k[k], mk = 0.5f * (pk + qk);
+                if (pk > 1e-30f) l_jsd += pk * (logf(pk) - logf(fmaxf(mk, 1e-30f)));
+                const float uk = (qk > 1e-30f && mk > 1e-30f) ? (logf(qk) - logf(mk)) : 0.f;
+                us_k[k] = uk;
+                if (qk > 1e-30f) { l_jsd += qk * uk; ubar += qk * uk; }
+            }
+            const float mr = 0.5f * (rt + rs);
+            if (rt > 1e-12f) l_jsd += rt * (logf(rt) - logf(fmaxf(mr, 1e-30f)));
+            const float ur = (rs > 1e-30f && mr > 1e-30f) ? (logf(rs) - logf(mr)) : 0.f;
+            if (rs > 1e-30f) { l_jsd += rs * ur; ubar += rs * ur; }
+            l = (1.f - jsd_beta) * l_fkl + jsd_beta * l_jsd;
+            s_off = (1.f - jsd_beta) * off_fkl + jsd_beta * (ur - ubar);
+            s_ubar = ubar;
+        } else {
+            s_off = off_fkl;
+            s_ubar = 0.f;
+        }
         /* 尾权: 本行自己的 KL 当常数定权重(停梯度), 损失与梯度同乘 ⇒ 一阶预测与实测仍同口径 */
         s_w = wi * (tail_tau > 0.f ? fminf(tail_cap, fmaxf(1.f, l / tail_tau)) : 1.f);
         loss[i] = l * s_w;
@@ -119,8 +147,6 @@ __global__ static void bwd_kl_topk_kernel(float *g, float *loss, const float *z,
                 s_h_out = base / (1.f - ph);
             }
         }
-        /* 榜外: q_j = r_T·pS_j/r_S ⇒ g_j = pS_j·(1 − r_T/r_S); r_S 真为 0 时 pS_j 也全为 0, 这一项本来就没有梯度 */
-        s_off = rs > 1e-30f ? 1.f - rt / rs : 0.f;
         /* 边际项的闸(ds4_gpu_bwd.h ds4_gpu_bwd_kl_margin): 教师 top-1 概率 ≥ p1 的位才算; 表不保证按 p 排序, 自己扫一遍找 top-1/top-2。
          * 目标领先 δ = min(gap, 教师自己的 log(p1/p2)): 只要求学生把教师的排序学过来, 不要求比教师更自信 */
         s_t1 = -1; s_gap = 0.f;
@@ -146,9 +172,14 @@ __global__ static void bwd_kl_topk_kernel(float *g, float *loss, const float *z,
         gr[j] = sc * pj * off - h_out * pj;   /* 同址时: 每个 j 先读后写, 只有本线程碰它 */
     }
     __syncthreads();
+    const float ubar = s_ubar;
     for (uint32_t k = threadIdx.x; k < K; k += blockDim.x) {
         const int32_t id = ids[k];
-        if (id >= 0 && (uint32_t)id < V) gr[id] = sc * (ps_k[k] - pt[k]) - h_out * ps_k[k];
+        if (id >= 0 && (uint32_t)id < V) {
+            const float gf = ps_k[k] - pt[k];
+            const float gkl = jsd_beta > 0.f ? ((1.f - jsd_beta) * gf + jsd_beta * ps_k[k] * (us_k[k] - ubar)) : gf;
+            gr[id] = sc * gkl - h_out * ps_k[k];
+        }
     }
     __syncthreads();
     if (h_in > 0.f) {
@@ -182,7 +213,7 @@ int ds4_gpu_bwd_kl_topk_tensor(ds4_gpu_tensor *glogits, ds4_gpu_tensor *loss, co
                                                      (const int32_t *)tid->ptr, (const float *)tp->ptr, (const float *)trest->ptr,
                                                      w ? (const float *)w->ptr : NULL, k, scale, g_kl_tail.tau, g_kl_tail.cap,
                                                      g_kl_margin.lam, g_kl_margin.p1, g_kl_margin.gap,
-                                                     g_kl_hesit.n, g_kl_hesit.lam);
+                                                     g_kl_hesit.n, g_kl_hesit.lam, g_kl_jsd_beta);
     return cuda_ok(cudaGetLastError(), "bwd kl topk");
 }
 

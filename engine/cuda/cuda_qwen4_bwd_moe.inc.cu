@@ -83,3 +83,68 @@ int ds4_gpu_qwen4_bwd_shexp_add_tensor(ds4_gpu_tensor *g_sh_o_raw, ds4_gpu_tenso
         (const float *)sg->ptr, (const float *)sh_o_raw->ptr, embd);
     return cuda_ok(cudaGetLastError(), "q4 bwd shexp add");
 }
+
+/* ---- Qwen4 统一反修 A+B: 40 层逐专家 W_down 行增益 gr 端到端梯度与设备更新 ---- */
+static float *g_q4_ggr[Q4_MAX_LAYERS];
+
+int ds4_gpu_qwen4_bwd_gr_bind(uint32_t layer, ds4_gpu_tensor *g_gr) {
+    if (layer == UINT32_MAX) {
+        for (uint32_t il = 0; il < Q4_MAX_LAYERS; il++) g_q4_ggr[il] = NULL;
+        return 1;
+    }
+    if (layer >= Q4_MAX_LAYERS) return 0;
+    g_q4_ggr[layer] = g_gr ? (float *)g_gr->ptr : NULL;
+    return 1;
+}
+
+template <typename TO>
+__global__ static void q4_vq4_bwd_gr_acc_kernel(float *g_gr, const float *gy, const float *rw, const TO *O,
+                                                const int32_t *sel, const int32_t *pair, const uint32_t *d_nv,
+                                                const float *gr_all, uint32_t K, uint32_t D) {
+    const uint32_t r = blockIdx.x;
+    if (d_nv && r >= *d_nv) return;
+    const int32_t p = pair[r];
+    const int32_t e = sel[p];
+    if (e < 0) return;
+    const uint32_t t = (uint32_t)p / K;
+    const float w = rw[p];
+    const float *g = gy + (uint64_t)t * D;
+    const TO *o = O + (uint64_t)r * D;
+    const uint64_t eoff = (uint64_t)(uint32_t)e * D;
+    for (uint32_t d = threadIdx.x; d < D; d += blockDim.x) {
+        const float s = gr_all ? gr_all[eoff + d] : 1.0f;
+        if (fabsf(s) > 1e-4f) {
+            const float ov = sizeof(TO) == 2u ? __bfloat162float(*(const __nv_bfloat16 *)(o + d)) : *(const float *)(o + d);
+            atomicAdd(g_gr + eoff + d, (w * g[d] * ov) / s);
+        }
+    }
+}
+
+int ds4_gpu_v41_update_gr_tensor(uint32_t layer, const ds4_gpu_tensor *gr, uint32_t n_expert, uint32_t out_dim) {
+    if (layer >= 64u || !gr || n_expert == 0 || out_dim == 0) return 0;
+    const size_t nb = (size_t)n_expert * out_dim * 4u;
+    if (gr->bytes < nb) return 0;
+    if (!g_v41_gr[layer] && cudaMalloc((void **)&g_v41_gr[layer], nb) != cudaSuccess) {
+        (void)cudaGetLastError(); g_v41_gr[layer] = NULL; return 0;
+    }
+    cudaStream_t cs = g_cur_stream ? g_cur_stream : cudaStreamPerThread;
+    return cuda_ok(cudaMemcpyAsync(g_v41_gr[layer], gr->ptr, nb, cudaMemcpyDeviceToDevice, cs), "v41 update gr d2d");
+}
+
+__global__ static void bwd_clamp_pull_kernel(float *p, const float *p0, uint64_t n, float wd, float lo, float hi) {
+    const uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float v = p[i];
+    if (wd > 0.0f && p0) v -= wd * (v - p0[i]);
+    if (v < lo) v = lo;
+    if (v > hi) v = hi;
+    p[i] = v;
+}
+
+int ds4_gpu_bwd_clamp_pull_tensor(ds4_gpu_tensor *p, const ds4_gpu_tensor *p0, uint64_t n, float wd, float lo, float hi) {
+    if (!p || n == 0 || lo > hi) return 0;
+    cudaStream_t cs = g_cur_stream ? g_cur_stream : cudaStreamPerThread;
+    bwd_clamp_pull_kernel<<<(unsigned)((n + 255ull) / 256ull), 256u, 0, cs>>>(
+        (float *)p->ptr, p0 ? (const float *)p0->ptr : NULL, n, wd, lo, hi);
+    return cuda_ok(cudaGetLastError(), "bwd clamp pull");
+}
