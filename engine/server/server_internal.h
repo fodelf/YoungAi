@@ -373,6 +373,7 @@ typedef struct {
     bool think_loop_on;       /* 思考段检测只在提示以思考开场时开(非思考请求没有思考段); 正文检测一律开 */
     int think_end, loop_period, loop_span;   /* </think> 的 id; 强制收口/结束时记下的周期/段长, v41_emit 收到那个 token 时落日志 */
     int think_tokens, think_soft_cap, think_hard_cap, think_budget_reason;   /* 思考段预算: 已吐数 / 软硬收口界 / 原因(1=软边界,2=硬上限) */
+    int final_tokens, final_max_tokens;                                      /* Qwen4 独立正文上限(官方 131,072; DeepSeek 置 0 不启用) */
     bool think_in_fence, think_line_start; uint8_t think_fence_ticks;        /* 思考段围栏跟踪: 软收口避开半截 ``` 代码块 */
 } v41_gen;
 void v41_live_store(server *s, const job *j, const v41_gen *g);   /* 生成完(释放 g 之前)记下这条的文本 + id(server_v41_live.c) */

@@ -224,7 +224,7 @@ ds4_think_mode think_mode_from_enabled(bool enabled, ds4_think_mode effort) {
  * 以前 low 折成 high(75): 客户端要 50 却渲染 75, 不报错只偏离。 */
 bool parse_reasoning_effort_name(const char *s, ds4_think_mode *out) {
     if (!s) return false;
-    if (!strcmp(s, "max")) {
+    if (!strcmp(s, "max") || (ds4_chat_is_qwen4() && !strcmp(s, "xhigh"))) {
         *out = DS4_THINK_MAX;
         return true;
     }

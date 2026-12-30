@@ -247,9 +247,11 @@ bool qwen4_kv_ensure(ds4_v41_state *st, uint32_t need_pos) {
             q->mtp_g_step0[i] = NULL;
         }
     }
-    if (q->mtp_g_chain) {
-        ds4_gpu_decode_graph_free(q->mtp_g_chain);
-        q->mtp_g_chain = NULL;
+    for (uint32_t i = 0u; i < 10u; i++) {
+        if (q->mtp_g_chain[i]) {
+            ds4_gpu_decode_graph_free(q->mtp_g_chain[i]);
+            q->mtp_g_chain[i] = NULL;
+        }
     }
 
     const uint64_t kv_copy = (uint64_t)st->n_past * 512u * 2u;

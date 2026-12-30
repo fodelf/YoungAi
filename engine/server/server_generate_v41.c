@@ -151,6 +151,8 @@ int v41_emit(int token, void *ud) {
         g->finish = "stop"; return 1;
     }
     if (g->completion >= g->max_tokens) return 1;   /* finish 保持 "length" */
+    if (!g->thinking.inside && token != g->think_end && g->final_max_tokens > 0 && g->final_tokens >= g->final_max_tokens)
+        return 1;   /* Qwen4 正文段达到独立上限 131,072(DeepSeek final_max_tokens=0 不触发) */
 
     size_t piece_len = 0;
     char *piece = ds4_token_text(s->engine, token, &piece_len);
@@ -164,7 +166,10 @@ int v41_emit(int token, void *ud) {
             think_loop_push(&g->loop, token);
             v41_think_budget_observe(g, token, piece, piece_len);
         }
-    } else think_loop_push(&g->loop, token);
+    } else {
+        think_loop_push(&g->loop, token);
+        if (token != g->think_end) g->final_tokens++;
+    }
     if (token == g->think_end) v41_think_on_close(g);
     thinking_state_feed(&g->thinking, piece, piece_len);
     if (j->req.kind == REQ_CHAT && j->req.has_tools) dsml_decode_tracker_update(&g->dsml_tracker, g->text.ptr, g->text.len);
@@ -393,6 +398,8 @@ bool v41_gen_begin(server *s, job *j, v41_gen *g) {
     };
     snprintf(g->progress.ctx, sizeof(g->progress.ctx), "%s", g->ctx_span);
     g->max_tokens = j->req.max_tokens < 0 ? 0 : j->req.max_tokens;
+    if (ds4_chat_is_qwen4() && j->req.max_tokens == SERVER_NO_OUTPUT_CAP)
+        g->max_tokens = DS4_QWEN4_DEFAULT_MAX_TOKENS;   /* Qwen4 官方 262,144 reasoning + 131,072 final = 393,216 */
     const int eff_ctx = ds4_engine_v41_effective_ctx(g->prompt_tokens, g->max_tokens);
     const int ctx_lim = (eff_ctx > 0 && eff_ctx < ctx) ? eff_ctx : ctx;
     if (g->max_tokens > ctx_lim - g->prompt_tokens) g->max_tokens = ctx_lim - g->prompt_tokens;

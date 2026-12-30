@@ -77,8 +77,9 @@ __device__ static float v41_blk_sumf(float *sf, float v) {
 
 /* 基数选择: 在 {有限 且 键 ≥ floor_key} 里, 按键从大到小累计 weight, 首次 ≥ target 的那一项的键。
  * mass=0: weight = 1(top_k, target = k);  mass=1: weight = 定点概率(top_p, target = ⌈top_p·Z⌉)。
- * 4 轮 × 256 桶(shared 整数原子加, 次序无关) → 从高桶往低桶扫到含门槛的桶 → 下一轮只看这个桶。返回门槛项的 32 位键
- * (≥ 它的全保留, 并列一起保留)。target 超过总量(只会是 top_k > 有限项数)时返回 0 = 全保留。 */
+ * 4 轮 × 256 桶(每线程 2 槽寄存器合并后写 shared 整数原子加, 整数加满足交换结合律 ⇒ 与逐项原子加逐位同,
+ * 消除 shift=24 全部 logits 挤在 2~3 个桶里的 1024 路原子串行热点) → 从高桶往低桶扫到含门槛的桶 → 下一轮只看这个桶。
+ * 返回门槛项的 32 位键(≥ 它的全保留, 并列一起保留)。target 超过总量(只会是 top_k > 有限项数)时返回 0 = 全保留。 */
 __device__ static uint32_t v41_radix_select(const float *l, uint32_t V, uint32_t floor_key, int mass, float M, float inv_T,
                                             unsigned long long target, unsigned long long *hist, uint32_t *s_prefix, unsigned long long *s_target) {
     uint32_t prefix = 0u;
@@ -86,6 +87,8 @@ __device__ static uint32_t v41_radix_select(const float *l, uint32_t V, uint32_t
         const uint32_t mask = shift == 24 ? 0u : (0xFFFFFFFFu << (shift + 8));
         for (uint32_t b = threadIdx.x; b < V41_SAMPLE_BINS; b += blockDim.x) hist[b] = 0ull;
         __syncthreads();
+        uint32_t b0 = 0xFFFFFFFFu, b1 = 0xFFFFFFFFu;
+        unsigned long long w0 = 0ull, w1 = 0ull;
         for (uint32_t i = threadIdx.x; i < V; i += blockDim.x) {
             const float v = l[i];
             if (!isfinite(v)) continue;
@@ -93,8 +96,15 @@ __device__ static uint32_t v41_radix_select(const float *l, uint32_t V, uint32_t
             if (k < floor_key || (k & mask) != prefix) continue;
             unsigned long long w = 1ull;
             if (mass) w = (unsigned long long)((double)expf((v - M) * inv_T) * V41_SAMPLE_FIX + 0.5);
-            atomicAdd(&hist[(k >> shift) & 0xFFu], w);
+            const uint32_t bin = (k >> shift) & 0xFFu;
+            if (bin == b0) { w0 += w; }
+            else if (bin == b1) { w1 += w; }
+            else if (b0 == 0xFFFFFFFFu) { b0 = bin; w0 = w; }
+            else if (b1 == 0xFFFFFFFFu) { b1 = bin; w1 = w; }
+            else { atomicAdd(&hist[bin], w); }
         }
+        if (w0) atomicAdd(&hist[b0], w0);
+        if (w1) atomicAdd(&hist[b1], w1);
         __syncthreads();
         if (threadIdx.x == 0) {
             unsigned long long cum = 0ull; uint32_t sel = 0u; unsigned long long rest = target;
@@ -112,16 +122,120 @@ __device__ static uint32_t v41_radix_select(const float *l, uint32_t V, uint32_t
     return prefix;
 }
 
+#define V41_SAMPLE_SMALL_K 64u
+#define V41_SAMPLE_CAND_CAP 256u
+
+/* 块内 argmax 同时保留 sf[0..1023] 里的全部 1024 个线程最大值(给小 top_k 的精确下界定理用) */
+__device__ static void v41_blk_argmax_keep(float *sf, float *wf, int32_t *wi, float v, int32_t i, float *ov, int32_t *oi) {
+    sf[threadIdx.x] = v;
+    const uint32_t lane = threadIdx.x & 31u, warp = threadIdx.x >> 5;
+    for (uint32_t off = 16u; off > 0u; off >>= 1) {
+        const float bv = __shfl_down_sync(0xFFFFFFFFu, v, off);
+        const int32_t bi = __shfl_down_sync(0xFFFFFFFFu, i, off);
+        if (bi >= 0 && (i < 0 || bv > v || (bv == v && bi < i))) { v = bv; i = bi; }
+    }
+    if (lane == 0u) { wf[warp] = v; wi[warp] = i; }
+    __syncthreads();
+    if (warp == 0u) {
+        v = wf[lane]; i = wi[lane];
+        for (uint32_t off = 16u; off > 0u; off >>= 1) {
+            const float bv = __shfl_down_sync(0xFFFFFFFFu, v, off);
+            const int32_t bi = __shfl_down_sync(0xFFFFFFFFu, i, off);
+            if (bi >= 0 && (i < 0 || bv > v || (bv == v && bi < i))) { v = bv; i = bi; }
+        }
+        if (lane == 0u) { wf[0] = v; wi[0] = i; }
+    }
+    __syncthreads();
+    *ov = wf[0]; *oi = wi[0];
+}
+
 /* 一行的三道门: 返回键下界 cut(0 = 全保留), *M = 有限最大值(*Mi < 0 = 全行非有限, 调用方兜底) */
 __device__ static uint32_t v41_sample_gate(const float *l, uint32_t V, float inv_T, float min_p, uint32_t top_k, float top_p,
-                                           float *sf, int32_t *si, unsigned long long *hist, uint32_t *s_prefix, unsigned long long *s_u64,
+                                           float *sf, int32_t *si, float *wf, int32_t *wi, unsigned long long *hist,
+                                           uint32_t *s_prefix, unsigned long long *s_u64,
+                                           uint32_t *ck, unsigned long long *cw, uint32_t *s_ncand,
                                            float *M, int32_t *Mi) {
+    (void)si;
     float best = -INFINITY; int32_t bi = -1;
     for (uint32_t i = threadIdx.x; i < V; i += blockDim.x) { const float v = l[i]; if (isfinite(v) && v > best) { best = v; bi = (int32_t)i; } }
-    v41_blk_argmax(sf, si, best, bi, M, Mi);
+    v41_blk_argmax_keep(sf, wf, wi, best, bi, M, Mi);
     if (*Mi < 0) return 0u;
     uint32_t cut = 0u;
     if (min_p > 0.0f) cut = v41_fkey(*M + logf(min_p) / inv_T);
+    if (top_k == 1u) {
+        const uint32_t kfloor = v41_fkey(*M);
+        return kfloor > cut ? kfloor : cut;
+    }
+    /* 小 top_k 精确两趟快路(2 ≤ top_k ≤ 64, 如 Qwen4 官方 top_k=20 + top_p=0.95):
+     * 数学定理: 1024 个线程各自的最大值 sf[0..1023] 中第 K 大值 T_K 满足全表至少有 K 个不同下标 ≥ T_K,
+     * 因此全局精确第 K 大值 kfloor 必 ≥ T_K, 所有 ≥ kfloor 的元素(含全部并列项)必是 S={i : key ≥ T_K} 的子集。
+     * 只需单趟扫 V 收集 S(典型仅 ~20~30 项, 零基数直方图/零原子竞争), 在 shared 中精确排序同时出 kfloor 与 pfloor,
+     * 与 v41_radix_select 逐位等价; 仅当极端 >256 路并列导致 |S| > 256 时无缝退回原基数路径。 */
+    if (top_k > 1u && top_k <= V41_SAMPLE_SMALL_K && top_k < V) {
+        if (threadIdx.x == 0) {
+            uint32_t nt = 0u;
+            for (uint32_t t = 0u; t < V41_SAMPLE_THREADS; t++) {
+                const float v = sf[t];
+                if (!isfinite(v)) continue;
+                const uint32_t k = v41_fkey(v);
+                if (nt == top_k && k <= ck[top_k - 1u]) continue;
+                uint32_t j = (nt < top_k) ? nt++ : (top_k - 1u);
+                while (j > 0u && ck[j - 1u] < k) { ck[j] = ck[j - 1u]; j--; }
+                ck[j] = k;
+            }
+            *s_prefix = (nt == top_k) ? ck[top_k - 1u] : 0u;
+            *s_ncand = 0u;
+        }
+        __syncthreads();
+        const uint32_t tk_key = *s_prefix;
+        for (uint32_t i = threadIdx.x; i < V; i += blockDim.x) {
+            const float v = l[i];
+            if (!isfinite(v)) continue;
+            const uint32_t k = v41_fkey(v);
+            if (k < tk_key) continue;
+            const uint32_t slot = atomicAdd(s_ncand, 1u);
+            if (slot < V41_SAMPLE_CAND_CAP) {
+                ck[slot] = k;
+                if (top_p < 1.0f) cw[slot] = (unsigned long long)((double)expf((v - *M) * inv_T) * V41_SAMPLE_FIX + 0.5);
+            }
+        }
+        __syncthreads();
+        const uint32_t nc = *s_ncand;
+        if (nc > 0u && nc <= V41_SAMPLE_CAND_CAP) {
+            if (threadIdx.x == 0) {
+                for (uint32_t a = 1u; a < nc; a++) {
+                    const uint32_t ka = ck[a];
+                    const unsigned long long wa = (top_p < 1.0f) ? cw[a] : 0ull;
+                    uint32_t j = a;
+                    while (j > 0u && ck[j - 1u] < ka) {
+                        ck[j] = ck[j - 1u];
+                        if (top_p < 1.0f) cw[j] = cw[j - 1u];
+                        j--;
+                    }
+                    ck[j] = ka;
+                    if (top_p < 1.0f) cw[j] = wa;
+                }
+                const uint32_t kf = (nc >= top_k) ? ck[top_k - 1u] : 0u;
+                uint32_t c_out = kf > cut ? kf : cut;
+                if (top_p < 1.0f) {
+                    unsigned long long Z = 0ull;
+                    for (uint32_t a = 0u; a < nc && ck[a] >= kf; a++) Z += cw[a];
+                    unsigned long long target = (unsigned long long)ceil((double)top_p * (double)Z);
+                    if (target == 0ull) target = 1ull;
+                    unsigned long long cum = 0ull;
+                    uint32_t pf = 0u;
+                    for (uint32_t a = 0u; a < nc && ck[a] >= kf; a++) {
+                        cum += cw[a];
+                        if (cum >= target) { pf = ck[a]; break; }
+                    }
+                    if (pf > c_out) c_out = pf;
+                }
+                *s_prefix = c_out;
+            }
+            __syncthreads();
+            return *s_prefix;
+        }
+    }
     uint32_t kfloor = 0u;
     if (top_k > 0u && top_k < V) {
         kfloor = v41_radix_select(l, V, 0u, 0, *M, inv_T, (unsigned long long)top_k, hist, s_prefix, s_u64);
@@ -136,7 +250,7 @@ __device__ static uint32_t v41_sample_gate(const float *l, uint32_t V, float inv
             if (!isfinite(v) || v41_fkey(v) < kfloor) continue;
             z += (unsigned long long)((double)expf((v - *M) * inv_T) * V41_SAMPLE_FIX + 0.5);
         }
-        atomicAdd(s_u64, z);
+        if (z) atomicAdd(s_u64, z);
         __syncthreads();
         const unsigned long long Z = *s_u64;
         __syncthreads();
@@ -153,8 +267,10 @@ __global__ static void v41_sample_kernel(int32_t *out, const float *logits, cons
                                          uint64_t seed, uint32_t stream) {
     v41_pdl_wait();   /* 上游 = 出口头写 logits; 不经 PDL 发射时立即返回 */
     __shared__ float sf[V41_SAMPLE_THREADS]; __shared__ int32_t si[V41_SAMPLE_THREADS];
+    __shared__ float wf[32]; __shared__ int32_t wi[32];
     __shared__ unsigned long long hist[V41_SAMPLE_BINS];
-    __shared__ uint32_t s_prefix; __shared__ unsigned long long s_u64;
+    __shared__ uint32_t ck[V41_SAMPLE_CAND_CAP]; __shared__ unsigned long long cw[V41_SAMPLE_CAND_CAP];
+    __shared__ uint32_t s_prefix, s_ncand; __shared__ unsigned long long s_u64;
     const uint32_t r = row0 + blockIdx.x;
     const float *l = logits + (size_t)r * V;
     const int32_t p = pos[r];
@@ -163,12 +279,12 @@ __global__ static void v41_sample_kernel(int32_t *out, const float *logits, cons
     const uint32_t salt_g = 2u * stream, salt_a = 2u * stream + 1u;   /* Gumbel 噪声 / 接受硬币, 按流分开 */
     int32_t *o = out + 4u * blockIdx.x;
     float M; int32_t Mi;
-    const uint32_t cut = v41_sample_gate(l, V, inv_T, min_p, top_k, top_p, sf, si, hist, &s_prefix, &s_u64, &M, &Mi);
+    const uint32_t cut = v41_sample_gate(l, V, inv_T, min_p, top_k, top_p, sf, si, wf, wi, hist, &s_prefix, &s_u64, ck, cw, &s_ncand, &M, &Mi);
     if (Mi < 0) { if (threadIdx.x == 0) { o[0] = 0; o[1] = 0; o[2] = 0; o[3] = 0; } return; }
     /* 草稿分布 q 的门与两个归一化常数(点质量草稿不需要: 残差 = p 去掉 d, 比值不用归一) */
     float Mq = 0.0f; int32_t Mqi = -1; uint32_t cutq = 0u; float Zp = 1.0f, Zq = 1.0f;
     if (lq) {
-        cutq = v41_sample_gate(lq, V, inv_T, min_p, top_k, top_p, sf, si, hist, &s_prefix, &s_u64, &Mq, &Mqi);
+        cutq = v41_sample_gate(lq, V, inv_T, min_p, top_k, top_p, sf, si, wf, wi, hist, &s_prefix, &s_u64, ck, cw, &s_ncand, &Mq, &Mqi);
         if (Mqi < 0) lq = NULL;   /* q 行全非有限: 当点质量草稿 */
     }
     if (lq) {

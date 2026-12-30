@@ -479,14 +479,36 @@ void test_model_family_sampling_defaults(void) {
     TEST_ASSERT(ds4_think_mode_enabled(r.think_mode) && nearf(r.temperature, 1.0f) && nearf(r.top_p, 0.95f) && r.top_k == 20 && nearf(r.min_p, 0.0f));
     request_free(&r);
 
-    /* 6. /v1/models 暴露各模型家族 default_sampling */
+    /* 6. /v1/models 暴露 Qwen4 官方采样、262K+131K 输出长度及长视频预处理默认, DeepSeek 保持不变 */
     buf mb = {0};
-    append_model_json_values(&mb, "qwen4-35b-a3b", "Qwen4-35B-A3B", 262144, SERVER_NO_OUTPUT_CAP);
-    TEST_ASSERT(strstr(mb.ptr, "\"thinking\":{\"temperature\":1,\"top_p\":0.95,\"top_k\":20,\"min_p\":0,\"presence_penalty\":0}") != NULL);
-    TEST_ASSERT(strstr(mb.ptr, "\"non_thinking\":{\"temperature\":0.7,\"top_p\":0.8,\"top_k\":20,\"min_p\":0,\"presence_penalty\":0}") != NULL);
+    append_model_json_values(&mb, "qwen4-35b-a3b", "Qwen4-35B-A3B", 1048576, SERVER_NO_OUTPUT_CAP);
+    TEST_ASSERT(strstr(mb.ptr, "\"max_completion_tokens\":393216") != NULL);
+    TEST_ASSERT(strstr(mb.ptr, "\"thinking\":{\"temperature\":1,\"top_p\":0.95,\"top_k\":20,\"min_p\":0,\"presence_penalty\":0,\"repetition_penalty\":1}") != NULL);
+    TEST_ASSERT(strstr(mb.ptr, "\"non_thinking\":{\"temperature\":0.7,\"top_p\":0.8,\"top_k\":20,\"min_p\":0,\"presence_penalty\":0,\"repetition_penalty\":1}") != NULL);
+    TEST_ASSERT(strstr(mb.ptr, "\"default_output_limits\":{\"reasoning_max_tokens\":262144,\"final_max_tokens\":131072,\"max_tokens\":393216}") != NULL);
+    TEST_ASSERT(strstr(mb.ptr, "\"default_video_preprocessor\":{\"longest_edge\":469762048,\"shortest_edge\":4096,\"fps\":2,\"do_sample_frames\":true,\"num_frames\":-1}") != NULL);
     ds4_buf_free(&mb);
     append_model_json_values(&mb, "deepseek-v4-flash", "DeepSeek V4 Flash", 32768, SERVER_NO_OUTPUT_CAP);
     TEST_ASSERT(strstr(mb.ptr, "\"thinking\":{\"temperature\":1,\"top_p\":1,\"top_k\":0,\"min_p\":0.02,\"presence_penalty\":0}") != NULL);
+    TEST_ASSERT(strstr(mb.ptr, "default_output_limits") == NULL);
+    TEST_ASSERT(strstr(mb.ptr, "default_video_preprocessor") == NULL);
     ds4_buf_free(&mb);
+
+    /* 7. Qwen4 reasoning_effort=xhigh 映射为 DS4_THINK_MAX, 思考/正文双预算为 262,144 + 131,072 (工具轮不硬截 8K) */
+    TEST_ASSERT(parse_chat_request(NULL, NULL,
+        "{\"reasoning_effort\":\"xhigh\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+        SERVER_NO_OUTPUT_CAP, 1048576, &r, err, sizeof err));
+    TEST_ASSERT(r.think_mode == DS4_THINK_MAX);
+    request_free(&r);
+    job qj = {0};
+    qj.req.kind = REQ_CHAT;
+    qj.req.has_tools = true;
+    v41_gen qg = {0};
+    qg.j = &qj;
+    qg.think_loop_on = true;
+    qg.max_tokens = DS4_QWEN4_DEFAULT_MAX_TOKENS;
+    v41_think_budget_init(&qg);
+    TEST_ASSERT(qg.think_hard_cap == DS4_QWEN4_REASONING_MAX_TOKENS);
+    TEST_ASSERT(qg.final_max_tokens == DS4_QWEN4_FINAL_MAX_TOKENS);
     ds4_chat_set_qwen4(false);
 }

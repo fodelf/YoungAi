@@ -52,9 +52,35 @@ void v41_think_budget_init(v41_gen *g) {
     g->think_soft_cap = 0;
     g->think_hard_cap = 0;
     g->think_budget_reason = 0;
+    g->final_tokens = 0;
+    g->final_max_tokens = 0;
     g->think_in_fence = false;
     g->think_line_start = true;
     g->think_fence_ticks = 0;
+    if (ds4_chat_is_qwen4()) {
+        /* Qwen4 官方 Adequate Output Length (1M ctx):
+         * Reasoning Content 上限 262,144, Final Response 上限 131,072 (总默认 393,216), 工具轮不再硬截 8K。 */
+        if (g->max_tokens >= DS4_QWEN4_FINAL_MAX_TOKENS)
+            g->final_max_tokens = DS4_QWEN4_FINAL_MAX_TOKENS;
+        if (!g->think_loop_on || g->max_tokens < THINK_BUDGET_MIN_MAX) return;
+        const bool has_tools = (g->j && g->j->req.kind == REQ_CHAT && g->j->req.has_tools);
+        int hard;
+        if (g->max_tokens >= DS4_QWEN4_DEFAULT_MAX_TOKENS) {
+            hard = DS4_QWEN4_REASONING_MAX_TOKENS;
+        } else {
+            int reserve = has_tools ? THINK_RESERVE_TOOLS : THINK_RESERVE_PLAIN;
+            const int max_res = g->max_tokens / 4;
+            if (reserve > max_res) reserve = max_res;
+            hard = g->max_tokens - reserve;
+            if (hard > DS4_QWEN4_REASONING_MAX_TOKENS) hard = DS4_QWEN4_REASONING_MAX_TOKENS;
+        }
+        if (hard < 1) hard = 1;
+        int soft = hard > THINK_SOFT_WINDOW ? hard - THINK_SOFT_WINDOW : hard;
+        if (soft > hard) soft = hard;
+        g->think_soft_cap = soft;
+        g->think_hard_cap = hard;
+        return;
+    }
     if (!g->think_loop_on || g->max_tokens < THINK_BUDGET_MIN_MAX) return;
     const bool has_tools = (g->j && g->j->req.kind == REQ_CHAT && g->j->req.has_tools);
     int reserve = has_tools ? THINK_RESERVE_TOOLS : THINK_RESERVE_PLAIN;

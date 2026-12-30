@@ -1,0 +1,65 @@
+{
+  "wikitext2_en": {
+    "dataset": "Salesforce/wikitext",
+    "config": "wikitext-2-raw-v1",
+    "split": "test[0:1200]",
+    "chars": 358060,
+    "sha256_16": "2d0bd2880909eff0"
+  },
+  "wiki_zh": {
+    "dataset": "wikimedia/wikipedia",
+    "config": "20231101.zh",
+    "split": "train",
+    "chars": 170829,
+    "sha256_16": "99ac7d45d04621ab"
+  },
+  "math500_test": {
+    "dataset": "HuggingFaceH4/MATH-500",
+    "config": "default",
+    "split": "test[0:100]",
+    "chars": 66258,
+    "sha256_16": "1f7aa87cd2f5d3cf"
+  },
+  "chat_ultrachat": {
+    "dataset": "HuggingFaceH4/ultrachat_200k",
+    "config": "default",
+    "split": "test_sft",
+    "chars": 159099,
+    "sha256_16": "40bc26ee7b29662a"
+  },
+  "code_github_py": {
+    "dataset": "codeparrot/codeparrot-clean-valid",
+    "config": "default",
+    "split": "train[0:25]",
+    "chars": 127290,
+    "sha256_16": "fba2670f99247989"
+  },
+  "code_humanevalpack": {
+    "dataset": "bigcode/humanevalpack",
+    "config": "python+cpp+rust+go+js",
+    "split": "test[0:15 each]",
+    "chars": 74273,
+    "sha256_16": "d0536fbfe8b236f8"
+  },
+  "zh_fineweb2": {
+    "dataset": "HuggingFaceFW/fineweb-2",
+    "config": "cmn_Hani",
+    "split": "test[0:40]",
+    "chars": 71992,
+    "sha256_16": "900c2f87fb3d576c"
+  },
+  "zh_ceval": {
+    "dataset": "ceval/ceval-exam",
+    "config": "8-subjects",
+    "split": "val",
+    "chars": 15470,
+    "sha256_16": "c3b5f90fed6342d4"
+  },
+  "zh_clue_c3": {
+    "dataset": "clue/clue",
+    "config": "c3",
+    "split": "test[0:100]",
+    "chars": 39487,
+    "sha256_16": "86c0be58c15d03f0"
+  }
+}

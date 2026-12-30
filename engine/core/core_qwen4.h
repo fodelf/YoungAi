@@ -127,9 +127,9 @@ typedef struct ds4_qwen4_state {
     void           *mtp_g_step0[10];
     uint32_t        mtp_g0_lo[10], mtp_g0_cap[10], mtp_g0_warm[10];
     uint64_t        mtp_g0_gen[10];
-    void           *mtp_g_chain;
-    uint32_t        mtp_gc_lo, mtp_gc_cap, mtp_gc_warm;
-    uint64_t        mtp_gc_gen;
+    void           *mtp_g_chain[10];
+    uint32_t        mtp_gc_lo[10], mtp_gc_cap[10], mtp_gc_warm[10];
+    uint64_t        mtp_gc_gen[10];
     uint32_t        mtp_gcaps, mtp_gsteps;
     ds4_gpu_tensor *mrope_pos_dev;           /* [mrope_cap * 3] i32 (T,H,W) for multimodal prefill */
     uint32_t        mrope_cap, mrope_len;

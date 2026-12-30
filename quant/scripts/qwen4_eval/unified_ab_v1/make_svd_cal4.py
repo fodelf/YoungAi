@@ -49,7 +49,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, help="Source ④ checkpoint directory (f32 amp_L*.bin + base.fnv)")
     ap.add_argument("--dst", required=True, help="Output SVD-projected directory")
-    ap.add_argument("--rank", type=int, default=2, help="Target rank r (default: 2 -> 1.25 MiB)")
+    ap.add_argument("--rank", type=int, default=2, help="Target rank r (default: 2 -> 1.31 MB)")
     ap.add_argument("--layers", type=int, default=40)
     args = ap.parse_args()
     share = project_dir(args.src, args.dst, args.rank, args.layers)

@@ -21,7 +21,7 @@ cat <<'EOF'
 Usage: bash install.sh [command] [options]
 
 Commands:
-  install            Preflight, download (~22.0 GiB incl. vision sidecar & binaries), verify, start API server (default)
+  install            Preflight, download (~23.6 GB incl. vision sidecar & binaries), verify, start API server (default)
   download           Download platform binaries and model weights only
   start              Start ds4-server in the background and run a smoke check
   stop               Stop the running ds4-server
@@ -166,7 +166,7 @@ preflight() {
         local total_bytes total_mb chip
         total_bytes=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
         total_mb=$((total_bytes / 1048576))
-        [ "$total_mb" -ge 15000 ] || die "only ${total_mb} MB unified memory; Qwen4-35B-A3B-1bit needs >= 16 GiB Apple Silicon"
+        [ "$total_mb" -ge 15000 ] || die "only ${total_mb} MB unified memory; Qwen4-35B-A3B-1bit needs >= 16 GB Apple Silicon"
         chip=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo "Apple Silicon")
         say "machine ok: $chip, ${total_mb} MB unified memory (Metal + SSD PLE)"
     else

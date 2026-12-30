@@ -97,9 +97,11 @@ void qwen4_mtp_free(ds4_v41_state *st) {
             q->mtp_g_step0[i] = NULL;
         }
     }
-    if (q->mtp_g_chain) {
-        ds4_gpu_decode_graph_free(q->mtp_g_chain);
-        q->mtp_g_chain = NULL;
+    for (uint32_t i = 0u; i < 10u; i++) {
+        if (q->mtp_g_chain[i]) {
+            ds4_gpu_decode_graph_free(q->mtp_g_chain[i]);
+            q->mtp_g_chain[i] = NULL;
+        }
     }
     for (uint32_t il = 0u; il < DS4_MAX_LAYER; il++) {
         ds4_gpu_tensor_free(q->gdn_S_alt[il]);   q->gdn_S_alt[il] = NULL;

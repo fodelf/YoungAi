@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Distill matching ④ atop unified ② (deploy_e02), apply QR+SVD rank-2 projection (1.25 MiB),
+# Distill matching ④ atop unified ② (deploy_e02), apply QR+SVD rank-2 projection (1.31 MB),
 # and run full Gate 4a/4b + Gate 1 (cal=on) + Gate 3 + Gate 3B verification.
 set -euo pipefail
 
@@ -97,7 +97,7 @@ EOF
 "$CLI" --cuda --no-dspark -m "$MODEL" --zchain "$ZDIR" --posttrain-cal off \
     --ptrain "$OUT/cal4_p2.cfg" > "$OUT/cal4_p2.log" 2>&1
 
-log "=== Phase 2: Exact QR+SVD Rank-2 Projection (1.25 MiB) ==="
+log "=== Phase 2: Exact QR+SVD Rank-2 Projection (1.31 MB) ==="
 CAL_FINAL="$OUT/cal4_v2_e02_svd2"
 "$PY" "$SCRIPT_DIR/make_svd_cal4.py" --src "$OUT/cal4_v2/ckpt_e02" --dst "$CAL_FINAL" --rank 2 | tee -a "$SUMMARY"
 

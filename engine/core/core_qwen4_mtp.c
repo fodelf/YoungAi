@@ -292,7 +292,8 @@ static bool q4_mtp_chain_exec(ds4_engine *e, ds4_v41_state *st, int32_t tok_in, 
                               uint32_t sample_pos, uint32_t logit_row, int32_t *tok_out, float *prob_out) {
     ds4_qwen4_state *q = st->q4;
     const uint64_t hce_bytes = (uint64_t)g_ds4_qwen4.n_hc * DS4_N_EMBD * 4u;
-    const int use_graph = !q->mtp_dev_sample && v41_graph_allowed(st) && !q->mtp_graph_off && q->mtp_gc_warm > 0u;
+    const uint32_t slot = logit_row < 10u ? logit_row : 0u;
+    const int use_graph = (logit_row < 10u) && v41_graph_allowed(st) && !q->mtp_graph_off && q->mtp_gc_warm[slot] > 0u;
     q->mtp_p_tok[0] = tok_in;
     q->mtp_p_pos[0] = (int32_t)mtp_pos;
     q->mtp_p_pos[1] = (int32_t)sample_pos;
@@ -311,15 +312,15 @@ static bool q4_mtp_chain_exec(ds4_engine *e, ds4_v41_state *st, int32_t tok_in, 
                         ds4_gpu_tensor_read(q->mtp_am, 0, q->mtp_p_am, 16u);
         ds4_gpu_tensor_free(dw); ds4_gpu_tensor_free(tv); ds4_gpu_tensor_free(pv); ds4_gpu_tensor_free(lp);
         if (!ok) return false;
-        if (!q->mtp_dev_sample) q->mtp_gc_warm++;
+        if (logit_row < 10u) q->mtp_gc_warm[slot]++;
     } else {
         __sync_synchronize();
         const uint64_t cur_gen = ds4_gpu_v41_scratch_generation();
-        if (q->mtp_g_chain && q->mtp_gc_gen != cur_gen) {
-            ds4_gpu_decode_graph_free(q->mtp_g_chain); q->mtp_g_chain = NULL;
+        if (q->mtp_g_chain[slot] && q->mtp_gc_gen[slot] != cur_gen) {
+            ds4_gpu_decode_graph_free(q->mtp_g_chain[slot]); q->mtp_g_chain[slot] = NULL;
         }
-        if (!q->mtp_g_chain || mtp_pos < q->mtp_gc_lo || mtp_pos > q->mtp_gc_cap) {
-            if (q->mtp_g_chain) { ds4_gpu_decode_graph_free(q->mtp_g_chain); q->mtp_g_chain = NULL; }
+        if (!q->mtp_g_chain[slot] || mtp_pos < q->mtp_gc_lo[slot] || mtp_pos > q->mtp_gc_cap[slot]) {
+            if (q->mtp_g_chain[slot]) { ds4_gpu_decode_graph_free(q->mtp_g_chain[slot]); q->mtp_g_chain[slot] = NULL; }
             uint32_t cap = (mtp_pos / Q4_MTP_DGRAPH_BUCKET + 1u) * Q4_MTP_DGRAPH_BUCKET - 1u;
             const uint32_t lim = q->kv_cap ? q->kv_cap : st->ctx;
             if (cap > lim - 1u) cap = lim - 1u;
@@ -337,7 +338,7 @@ static bool q4_mtp_chain_exec(ds4_engine *e, ds4_v41_state *st, int32_t tok_in, 
                             ds4_gpu_tensor_write_zerocopy(q->mtp_tok, 0, q->mtp_p_tok, 4u) &&
                             ds4_gpu_tensor_write_zerocopy(q->mtp_pos, 0, q->mtp_p_pos, 8u) &&
                             qwen4_mtp_layer_body(e, st, q->mtp_hc_chain, dw, tv, pv, 1u, mtp_pos, cap,
-                                                 1, 0u, q->mtp_am, lp, tv, 0) &&
+                                                 1, logit_row, q->mtp_am, lp, tv, 0) &&
                             ds4_gpu_tensor_read_zerocopy(q->mtp_p_am, q->mtp_am, 0, 16u);
             ds4_gpu_tensor_free(dw); ds4_gpu_tensor_free(tv); ds4_gpu_tensor_free(pv); ds4_gpu_tensor_free(lp);
             st->graph = 0;
@@ -347,10 +348,10 @@ static bool q4_mtp_chain_exec(ds4_engine *e, ds4_v41_state *st, int32_t tok_in, 
                 q->mtp_graph_off = 1;
                 return q4_mtp_chain_exec(e, st, tok_in, mtp_pos, sample_pos, logit_row, tok_out, prob_out);
             }
-            q->mtp_g_chain = exec; q->mtp_gc_lo = mtp_pos; q->mtp_gc_cap = cap;
-            q->mtp_gc_gen = ds4_gpu_v41_scratch_generation(); q->mtp_gcaps++;
+            q->mtp_g_chain[slot] = exec; q->mtp_gc_lo[slot] = mtp_pos; q->mtp_gc_cap[slot] = cap;
+            q->mtp_gc_gen[slot] = ds4_gpu_v41_scratch_generation(); q->mtp_gcaps++;
         }
-        if (!ds4_gpu_decode_graph_launch(q->mtp_g_chain) || !ds4_gpu_synchronize()) return false;
+        if (!ds4_gpu_decode_graph_launch(q->mtp_g_chain[slot]) || !ds4_gpu_synchronize()) return false;
         __sync_synchronize();
         q->mtp_gsteps++;
     }
@@ -453,7 +454,7 @@ int qwen4_mtp_decode_loop(ds4_engine *e, ds4_v41_state *st, ds4_gpu_tensor *am, 
         float last_p = 1.0f;
         if (!q4_mtp_step0_exec(e, st, step0_toks, m0, pos_round, &batch[1], &last_p)) { ok = false; break; }
         k = 1u;
-        while (k < max_k && (g_ds4_v41_verify_k || (!q->mtp_dev_sample && last_p >= Q4_MTP_EARLY_STOP_P))) {
+        while (k < max_k && (g_ds4_v41_verify_k || q->mtp_dev_sample || last_p >= Q4_MTP_EARLY_STOP_P)) {
             if (!q4_mtp_chain_exec(e, st, batch[k], q->mtp_n_past + k - 1u, pos_round + k,
                                    q->mtp_dev_sample ? k : 0u, &batch[k + 1u], &last_p)) {
                 ok = false; break;

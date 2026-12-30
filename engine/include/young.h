@@ -49,16 +49,30 @@ typedef struct {
 #define DS4_DEFAULT_TEMPERATURE 1.0f
 #define DS4_DEFAULT_TOP_P 1.0f
 #define DS4_DEFAULT_MIN_P 0.02f
-/* Qwen4-35B-A3B 官方最佳实践默认采样(HF 模型卡; presence_penalty 保持 0 以不关闭 MTP 投机加速):
- * 思考模式 temp=1.0 top_p=0.95 top_k=20 min_p=0; 非思考模式 temp=0.7 top_p=0.80 top_k=20 min_p=0。 */
+/* Qwen4-35B-A3B 官方最佳实践默认配置(HF 模型卡):
+ * - Thinking Mode 采样: temp=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0, repetition_penalty=1.0
+ * - Non-Thinking 采样:  temp=0.7, top_p=0.80, top_k=20, min_p=0.0, presence_penalty=0.0, repetition_penalty=1.0
+ * - Adequate Output Length (1M ctx): Reasoning Content 262,144 + Final Response 131,072 = 393,216
+ * - Long Video Understanding / Frame Sampling: longest_edge=469,762,048 (224k video tokens), shortest_edge=4,096,
+ *   fps=2, do_sample_frames=true, num_frames=-1 */
 #define DS4_QWEN4_THINK_TEMPERATURE 1.0f
 #define DS4_QWEN4_THINK_TOP_P 0.95f
 #define DS4_QWEN4_THINK_TOP_K 20
 #define DS4_QWEN4_THINK_MIN_P 0.0f
+#define DS4_QWEN4_THINK_PRESENCE_PENALTY 0.0f
+#define DS4_QWEN4_THINK_REPETITION_PENALTY 1.0f
 #define DS4_QWEN4_NOTHINK_TEMPERATURE 0.7f
 #define DS4_QWEN4_NOTHINK_TOP_P 0.80f
 #define DS4_QWEN4_NOTHINK_TOP_K 20
 #define DS4_QWEN4_NOTHINK_MIN_P 0.0f
+#define DS4_QWEN4_REASONING_MAX_TOKENS 262144
+#define DS4_QWEN4_FINAL_MAX_TOKENS 131072
+#define DS4_QWEN4_DEFAULT_MAX_TOKENS (DS4_QWEN4_REASONING_MAX_TOKENS + DS4_QWEN4_FINAL_MAX_TOKENS)
+#define DS4_QWEN4_VIDEO_LONGEST_EDGE 469762048ULL
+#define DS4_QWEN4_VIDEO_SHORTEST_EDGE 4096ULL
+#define DS4_QWEN4_VIDEO_FPS 2
+#define DS4_QWEN4_VIDEO_DO_SAMPLE_FRAMES 1
+#define DS4_QWEN4_VIDEO_NUM_FRAMES (-1)
 typedef struct { float temperature, top_p, min_p, presence_penalty; int top_k; } ds4_sampling_defaults;
 ds4_sampling_defaults ds4_default_sampling(bool is_qwen4, ds4_think_mode think_mode);
 /* session 默认 ctx: CLI 与 server 共用, help 文本经 DS4_STRINGIFY 同源(改此处代码与文档一起变) */

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Train unified minimal-volume Stage A+B restoration sidecar (23.93 MiB) and run Gate 1 parity audit.
+# Train unified minimal-volume Stage A+B restoration sidecar (25.09 MB) and run Gate 1 parity audit.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,7 +63,7 @@ log "=== Phase 1: Joint Minimal-Volume A+B Training (40L amp K=160 fp4x32 + 40L 
     --restore-b "$OUT/unified_ab.cfg" > "$OUT/train.log" 2>&1
 grep -E "预热|轮 .* 末|决策位|落盘统一|★" "$OUT/train.log" | tee -a "$SUMMARY" || true
 
-log "=== Phase 2: Assemble Clean Deployable Sidecars (deploy_e01 / deploy_e02, ~23.93 MiB) ==="
+log "=== Phase 2: Assemble Clean Deployable Sidecars (deploy_e01 / deploy_e02, ~25.09 MB) ==="
 for ep in e01 e02; do
     src="$OUT/run/ckpt_${ep}"
     dst="$OUT/deploy_${ep}"

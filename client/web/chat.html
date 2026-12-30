@@ -190,6 +190,7 @@
       <label for="set-effort">reasoning_effort</label>
       <select id="set-effort">
         <option value="high" selected>high (默认)</option>
+        <option value="xhigh">xhigh (Qwen4 最高)</option>
         <option value="max">max</option>
         <option value="low">low</option>
       </select>
@@ -568,6 +569,12 @@ async function ping() {
     modelInfo.textContent = m ? (m.name || m.id) + " · ctx " + (m.context_length ?? "?") : "已连接";
     modelDefaults = m?.default_sampling || null;
     syncSamplingPlaceholders();
+    /* Qwen4 官方默认 Adequate Output Length (262,144 reasoning + 131,072 final = 393,216): 用户未手动改过 max_tokens 时自动对齐 */
+    let savedSet = {};
+    try { savedSet = JSON.parse(localStorage.getItem(LS_SET) || "{}"); } catch (e) {}
+    if (m?.id === "qwen4-35b-a3b" && !savedSet.max && m?.top_provider?.max_completion_tokens) {
+      $("set-max").value = m.top_provider.max_completion_tokens;
+    }
     /* 服务器报告的模型 id 并入下拉(去重) */
     const sel = $("model"), have = new Set([...sel.options].map(o => o.value));
     for (const md of j.data || []) {

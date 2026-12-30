@@ -3,7 +3,10 @@
  * 不带 temperature(10-10 用户: "不要温度"): 服务端按模型卡配方采样; 工具语法位服务端自己强制贪心(10-11 修的 v41_syntax_greedy)。
  * 带 max_tokens = 官方思考模式的默认上限(10-18 用户"先看 max-token 试一试", 收回 10-10 的"不要长度限制"): 10-18 鹈鹕一条思考 43k 不收口
  * 到用户按停, 官方线上同样的请求到 64K 就 finish=length 断掉。顶到上限时 content 为空, asst_run.c 把它当"没产出"报给用户。 */
-enum { ASST_MAX_TOKENS = 65536 };   /* = DeepSeek API 文档思考模式 max_tokens 默认(非思考 8K, effort=max 128K); 改它 = 偏离官方口径 */
+enum {
+    ASST_MAX_TOKENS = 65536,         /* DeepSeek API 文档思考模式 max_tokens 默认(非思考 8K, effort=max 128K) */
+    ASST_QWEN4_MAX_TOKENS = 393216,  /* Qwen4 官方 Adequate Output Length: 262,144 reasoning + 131,072 final */
+};
 /*
  * ds4-server 的流式响应是 Connection: close 分隔(不是 chunked), 读到对端关就是完了。
  * 出错会怎样: 连不上 → err="model is not running"(训练中/没装模型), 页面照实显示; 中途 stop → 关 socket, ds4-server 探到断开自己停生成。 */
@@ -148,15 +151,44 @@ static int llm_once(int port, const ds4_buf *body, const asst_llm_cb *cb, asst_l
     return status;
 }
 
+/* 探测本地模型端口当前装的是否为 Qwen4: Qwen4 走官方 393,216 (262,144 思考 + 131,072 正文) 预算; DeepSeek 维持原 65,536 不动。 */
+static bool llm_port_is_qwen4(int port) {
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_port = htons((uint16_t)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, (struct sockaddr *)&a, sizeof a)) { close(fd); return false; }
+    char req[128];
+    const int n = snprintf(req, sizeof req, "GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", port);
+    bool q4 = false;
+    if (n > 0 && send_all(fd, req, (size_t)n)) {
+        char resp[4096]; size_t got = 0;
+        for (;;) {
+            struct pollfd p = { fd, POLLIN, 0 };
+            if (poll(&p, 1, 500) <= 0) break;
+            const ssize_t r = recv(fd, resp + got, sizeof resp - 1 - got, 0);
+            if (r <= 0) break;
+            got += (size_t)r;
+            if (got >= sizeof resp - 1) break;
+        }
+        resp[got] = 0;
+        q4 = strstr(resp, "\"qwen4-35b-a3b\"") != NULL;
+    }
+    close(fd);
+    return q4;
+}
+
 bool asst_llm_chat(int port, const char *messages, const char *tools, const asst_llm_cb *cb, asst_llm_out *o) {
     memset(o, 0, sizeof *o);
+    const bool is_q4 = llm_port_is_qwen4(port);
     ds4_buf body = {0};
     /* ★助理默认开思考★(2026-10-12 用户定"Agent 默认开启"): 不思考模式下模型把过渡句当思考段, 收口位 24 次采样 8 次吐游离 </think>、1 次 EOS
      * 直接收工没终稿; 开思考后同任务 12 步 43 次工具调用每步都正常收口并交出带链接的终稿(fable5 10-12)。代价是每步多 1.5k~3.5k 思考 token(约 1 分钟)。
      * 思考段原文随 reasoning_content 回传(asst_run.c), 服务端按官方模板把同一轮里的 <think>…</think> 原样渲染回去, KV 前缀才接得上。 */
-    /* 不带 reasoning_effort = 官方默认 high(75)。10-18 试过 low(50): 鹈鹕照样进环, 用户令还原; 服务端的 low=50 档留着(以前 low 被折成 75 是错的)。 */
-    ds4_buf_printf(&body, "{\"model\":\"deepseek-v4-flash\",\"stream\":true,\"think\":true,\"max_tokens\":%d,\"stream_options\":{\"include_usage\":true},\"messages\":%s",
-                   ASST_MAX_TOKENS, messages);
+    /* DeepSeek 维持官方默认 high + 65,536; Qwen4 使用官方 Adequate Output Length 393,216 (262,144 reasoning + 131,072 final)。 */
+    ds4_buf_printf(&body, "{\"model\":\"%s\",\"stream\":true,\"think\":true,\"max_tokens\":%d,\"stream_options\":{\"include_usage\":true},\"messages\":%s",
+                   is_q4 ? "qwen4-35b-a3b" : "deepseek-v4-flash",
+                   is_q4 ? ASST_QWEN4_MAX_TOKENS : ASST_MAX_TOKENS,
+                   messages);
     if (tools && tools[0]) ds4_buf_printf(&body, ",\"tools\":%s", tools);
     ds4_buf_putc(&body, '}');
     int status = llm_once(port, &body, cb, o);

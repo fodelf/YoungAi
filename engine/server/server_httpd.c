@@ -106,8 +106,10 @@ fail:
 
 void append_model_json_values(buf *b, const char *id, const char *name,
                                      int ctx, int default_tokens) {
-    const int max_completion = default_tokens < ctx ? default_tokens : ctx;
     const bool is_q4 = id && !strcmp(id, "qwen4-35b-a3b");
+    const int eff_default = (is_q4 && default_tokens == SERVER_NO_OUTPUT_CAP)
+        ? DS4_QWEN4_DEFAULT_MAX_TOKENS : default_tokens;
+    const int max_completion = eff_default < ctx ? eff_default : ctx;
     const ds4_sampling_defaults st = ds4_default_sampling(is_q4, DS4_THINK_HIGH);
     const ds4_sampling_defaults sn = ds4_default_sampling(is_q4, DS4_THINK_NONE);
     ds4_buf_printf(b,
@@ -127,8 +129,36 @@ void append_model_json_values(buf *b, const char *id, const char *name,
             "\"max_completion_tokens\":%d,"
             "\"is_moderated\":false},"
         "\"default_sampling\":{"
-            "\"thinking\":{\"temperature\":%g,\"top_p\":%g,\"top_k\":%d,\"min_p\":%g,\"presence_penalty\":%g},"
-            "\"non_thinking\":{\"temperature\":%g,\"top_p\":%g,\"top_k\":%d,\"min_p\":%g,\"presence_penalty\":%g}},"
+            "\"thinking\":{\"temperature\":%g,\"top_p\":%g,\"top_k\":%d,\"min_p\":%g,\"presence_penalty\":%g%s},"
+            "\"non_thinking\":{\"temperature\":%g,\"top_p\":%g,\"top_k\":%d,\"min_p\":%g,\"presence_penalty\":%g%s}},",
+        ctx,
+        ctx,
+        max_completion,
+        (double)st.temperature, (double)st.top_p, st.top_k, (double)st.min_p, (double)st.presence_penalty,
+        is_q4 ? ",\"repetition_penalty\":1" : "",
+        (double)sn.temperature, (double)sn.top_p, sn.top_k, (double)sn.min_p, (double)sn.presence_penalty,
+        is_q4 ? ",\"repetition_penalty\":1" : "");
+    if (is_q4) {
+        ds4_buf_printf(b,
+            "\"default_output_limits\":{"
+                "\"reasoning_max_tokens\":%d,"
+                "\"final_max_tokens\":%d,"
+                "\"max_tokens\":%d},"
+            "\"default_video_preprocessor\":{"
+                "\"longest_edge\":%llu,"
+                "\"shortest_edge\":%llu,"
+                "\"fps\":%d,"
+                "\"do_sample_frames\":true,"
+                "\"num_frames\":%d},",
+            DS4_QWEN4_REASONING_MAX_TOKENS,
+            DS4_QWEN4_FINAL_MAX_TOKENS,
+            DS4_QWEN4_DEFAULT_MAX_TOKENS,
+            (unsigned long long)DS4_QWEN4_VIDEO_LONGEST_EDGE,
+            (unsigned long long)DS4_QWEN4_VIDEO_SHORTEST_EDGE,
+            DS4_QWEN4_VIDEO_FPS,
+            DS4_QWEN4_VIDEO_NUM_FRAMES);
+    }
+    ds4_buf_puts(b,
         "\"supported_parameters\":["
             "\"tools\","
             "\"tool_choice\","
@@ -142,12 +172,7 @@ void append_model_json_values(buf *b, const char *id, const char *name,
             "\"stop\","
             "\"seed\","
             "\"stream\","
-            "\"reasoning_effort\"]}",
-        ctx,
-        ctx,
-        max_completion,
-        (double)st.temperature, (double)st.top_p, st.top_k, (double)st.min_p, (double)st.presence_penalty,
-        (double)sn.temperature, (double)sn.top_p, sn.top_k, (double)sn.min_p, (double)sn.presence_penalty);
+            "\"reasoning_effort\"]}");
 }
 
 static void append_model_json(buf *b, const server *s, const char *id) {

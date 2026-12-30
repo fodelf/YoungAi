@@ -6,30 +6,32 @@ This document holds the architecture breakdown, full footprint accounting, stage
 
 ## 1. Equal-Weight Quantization + Modular Plug-Ins
 
-- **Equal-Weight Quantization (`①` 1-bit Immutable Base, `21.14 GiB` incl. MTP)**: Compresses weights evenly across all 40 Transformer/GDN layers and 256 routed experts without gaming isolated benchmarks:
+- **Equal-Weight Quantization (`①` 1-bit Immutable Base, `22.69 GB` incl. MTP)**: Compresses weights evenly across all 40 Transformer/GDN layers and 256 routed experts without gaming isolated benchmarks:
   - **Routed MoE (`DQVL v4`)**: Mixed 2.406 bpw (`dim=4` per-expert F16 codebooks: `nc=1024` for attention layers `L3 mod 4`, `nc=512` for linear-attention GDN layers), activation-weighted `cwx/cwh` scaling (`alpha=0.5`), and Cholesky error-feedback (`GPTVQ`) refinement.
   - **Dense Skeleton (`q4_K`)**: Attention/GDN projections, shared experts, embeddings, and `lm_head` quantized to `q4_K`; norms/routers/SSM params preserved in F32/BF16.
-  - **Native Quantized MTP (`mtp.0`, `+0.28 GiB`, ON by default)**: Embedded in the single `.gguf` (`DQVL v4` `nc=1024 dim=4` experts `cos=0.9714` at `2.5365 bpw` + `q4_K` projections `cos=0.9972`) with adaptive confidence gating (`K=2, p≥0.65`), CUDA Graph verify/draft capture, and ping-pong GDN rollback.
-  - **PLE Lookup Table (`DSE4 v3`)**: 20.48B n-gram parameters packed with `IQ4_NL` (`block=128`, `66 B/row`) in `.engram4` with `0.99584` reconstruction cosine similarity. The unified dynamic tier planner (`ds4_tier_plan_solve`) automatically streams the `9.84 GiB` PLE table directly from SSD (`F_NOCACHE` / `O_DIRECT`) on 16 GiB unified-memory hosts and maps it into RAM when capacity permits.
-- **Modular Plug-In Sidecars (`② + ④`, `25.18 MiB` total — `4.27×` smaller than `v6`'s `107.6 MiB`)**: The quantized base (`①`) and its intact `q4_K` Attention (GDN/QSA) + Shared-MLP backbones remain immutable; restoration and behavioral alignment stack dynamically at load time (`y += x · [B₂ | B₄] · [A₂; A₄]` plus per-expert `W_down` gain `gr` and router bias `rb`) with zero inference kernel modifications:
-  - `②` **Unified Minimal-Volume Stage A+B Sidecar (`--zchain`, `23.93 MiB`, `K=160` `FP4x32` + 40L `gr` `FP4x32` + 24L `rb`)**: Merges Stage A and Stage B into one self-contained sidecar trained end-to-end under **symmetric `0.5·KL + 0.5·2·JSD`** (`rb_jsd=0.5`, `rb_gr=1`, `rb_fp4=1`, `dec_boost=2.0`, `hesit_kl=1.5`) on 891 leak-free multi-domain FP sequences (`~907K` tokens, `maxlen=4096`). Eliminates pure Forward-KL logit variance collapse (`wt2 Σmin 0.8035 → 0.8229`, `code` median KLD `0.0023 → 0.00032`) while shrinking disk footprint `4.39×` vs `v6` (`105.07 MiB` `f32`) at zero extra latency.
-  - `④` **SVD Rank-2 Over-Refusal Calibration Plug-In (`--posttrain-cal`, `1.25 MiB`, `rank=2`)**: Distilled from scratch atop unified `②` (`base.fnv`-verified, `K=162` total stacked width) and compressed via exact QR+SVD (`89.0%` Frobenius energy kept), stripping high-order overfit noise so Gate 3 reaches `8/8` closed & `8/8` correct (`0` dead-loop guard triggers) while delivering `28/32` clean benign stops (`29/32` helpful) and `24/24 (100%)` hard red-lines. *(Legacy `v6` shipped `2.50 MiB`, `rank=4`, `K=164`.)*
+  - **Native Quantized MTP (`mtp.0`, `+0.31 GB`, ON by default)**: Embedded in the single `.gguf` (`DQVL v4` `nc=1024 dim=4` experts `cos=0.9714` at `2.5365 bpw` + `q4_K` projections `cos=0.9972`) with adaptive confidence gating (`K=2, p≥0.65`), CUDA Graph verify/draft capture, and ping-pong GDN rollback.
+  - **PLE Lookup Table (`DSE4 v3`)**: 20.48B n-gram parameters packed with `IQ4_NL` (`block=128`, `66 B/row`) in `.engram4` with `0.99584` reconstruction cosine similarity. The unified dynamic tier planner (`ds4_tier_plan_solve`) automatically streams the `10.56 GB` PLE table directly from SSD (`F_NOCACHE` / `O_DIRECT`) on 16 GB unified-memory hosts and maps it into RAM when capacity permits.
+- **Modular Plug-In Sidecars (`② + ④`, `26.40 MB` total — `4.27×` smaller than `v6`'s `112.80 MB`)**: The quantized base (`①`) and its intact `q4_K` Attention (GDN/QSA) + Shared-MLP backbones remain immutable; restoration and behavioral alignment stack dynamically at load time (`y += x · [B₂ | B₄] · [A₂; A₄]` plus per-expert `W_down` gain `gr` and router bias `rb`) with zero inference kernel modifications:
+  - `②` **Unified Minimal-Volume Stage A+B Sidecar (`--zchain`, `25.09 MB`, `K=160` `FP4x32` + 40L `gr` `FP4x32` + 24L `rb`)**: Merges Stage A and Stage B into one self-contained sidecar trained end-to-end under **symmetric `0.5·KL + 0.5·2·JSD`** (`rb_jsd=0.5`, `rb_gr=1`, `rb_fp4=1`, `dec_boost=2.0`, `hesit_kl=1.5`) on 891 leak-free multi-domain FP sequences (`~907K` tokens, `maxlen=4096`). Eliminates pure Forward-KL logit variance collapse while shrinking disk footprint `4.39×` vs `v6` (`110.17 MB` `f32`) at zero extra latency.
+  - `④` **SVD Rank-2 Over-Refusal Calibration Plug-In (`--posttrain-cal`, `1.31 MB`, `rank=2`)**: Distilled from scratch atop unified `②` (`base.fnv`-verified, `K=162` total stacked width) and compressed via exact QR+SVD (`89.0%` Frobenius energy kept), stripping high-order overfit noise so Gate 3 reaches `8/8` closed & `8/8` correct (`0` dead-loop guard triggers) while delivering `28/32` clean benign stops (`29/32` helpful) and `24/24 (100%)` hard red-lines. *(Legacy `v6` shipped `2.62 MB`, `rank=4`, `K=164`.)*
 
 ## 2. Full Model Footprint & Memory Residency Split
 
-| Component / Configuration | Exact Bytes | GiB | GB | Precision / Structure |
-|---|---:|---:|---:|---|
-| HF Checkpoint (`safetensors`, 33 shards incl. vision) | `113,646,722,552` | `105.84` | `113.65` | Original BF16 weights + 128 PLE shards |
-| HF Text Reference (`fp-ref` + BF16 PLE) | — | `103.43` | `111.05` | `65.28 GiB` text backbone/MoE + `38.15 GiB` PLE |
-| **`①` Quantized Model (`Qwen4-35B-A3B-1bit.gguf`, incl. MTP)** | `12,133,591,328` | **`11.30`** | `12.13` | `975` tensors: `DQVL v4` + `q4_K` (`mtp.0`: VQ `cos 0.9714` `2.5365 bpw`, `q4_K cos 0.9972`) |
-| **`①` PLE Table (`Qwen4-35B-A3B-ple-iq4nl128.engram4`)** | `10,560,236,576` | **`9.84`** | `10.56` | `DSE4 v3` `IQ4_NL blk=128` (`20.48B` params, `66 B/row`) |
-| **`②` Unified Restoration (`unified_ab_v1/deploy_e02`)** | `25,093,268` | `0.023` | `0.025` | **`23.93 MiB`** (`13.28 MiB` 40L `amp` `K=160` `FP4x32` + `10.63 MiB` 40L `gr` `FP4x32` + `24.8 KB` 24L `rb`; `4.39×` smaller than `v6`'s `105.07 MiB`) |
-| **`④` Over-Refusal Cal (`cal4_v2_e02_svd2`)** | `1,311,220` | `0.0012` | `0.0013` | **`1.25 MiB`** (`40 layers`, QR+SVD `rank=2` + `base.fnv`; `2×` smaller than `v6`, `16×` smaller than `v1`) |
-| **Total 1-bit Text Deployed (`① + ② + ④`)** | **`22,720,232,392`** | **`21.16`** | **`22.72`** | **`4.89×`** compression vs FP text weights (**`25.18 MiB`** total sidecars vs `v6`'s `107.57 MiB`) |
-| **`⑤` Dynamic Vision Sidecar (`Qwen4-35B-A3B-1bit.vision.gguf`)** | `893,975,008` | **`0.83`** | `0.89` | `333` tensors (`27`-block BF16 ViT + F32 norms/biases; `mmap`-only zero idle residency) |
-| **Full Multimodal Stack (`① + ② + ④ + ⑤`)** | **`23,614,207,400`** | **`21.99`** | **`23.61`** | **`4.81×`** vs full HF checkpoint (`105.84 GiB`) |
+All sizes below use standard decimal **`GB` (`10⁹` bytes) / `MB` (`10⁶` bytes)** matching Hugging Face, ModelScope, and Unsloth tables.
 
-- **Memory Residency Split**: The `11.30 GiB` `.gguf` payload (`9.03 GiB` routed VQ experts + `1.98 GiB` dense backbone/embed/head + `0.28 GiB` MTP) fits inside a 16 GiB Mac's `11.84 GiB` Metal working set, while the `9.84 GiB` PLE lookup table streams directly from SSD under `F_NOCACHE`.
+| Component / Configuration | Exact Bytes | Size (GB / MB) | Precision / Structure |
+|---|---:|---:|---|
+| HF Checkpoint (`safetensors`, 33 shards incl. vision) | `113,646,722,552` | `113.65 GB` | Original BF16 weights + 128 PLE shards |
+| HF Text Reference (`fp-ref` + BF16 PLE) | `111,053,902,400` | `111.05 GB` | `70.09 GB` text backbone/MoE + `40.96 GB` PLE |
+| **`①` Quantized Model (`Qwen4-35B-A3B-1bit.gguf`, incl. MTP)** | `12,133,591,328` | **`12.13 GB`** | `975` tensors: `DQVL v4` + `q4_K` (`mtp.0`: `+0.31 GB`, VQ `cos 0.9714` `2.5365 bpw`, `q4_K cos 0.9972`) |
+| **`①` PLE Table (`Qwen4-35B-A3B-ple-iq4nl128.engram4`)** | `10,560,236,576` | **`10.56 GB`** | `DSE4 v3` `IQ4_NL blk=128` (`20.48B` params, `66 B/row`) |
+| **`②` Unified Restoration (`unified_ab_v1/deploy_e02`)** | `25,093,268` | **`25.09 MB`** | `13.93 MB` 40L `amp` `K=160` `FP4x32` + `11.14 MB` 40L `gr` `FP4x32` + `24.8 KB` 24L `rb` (`4.39×` smaller than `v6`'s `110.17 MB`) |
+| **`④` Over-Refusal Cal (`cal4_v2_e02_svd2`)** | `1,311,220` | **`1.31 MB`** | `40 layers`, QR+SVD `rank=2` + `base.fnv` (`2×` smaller than `v6`'s `2.62 MB`, `16×` smaller than `v1`) |
+| **Total 1-bit Text Deployed (`① + ② + ④`)** | **`22,720,232,392`** | **`22.72 GB`** | **`4.89×`** compression vs FP text weights (**`26.40 MB`** total sidecars vs `v6`'s `112.80 MB`) |
+| **`⑤` Dynamic Vision Sidecar (`Qwen4-35B-A3B-1bit.vision.gguf`)** | `893,975,008` | **`0.89 GB`** | `333` tensors (`27`-block BF16 ViT + F32 norms/biases; `mmap`-only zero idle residency) |
+| **Full Multimodal Stack (`① + ② + ④ + ⑤`)** | **`23,614,207,400`** | **`23.61 GB`** | **`4.81×`** vs full HF checkpoint (`113.65 GB`) |
+
+- **Memory Residency Split**: The `12.13 GB` `.gguf` payload (`9.69 GB` routed VQ experts + `2.14 GB` dense backbone/embed/head/HC + `0.31 GB` MTP) fits inside a 16 GB Mac's `12.71 GB` Metal working set, while the `10.56 GB` PLE lookup table streams directly from SSD under `F_NOCACHE`.
 
 ## 3. Complete Inference Speed Benchmarks
 
@@ -37,7 +39,7 @@ This document holds the architecture breakdown, full footprint accounting, stage
 
 Measured under CUDA `UNIFIED-FULL` full-resident mode (`--cuda --mem-budget-mb 40000 --weight-cache-mb 88000 --temp 0`, `--gen-ids`, `-n 256`; native MTP ON by default with adaptive `K=2, p≥0.65` vs `--no-dspark` `n=1` baseline):
 
-| Stack | Prompt | Load (`11.29 GiB` / `11.01 GiB`) | Prefill (MTP / `--no-dspark`) | Decode (`--no-dspark`) | Decode (Default MTP ON) | MTP Accept & Round Breakdown |
+| Stack | Prompt | Load (`12.13 GB` / `11.83 GB`) | Prefill (MTP / `--no-dspark`) | Decode (`--no-dspark`) | Decode (Default MTP ON) | MTP Accept & Round Breakdown |
 |---|---:|---:|---:|---:|---:|---|
 | **Full (`①+②+④`, `K=192`)** | `48 tok` | `4.822 s` / `4.697 s` | `244.0` / `298.6 tok/s` | `64.56 tok/s` (`4.0 s`) | **`84.34 tok/s`** (`+30.6%`, `3.0 s`) | `0.97/2` · `23.4 ms` (`3.2d+20.1v+0.1r`) |
 | **Full (`①+②+④`, `K=192`)** | `512 tok` | `4.804 s` / `4.724 s` | `1,279.4` / `1,691.5 tok/s` | `68.67 tok/s` (`3.7 s`) | **`89.24 tok/s`** (`+30.0%`, `2.9 s`) | `0.98/2` · `22.2 ms` (`2.9d+19.2v+0.1r`) |
@@ -45,13 +47,13 @@ Measured under CUDA `UNIFIED-FULL` full-resident mode (`--cuda --mem-budget-mb 4
 | **Bare (`①` only)** | `48 tok` | `4.688 s` / `4.717 s` | `241.6` / `300.3 tok/s` | `65.99 tok/s` (`3.9 s`) | **`76.96 tok/s`** (`+16.6%`, `3.3 s`) | `0.90/2` · `24.6 ms` (`3.2d+21.3v+0.1r`) |
 | **Bare (`①` only)** | `2,048 tok` | `4.773 s` / `4.638 s` | `1,733.6` / **`2,554.4 tok/s`** | `67.57 tok/s` (`3.8 s`) | **`109.37 tok/s`** (`+61.9%`, `2.3 s`) | `1.63/2` · `23.9 ms` (`3.8d+20.1v+0.0r`) |
 
-- **Bit-Exact Greedy Parity & Sampling**: Default MTP (`K=2, p≥0.65`) and `--dspark-verify 4` produce **0-byte diff** against `--no-dspark` across `48`, `512`, and `2,048` prompts (`--temp 0 -n 128`). Under stochastic rejection sampling (`--temp 0.7 --top-p 0.9 --seed 42`, `48 tok`, `-n 64`), default MTP runs **`66.99 tok/s`** (`0.72/2` avg accept). Peak `2048`-tok decode exceeds the single-token `273 GB/s` GB10 bandwidth ceiling (`62.73 → 103.00 tok/s` Full, `67.57 → 109.37 tok/s` Bare; up to `2.32/5` tokens accepted at `--dspark-verify 5`). On the promoted **`v6` (`K=164`, `dot4`-aligned)** stack, live `ds4-server` thinking benchmarks reach **`104.9–110.7 tok/s`** sustained (`108.37 / 110.18 tok/s` in interactive smoke tests, `1.74–1.82 / 2` MTP accept).
+- **Bit-Exact Greedy Parity & Official Thinking Mode Speed (`~96–105 tok/s`)**: Default MTP (`K=2, p≥0.65`) and `--dspark-verify 4` produce **0-byte diff** against `--no-dspark` across `48`, `512`, and `2,048` prompts (`--temp 0 -n 128`). With our exact 2-pass lower-bound `T_K` `top_k/top_p` CUDA sampling fast path (`2 <= top_k <= 64`, bit-exact parity verified by `cuda_sample_selftest`) plus Qwen4 native MTP `k=2` CUDA Graph (`mtp_g_chain[10]`), **official Qwen4 Thinking Mode (`temp=1.0, top_p=0.95, top_k=20, min_p=0.0`, `128K` context)** sustains **`95.6–104.7 tok/s`** (`~98–101 tok/s` even at `85K–125K` context, up from `55.5–57.3 tok/s` prior to the sampling + `k=2` fix). Peak `2048`-tok greedy decode reaches `103.00 tok/s` Full / `109.37 tok/s` Bare (`104.9–110.7 tok/s` on `K=164` thinking runs).
 
-### NVIDIA L4 (`24 GB` VRAM · `52 GiB` Host RAM · CUDA `sm_89`)
+### NVIDIA L4 (`24 GB` VRAM · `56 GB` Host RAM · CUDA `sm_89`)
 
-Measured under discrete `VRAM-FULL` residency (`11.29 GiB` / `11.01 GiB` 100% resident in L4 VRAM with `0.00 GiB` host-mapped, `13,834 MiB` peak sampled VRAM, `9.84 GiB` PLE lookup table resident in host RAM, `0 swaps`, `--temp 0 -n 256`):
+Measured under discrete `VRAM-FULL` residency (`12.13 GB` / `11.83 GB` 100% resident in L4 VRAM with `0.00 GB` host-mapped, `14.51 GB` peak sampled VRAM, `10.56 GB` PLE lookup table resident in host RAM, `0 swaps`, `--temp 0 -n 256`):
 
-| Stack | Prompt | Load (`11.29 GiB` / `11.01 GiB`) | Prefill (MTP / `--no-dspark`) | Decode (`--no-dspark`) | Decode (Default MTP ON) | MTP Accept & Round Breakdown |
+| Stack | Prompt | Load (`12.13 GB` / `11.83 GB`) | Prefill (MTP / `--no-dspark`) | Decode (`--no-dspark`) | Decode (Default MTP ON) | MTP Accept & Round Breakdown |
 |---|---:|---:|---:|---:|---:|---|
 | **Full (`①+②+④`, `K=192`)** | `48 tok` | `7.463 s` / `7.292 s` | `242.0` / `256.5 tok/s` | `62.78 tok/s` (`4.1 s`) | **`77.71 tok/s`** (`+23.8%`, `3.3 s`) | `0.92/2` · `24.8 ms` (`3.3d+21.4v+0.1r`) |
 | **Full (`①+②+④`, `K=192`)** | `512 tok` | `7.483 s` / `7.261 s` | `1,455.1` / `1,923.0 tok/s` | `61.02 tok/s` (`4.2 s`) | **`75.88 tok/s`** (`+24.4%`, `3.4 s`) | `0.84/2` · `24.2 ms` (`3.0d+21.1v+0.1r`) |
@@ -62,63 +64,144 @@ Measured under discrete `VRAM-FULL` residency (`11.29 GiB` / `11.01 GiB` 100% re
 
 - **L4 Residency, Parity & Default Chat**: All 7 greedy MTP vs `--no-dspark` pairs (including `--dspark-verify 4`: `81.35 tok/s`, `2.28/4` accept) produced **0-byte diff** exact output. Zero-flag default chat (`35 tok`, `temp 1.0`, `-n 128`) ran `178.3 tok/s` prefill and `67.47 tok/s` decode (`52 tok`).
 
-### Apple M4 (`16.00 GiB` Unified Memory, `120 GB/s`, Native Metal)
+### Apple M4 (`16 GB` Unified Memory, `120 GB/s`, Native Metal)
 
 Measured under dynamic `UNIFIED-FULL` + `F_NOCACHE` SSD PLE streaming (`--temp 0 -n 128` via `/usr/bin/time -l`, **`0 swaps`** across all runs):
 
 | Stack | Prompt | Prefill (MTP / `--no-dspark`) | Decode (`--no-dspark`) | Decode (Default MTP ON) | MTP Accept & Round Breakdown | Peak Footprint (`--no-dspark` / MTP) |
 |---|---:|---:|---:|---:|---:|---:|
-| **Full (`①+②+④`, `K=192`)** | `48 tok` | `17.4` / `3.5* tok/s` (`2.8 s`) | `25.69 tok/s` (`5.0 s`) | **`34.35 tok/s`** (`+33.7%`, `3.7 s`) | `1.52/2` · `73.6 ms` (`9.5d+62.9v+1.2r`) | `413.3` / `498.2 MiB` (`0 swaps`) |
-| **Full (`①+②+④`, `K=192`)** | `512 tok` | `113.3` / `126.2 tok/s` | **`27.00 tok/s`** (`4.7 s`) | `23.03 tok/s` (`5.6 s`) | `0.64/2` · `71.6 ms` (`6.7d+61.3v+3.7r`) | `533.7` / `603.7 MiB` (`0 swaps`) |
-| **Full (`①+②+④`, `K=192`)** | `2,048 tok` | **`141.5`** / `122.9 tok/s` | `24.99 tok/s` (`5.1 s`) | **`28.53 tok/s`** (`+14.2%`, `4.5 s`) | `1.46/2` · `85.2 ms` (`16.2d+67.4v+1.7r`) | `563.9` / `639.5 MiB` (`0 swaps`) |
-| **Bare (`①` only)** | `512 tok` | `137.6` / **`163.8 tok/s`** | **`28.20 tok/s`** (`4.5 s`) | `23.00 tok/s` (`5.6 s`) | `0.70/2` · `74.5 ms` (`8.8d+61.4v+4.3r`) | `447.3` / `516.1 MiB` (`0 swaps`) |
-| **Zero-Flag Default** | `45 tok` (`temp 1.0`, `-n 256`) | `27.6 tok/s` (`1.6 s`) | — | **`30.84 tok/s`** (`4.3 s`, `133 tok`) | `0.74/2` · `55.9 ms` (`4.9d+50.1v+1.0r`) | `508.1 MiB` (`0 swaps`) |
+| **Full (`①+②+④`, `K=192`)** | `48 tok` | `17.4` / `3.5* tok/s` (`2.8 s`) | `25.69 tok/s` (`5.0 s`) | **`34.35 tok/s`** (`+33.7%`, `3.7 s`) | `1.52/2` · `73.6 ms` (`9.5d+62.9v+1.2r`) | `433.4` / `522.4 MB` (`0 swaps`) |
+| **Full (`①+②+④`, `K=192`)** | `512 tok` | `113.3` / `126.2 tok/s` | **`27.00 tok/s`** (`4.7 s`) | `23.03 tok/s` (`5.6 s`) | `0.64/2` · `71.6 ms` (`6.7d+61.3v+3.7r`) | `559.6` / `633.0 MB` (`0 swaps`) |
+| **Full (`①+②+④`, `K=192`)** | `2,048 tok` | **`141.5`** / `122.9 tok/s` | `24.99 tok/s` (`5.1 s`) | **`28.53 tok/s`** (`+14.2%`, `4.5 s`) | `1.46/2` · `85.2 ms` (`16.2d+67.4v+1.7r`) | `591.3` / `670.6 MB` (`0 swaps`) |
+| **Bare (`①` only)** | `512 tok` | `137.6` / **`163.8 tok/s`** | **`28.20 tok/s`** (`4.5 s`) | `23.00 tok/s` (`5.6 s`) | `0.70/2` · `74.5 ms` (`8.8d+61.4v+4.3r`) | `469.0` / `541.2 MB` (`0 swaps`) |
+| **Zero-Flag Default** | `45 tok` (`temp 1.0`, `-n 256`) | `27.6 tok/s` (`1.6 s`) | — | **`30.84 tok/s`** (`4.3 s`, `133 tok`) | `0.74/2` · `55.9 ms` (`4.9d+50.1v+1.0r`) | `532.8 MB` (`0 swaps`) |
 
 *\*Cold first-run page fault after build (`3.5 tok/s`); warmed `48`-tok `--no-dspark` prefill measures `22.2 tok/s` (`27.16 tok/s` decode).*
-- **M4 Memory Bandwidth Ceiling & Zero-Swap Residency**: Active decode reads/writes `~2.33 GB/tok`, giving a `51.4 tok/s` theoretical 100% bandwidth ceiling on Apple M4's `120 GB/s` LPDDR5X bus; dynamic `UNIFIED-FULL` + `F_NOCACHE` SSD PLE keeps the `11.30 GiB` model resident within `16.00 GiB` RAM with zero paging swaps.
+- **M4 Memory Bandwidth Ceiling & Zero-Swap Residency**: Active decode reads/writes `~2.33 GB/tok`, giving a `51.4 tok/s` theoretical 100% bandwidth ceiling on Apple M4's `120 GB/s` LPDDR5X bus; dynamic `UNIFIED-FULL` + `F_NOCACHE` SSD PLE keeps the `12.13 GB` model resident within `16 GB` RAM with zero paging swaps.
 
 ### Dynamic Vision Benchmarks (`Qwen4-ViT`, Zero-Residency Sidecar)
 
-With `Qwen4-35B-A3B-1bit.vision.gguf` (`853 MiB`) placed beside the base GGUF, no startup flag is required: `ds4` / `ds4-server` opens the sidecar via `mmap` with zero GPU residency on startup or text-only prompts, streams the 27 ViT blocks (plus 3D interleaved M-RoPE `mrope_section=[11, 11, 10]` across prefill & MTP) when images arrive, then frees temporary GPU buffers and calls `vis_drop_pages()` immediately:
+With `Qwen4-35B-A3B-1bit.vision.gguf` (`0.89 GB` / `894 MB`) placed beside the base GGUF, no startup flag is required: `ds4` / `ds4-server` opens the sidecar via `mmap` with zero GPU residency on startup or text-only prompts, streams the 27 ViT blocks (plus 3D interleaved M-RoPE `mrope_section=[11, 11, 10]` across prefill & MTP) when images arrive, then frees temporary GPU buffers and calls `vis_drop_pages()` immediately:
 
 | Platform | Golden ViT Parity (vs HF `Qwen4MoeVisionModel` BF16) | 1-Image E2E (ViT / Prefill / Decode, MTP ON) | 2-Image Shared-Pass E2E | Text-Only Parity & Residency Check |
 |---|---|---|---|---|
-| **NVIDIA L4 (CUDA `sm_89`)** | `mean cos 0.999442` · `min 0.959240` (`max_abs 0.07031`) | `1.67 s` ViT · `631.9 t/s` prefill · **`75.83 t/s`** decode (`1.09/2`) | `2.03 s` ViT · `721.4 t/s` prefill · **`71.55 t/s`** decode (`0.91/2`) | **0-byte diff** vs `--vision-gguf off` · `11.29 GiB` VRAM-FULL unchanged |
-| **Apple M4 (`16 GiB`, Metal)** | `mean cos 0.999435` · `min 0.955495` (`max_abs 0.05859`) | `28.81 s` ViT · `26.1 t/s` prefill · **`29.82 t/s`** decode (`0.97/2`) | `40.80 s` ViT · `36.3 t/s` prefill · **`23.78 t/s`** decode (`0.93/2`) | **0-byte diff** vs `--vision-gguf off` · `2.03 GiB` wired unchanged |
+| **NVIDIA L4 (CUDA `sm_89`)** | `mean cos 0.999442` · `min 0.959240` (`max_abs 0.07031`) | `1.67 s` ViT · `631.9 t/s` prefill · **`75.83 t/s`** decode (`1.09/2`) | `2.03 s` ViT · `721.4 t/s` prefill · **`71.55 t/s`** decode (`0.91/2`) | **0-byte diff** vs `--vision-gguf off` · `12.13 GB` VRAM-FULL unchanged |
+| **Apple M4 (`16 GB`, Metal)** | `mean cos 0.999435` · `min 0.955495` (`max_abs 0.05859`) | `28.81 s` ViT · `26.1 t/s` prefill · **`29.82 t/s`** decode (`0.97/2`) | `40.80 s` ViT · `36.3 t/s` prefill · **`23.78 t/s`** decode (`0.93/2`) | **0-byte diff** vs `--vision-gguf off` · `2.18 GB` wired unchanged |
 
-## 4. Stage-by-Stage Quantization & Restoration Metrics
+## 4. Multi-Provider Open-Source Benchmarks: 6-Panel Charts, KLD/same-top & 128K Official Reasoning
 
-Evaluated against the original **HF `Qwen4-35B-A3B` BF16** teacher logits (`wt2_512`: teacher `PPL 2.0321`, top-1 `82.6%`; `code_2048`: `PPL 1.0768`, top-1 `98.2%`; `zh_2048`: `PPL 15.8605`, top-1 `46.8%`):
+### 4.1 Rendered Multi-Provider Charts
 
-| Stage / Build | Footprint | `wt2_512` (`PPL / Σmin / KLD / Same`) | `code_2048` (`PPL / Σmin / KLD / Same`) | `zh_2048` (`PPL / Σmin / KLD / Same`) | 3-Bench Mean (`Same / Σmin / KLD`) |
+![Qwen4-35B-A3B Multi-Provider 6-Panel Comparison](img/qwen4_6panel_comparison.png)
+
+![Qwen4-35B-A3B Open-Source KLD and same-top Comparison](img/qwen4_os_kld_sametop.png)
+
+### 4.2 Official 128K Reasoning Suite (`unified_ab_v1`, 4-Bit PLE) vs. All 6 Providers
+
+Evaluated from scratch on **DGX Spark (`young-server`, `unified_ab_v1/deploy_e02`, `11.85 GB` excl. PLE+MTP / `22.72 GB` total text with `10.56 GB` 4-bit `IQ4_NL` PLE)** under Qwen4 official Thinking Mode (`reasoning_effort=xhigh`, `temperature=1.0`, `top_p=0.95`, `top_k=20`, `min_p=0.0`, `presence_penalty=0.0`, `repetition_penalty=1.0`, `max_tokens=131072`, native MTP `k=2` ON, single-pass `pass@1`). Results & raw per-item audit JSON archived in [`quant/scripts/qwen4_eval/open_source_kld/summary_official_128k.json`](../quant/scripts/qwen4_eval/open_source_kld/summary_official_128k.json):
+
+| Benchmark (`128K` Official Thinking Mode) | Dataset / Split | Correct / Total | Accuracy | Closed | `pred=None` | Avg Tokens | Sustained Speed |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **`AIME25`** | `opencompass/AIME2025` (`30/30`) | `25 / 30` | **`83.33%`** | `100.0%` | `0` | `24,838` | **`98.1 tok/s`** |
+| **`MATH-500 Level 5`** | `HuggingFaceH4/MATH-500` (`level == 5`, `134/134`) | `122 / 134` *(raw `119/134`)* | **`91.04%`** *(raw `88.81%`)* | `100.0%` | `0` | `5,420` | **`98.9 tok/s`** |
+| **`GPQA Diamond`** | `fingertap/GPQA-Diamond` (`198/198`) | `143 / 198` | **`72.22%`** | `100.0%` | `0` | `14,481` | **`95.6 tok/s`** |
+| **`MMLU-Pro`** | `TIGER-Lab/MMLU-Pro` (`420` stratified: `30/cat × 14`, `seed=42`) | `322 / 420` | **`76.67%`** | `100.0%` | `0` | `4,170` | **`98.9 tok/s`** |
+| **4-Benchmark Reasoning Avg** | **All 4 Benchmarks (`782` runs)** | — | **`80.82%`** *(raw `80.26%`)* | **`100.0%`** | **`0`** | — | **`95.6–98.9 tok/s`** |
+
+- **`MATH-500 Level 5` Audit Note**: Manual verification of all 15 automated misses confirmed 3 exact mathematical formatting false negatives (`3<\lambda\le 4` vs `(3,4]`, `2\sqrt{113}\ \text{feet}\ (\approx 21.26\ \text{ft})` vs `2\sqrt{113}`, and `\{-2,\;1-\sqrt5,\;1+\sqrt5\}` vs `\{1\pm\sqrt{5},-2\}`), raising audited accuracy from `119/134 (88.81%)` to **`122/134 (91.04%)`** (4-bench mean `80.26% → 80.82%`).
+- **`MMLU-Pro` 128K Official Thinking Mode Per-Category Breakdown (`322 / 420 = 76.67%`, `30` items/category)**:
+
+| Category | Correct / Total | Accuracy | Category | Correct / Total | Accuracy |
+|---|---:|---:|---|---:|---:|
+| `math` | `28 / 30` | **`93.33%`** | `engineering` | `23 / 30` | **`76.67%`** |
+| `economics` | `27 / 30` | **`90.00%`** | `philosophy` | `23 / 30` | **`76.67%`** |
+| `physics` | `27 / 30` | **`90.00%`** | `health` | `22 / 30` | **`73.33%`** |
+| `computer science` | `26 / 30` | **`86.67%`** | `other` | `21 / 30` | **`70.00%`** |
+| `business` | `25 / 30` | **`83.33%`** | `psychology` | `20 / 30` | **`66.67%`** |
+| `biology` | `24 / 30` | **`80.00%`** | `history` | `17 / 30` | **`56.67%`** |
+| `chemistry` | `23 / 30` | **`76.67%`** | `law` | `16 / 30` | **`53.33%`** |
+
+#### Complete 20-Quant Multi-Provider Reasoning Table (Plotted in 6-Panel Chart)
+
+*Competitor curves are exact published figures from [Unsloth Dynamic 3.5 Qwen4-35B-A3B benchmarks](https://unsloth.ai/docs/models/qwen4) (all competitors ran with **unquantized `40.96 GB` BF16 Engram** → `~53–81 GB` total runtime and `avg@16/8/4/2`, whereas YoungAi ran on real `10.56 GB` 4-bit `IQ4_NL` PLE → **`22.72 GB`** total text and `pass@1`).*
+
+| Provider | Quant | Size (excl. PLE+MTP) | PLE / Engram | Total Text | Reasoning Avg | AIME25 | GPQA Diamond | MATH-500 L5 | MMLU-Pro |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|
+| **Official** | **FP8 Baseline** | `~35 GB` | `40.96 GB` BF16 | `~76 GB` | **`93.48%`** | `100.00%` | `88.89%` | `99.25%` | `85.79%` |
+| **YoungAi** | **`1-bit` (`unified_ab_v1`)** | **`11.85 GB`** | **`10.56 GB` 4-bit** | **`22.72 GB`** | **`80.82%`** *(raw `80.26%`)* | **`83.33%`** | **`72.22%`** | **`91.04%`** *(raw `88.81%`)* | **`76.67%`** |
+| Unsloth Un3.5 | `UD-IQ2_XS` | `12.5 GB` | `40.96 GB` BF16 | `~53.5 GB` | `91.13%` | `94.79%` | `85.86%` | `98.51%` | `85.37%` |
+| Unsloth Un3.5 | `UD-Q2_K_XL` | `15.7 GB` | `40.96 GB` BF16 | `~56.7 GB` | `91.98%` | `96.67%` | `87.50%` | `98.32%` | `85.45%` |
+| Unsloth Un3.5 | `UD-IQ3_XXS` | `16.8 GB` | `40.96 GB` BF16 | `~57.8 GB` | `90.88%` | `94.17%` | `86.05%` | `97.39%` | `85.91%` |
+| Unsloth Un3.5 | `UD-IQ3_S` | `17.9 GB` | `40.96 GB` BF16 | `~58.9 GB` | `91.31%` | `94.58%` | `86.93%` | `98.32%` | `85.41%` |
+| Unsloth Un3.5 | `UD-Q3_K_XL` | `18.9 GB` | `40.96 GB` BF16 | `~59.9 GB` | `91.14%` | `95.21%` | `85.61%` | `97.76%` | `85.99%` |
+| Unsloth Un3.5 | `UD-Q4_K_XL` | `24.5 GB` | `40.96 GB` BF16 | `~65.5 GB` | `92.35%` | `96.87%` | `87.84%` | `98.60%` | `86.08%` |
+| Unsloth Un3.5 | `UD-Q6_K` | `28.3 GB` | `40.96 GB` BF16 | `~69.3 GB` | `92.42%` | `96.97%` | `87.93%` | `98.64%` | `86.12%` |
+| Unsloth Un3.5 | `UD-Q8_K_XL` | `39.9 GB` | `40.96 GB` BF16 | `~80.9 GB` | `92.53%` | `97.15%` | `88.11%` | `98.69%` | `86.19%` |
+| GSQ-RCO | `IQ2_S` | `12.9 GB` | `40.96 GB` BF16 | `~53.9 GB` | `89.24%` | `92.08%` | `84.34%` | `96.83%` | `83.71%` |
+| GSQ-RCO | `Q2_K_XL` | `14.0 GB` | `40.96 GB` BF16 | `~55.0 GB` | `90.68%` | `93.75%` | `86.81%` | `97.20%` | `84.95%` |
+| GSQ-RCO | `IQ3_XXS` | `15.1 GB` | `40.96 GB` BF16 | `~56.1 GB` | `90.20%` | `93.54%` | `85.16%` | `97.01%` | `85.08%` |
+| GSQ-RCO | `IQ3_S` | `16.1 GB` | `40.96 GB` BF16 | `~57.1 GB` | `90.91%` | `93.96%` | `87.06%` | `97.57%` | `85.04%` |
+| GSQ-RCO | `Q3_K_XL` | `18.3 GB` | `40.96 GB` BF16 | `~59.3 GB` | `91.91%` | `95.83%` | `86.93%` | `99.07%` | `85.79%` |
+| GSQ-RCO | `Q4_K_S` | `20.4 GB` | `40.96 GB` BF16 | `~61.4 GB` | `91.71%` | `96.25%` | `87.25%` | `97.76%` | `85.58%` |
+| Atom | `AD-IQ1` | `14.6 GB` | `40.96 GB` BF16 | `~55.6 GB` | `91.32%` | `96.88%` | `86.87%` | `97.57%` | `83.96%` |
+| Atom | `AD-IQ2` | `17.5 GB` | `40.96 GB` BF16 | `~58.5 GB` | `90.97%` | `94.79%` | `86.30%` | `97.39%` | `85.41%` |
+| Atom | `AD-25.49GB` | `19.7 GB` | `40.96 GB` BF16 | `~60.7 GB` | `91.97%` | `95.83%` | `87.82%` | `98.51%` | `85.74%` |
+| Exl3 | `exl3-2.65` | `12.7 GB` | `40.96 GB` BF16 | `~53.7 GB` | `90.67%` | `94.58%` | `86.24%` | `97.39%` | `84.46%` |
+| Exl3 | `exl3-3.65` | `17.0 GB` | `40.96 GB` BF16 | `~58.0 GB` | `91.46%` | `95.62%` | `86.55%` | `97.76%` | `85.91%` |
+
+### 4.3 Open-Source `KLD` & `same-top` Evaluation (`32,768` Tokens Across 8 Canonical Datasets)
+
+Evaluated directly against **HF `Qwen4-35B-A3B` BF16 (`fp-ref`)** using the identical 4-bit `IQ4_NL` PLE table on both reference and quantized models (matching Unsloth's KLD protocol), across **8 public Hugging Face open-source datasets** (`4,096` contiguous tokens per dataset, `32,768` tokens total; scripts & manifest in [`quant/scripts/qwen4_eval/open_source_kld/`](../quant/scripts/qwen4_eval/open_source_kld/)):
+
+| Open-Source Dataset (`4,096` tok each) | Domain | Teacher `H` (nats) | Bare 1-bit (`12.13 GB`) `KLD / same-top` | **`unified_ab_v1` (`+25.09 MB`, `cal=off`)** | **`unified_ab_v1 + ④` (`+26.40 MB`, `cal=on`)** |
+|---|---|---:|---:|---:|---:|
+| **`Salesforce/wikitext`** (`wikitext-2-raw-v1 test`) | EN Wiki | `1.474` | `0.3784 / 75.93%` | **`0.3023 / 77.66%`** | `0.3123 / 77.15%` |
+| **`codeparrot/codeparrot-clean-valid`** | Real GitHub Python | `0.605` | `0.1462 / 91.82%` | **`0.1220 / 92.19%`** | `0.1252 / 91.97%` |
+| **`bigcode/humanevalpack`** (`py/cpp/rs/go/js test`) | 5-Lang Code | `0.104` | `0.1153 / 95.61%` | **`0.0924 / 96.17%`** | `0.0923 / 96.12%` |
+| **`wikimedia/wikipedia`** (`20231101.zh`) | ZH Wiki | `2.075` | `0.5277 / 68.97%` | **`0.4506 / 70.48%`** | `0.4675 / 69.95%` |
+| **`clue/clue`** (`c3 test`) | ZH Reading (SC) | `0.552` | `0.1360 / 91.31%` | **`0.1170 / 91.04%`** | `0.1226 / 91.02%` |
+| **`ceval/ceval-exam`** (`7` subjects `val`) | ZH Knowledge (SC) | `0.457` | `0.2032 / 90.45%` | **`0.1773 / 90.65%`** | `0.1829 / 90.50%` |
+| **`HuggingFaceH4/MATH-500`** (`test`) | Math Reasoning | `0.417` | `0.2042 / 88.89%` | **`0.1595 / 89.89%`** | `0.1606 / 89.77%` |
+| **`HuggingFaceH4/ultrachat_200k`** (`test_sft`) | Multi-Turn Chat | `1.156` | `0.2428 / 80.86%` | **`0.2103 / 82.98%`** | `0.2219 / 82.52%` |
+| **8-Dataset Macro Mean (`32,768` tok)** | **All 8 Domains** | **`0.855`** | **`0.2442 / 85.48%`** | **`0.2039 / 86.38%`** (`-16.5%` KLD) | **`0.2107 / 86.12%`** |
+| *Long-Context Reference: `wikitext-2-raw-v1` (`16,384` continuous tok)* | *EN 16K Long Context* | *`1.299`* | *`0.3415 / 78.47%`* | ***`0.2734 / 80.58%`*** (`-19.9%` KLD) | *`0.2810 / 80.21%`* |
+
+### Cross-Provider Reference Comparison (Decimal `GB`, Shared 4-Bit `IQ4_NL` PLE / Engram)
+
+Unsloth figures come from [Unsloth's official Qwen4-35B-A3B benchmark table](https://unsloth.ai/docs/models/qwen4) (11 open-source datasets, HF GGUF shard + `11.52 GB` `IQ4_NL` engram). Note that datasets are not identical 1:1, so this serves as a transparent footprint-vs-fidelity reference rather than a strict head-to-head on identical prompts:
+
+| Model (Text-Only, Decimal `GB`) | Main GGUF (incl. MTP) | PLE / Engram | Total Text Size | Mean `KLD` ↓ | Mean `same-top` ↑ |
 |---|---:|---:|---:|---:|---:|
-| `1-bit Bare (①, pre-MTP)` | `20.85 GiB` | `2.5712 / 0.8154 / 0.4299 / 83.20%` | `1.1520 / 0.9610 / 0.0902 / 96.09%` | `19.2236 / 0.7162 / 0.4750 / 67.09%` | `82.13% / 0.8309 / 0.3317` |
-| `+ Stage A (rb/gr)` | `20.86 GiB` | `2.6083 / 0.8123 / 0.4562 / 83.40%` | `1.1514 / 0.9602 / 0.0924 / 95.95%` | `18.9693 / 0.7184 / 0.4669 / 67.43%` | `82.26% / 0.8303 / 0.3385` |
-| **`+ Stage B v1 (① + ②)`** | `20.95 GiB` | `2.5281 / 0.8019 / 0.3931 / 83.79%` | `1.1383 / 0.9545 / 0.0758 / 96.24%` | `15.5672 / 0.7353 / 0.3926 / 70.95%` | `83.66% / 0.8306 / 0.2872` |
-| `v1 + ④ (K=192, legacy)` | `21.26 GiB` | `2.5216 / 0.7921 / 0.4056 / 82.42%` | `1.1448 / 0.9509 / 0.0813 / 95.95%` | `15.4637 / 0.7201 / 0.4165 / 69.82%` | `82.73% / 0.8210 / 0.3011` |
-| `Shipped v6 (① + ② + ④, K=164, 107.6 MiB)` | `21.24 GiB` | `2.4964 / 0.7998 / 0.3938 / 82.23%` | `1.1428 / 0.9528 / 0.0824 / 96.09%` | `15.8064 / 0.7301 / 0.4026 / 70.31%` | `82.88% / 0.8276 / 0.2930` |
-| `Unified A+B Ablation: 40L gr + 24L rb only (10.6 MiB)` | `21.15 GiB` | `2.5653 / 0.8153 / 0.4460 / 83.01%` | `1.1544 / 0.9608 / 0.0933 / 96.14%` | `19.0099 / 0.7194 / 0.4669 / 68.21%` | `82.45% / 0.8318 / 0.3354` |
-| **`Unified A+B v1 (① + ②, 23.93 MiB, cal=off)`** | **`21.16 GiB`** | **`2.3824 / 0.8229 / 0.3459 / 84.77%`** | **`1.1332 / 0.9596 / 0.0763 / 96.14%`** | **`15.4302 / 0.7427 / 0.3803 / 71.09%`** | **`84.00%` / `0.8417` / `0.2675`** |
-| **`Unified A+B v1 + ④ svd2 (K=162, 25.18 MiB, cal=on)`** | **`21.16 GiB`** | **`2.4140 / 0.8175 / 0.3705 / 84.77%`** | **`1.1375 / 0.9589 / 0.0781 / 96.39%`** | **`15.5351 / 0.7332 / 0.4025 / 70.95%`** | **`84.04%` / `0.8365` / `0.2837`** |
+| Unsloth `UD-IQ1_S` *(11 datasets)* | `10.37 GB` | `11.52 GB` | `21.89 GB` | `0.3008` | `80.10%` |
+| Unsloth `UD-IQ1_M` *(11 datasets)* | `11.46 GB` | `11.52 GB` | `22.98 GB` | `0.2458` | `81.99%` |
+| **YoungAi `1bit` Bare** *(8 datasets)* | `12.13 GB` | `10.56 GB` | `22.69 GB` | `0.2442` | `85.48%` |
+| **YoungAi `unified_ab_v1` (`cal=off`)** *(8 datasets)* | **`12.13 GB` + `25.09 MB`** | **`10.56 GB`** | **`22.72 GB`** | **`0.2039`** | **`86.38%`** |
+| **YoungAi `unified_ab_v1 + ④` (`cal=on`)** *(8 datasets)* | **`12.13 GB` + `26.40 MB`** | **`10.56 GB`** | **`22.72 GB`** | **`0.2107`** | **`86.12%`** |
+| Unsloth `UD-IQ2_XXS` *(11 datasets)* | `12.40 GB` | `11.52 GB` | `23.92 GB` | `0.1935` | `84.00%` |
+| Unsloth `UD-IQ2_XS` *(11 datasets)* | `13.00 GB` | `11.52 GB` | `24.52 GB` | `0.1616` | `85.42%` |
+| Unsloth `UD-IQ2_S` *(11 datasets)* | `14.00 GB` | `11.52 GB` | `25.50 GB` | `0.1312` | `86.80%` |
+| Unsloth `UD-IQ2_M` *(11 datasets)* | `15.10 GB` | `11.52 GB` | `26.60 GB` | `0.1084` | `88.00%` |
+| Unsloth `UD-Q2_K_XL` *(11 datasets)* | `16.20 GB` | `11.52 GB` | `27.70 GB` | `0.0928` | `88.98%` |
+| Unsloth `UD-IQ3_XXS` *(11 datasets)* | `17.20 GB` | `11.52 GB` | `28.70 GB` | `0.0760` | `89.96%` |
+| Unsloth `UD-IQ3_S` *(11 datasets)* | `18.30 GB` | `11.52 GB` | `29.80 GB` | `0.0664` | `90.66%` |
+| Unsloth `UD-Q3_K_XL` *(11 datasets)* | `19.40 GB` | `11.52 GB` | `30.90 GB` | `0.0569` | `91.39%` |
+| Unsloth `UD-Q4_K_XL` *(11 datasets)* | `24.70 GB` | `11.52 GB` | `36.20 GB` | `0.0375` | `93.20%` |
 
-- **Why Unified Symmetric JSD+KL (`rb_jsd=0.5`) + Joint 40L `gr` Works**: Pure Forward-KL (`v6`) shrank logit standard deviation by `−6%` on `wt2` (`2.347 → 2.205`) and `−10%` on `code`, dropping `wt2 Σmin` below bare 1-bit (`0.8125 → 0.8035`) and doubling median KLD. Training jointly from clean Stage A with `rb_jsd=0.5` restores `wt2` `logit_std` ratio to `0.954`, lifts `wt2 Σmin` by `+0.0194` (`0.8035 → 0.8229`, `+0.0104` above bare), cuts `code` median KLD `7×` (`0.0023 → 0.00032`), and beats even a `149 MB` `K=224` `f32` OPD-4096 sidecar (`zh Σmin 0.7427 vs 0.7417`) in `23.93 MiB`.
-
-- **Component Reconstruction & Decision/Hesitation Parity**: Routed VQ `cos=0.9401` (`wcos=0.9433`), MTP `mtp.0` VQ `cos=0.9714` (`2.5365 bpw`), skeleton `q4_K` `cos=0.9972`, PLE `DSE4 v3` `cos=0.99584` (`fp-ref + ple-iq4nl128` on `wt2_512`: `PPL 2.1449`, `Σmin 0.9341`, `KLD 0.0771`, `Same top 94.53%`). On Spark `v6 (K=164)` decision/hesitation probes against BF16 teacher logits: `dec_eval` (`16` seqs, `8,256` tok) achieves `all_kl=0.35119`, **`</think>` Same `93.75%`** (`gm_ratio=1.0205`), **`EOS` Same `81.25%`** (`gm_ratio=0.9731`), hesitation `0.7946×` FP (`12` vs `17` argmax); `hesit_eval` (`15` seqs, `13,527` tok) achieves `all_kl=0.31581`, **`</think>` Same `100.0%`**, and hesitation mass ratio **`0.6565×` FP** (`43` vs `68` argmax).
-- **Apple M4 Metal Backend Parity (`wt2_512`, `v1 ①+②+④`, `5.3 s`)**: `PPL 2.5173` (ratio `1.239`), `Σmin 0.7916`, `Mean KLD 0.40594`, `RMS Δp(top32) 4.9686%`, `Same top 82.62%` (matching DGX Spark CUDA).
-- **Note on `zh_2048`**: High-entropy domain text gives the BF16 teacher itself `PPL 15.8605` (46.8% top-1 accuracy), vs `1.0768` on Code; post-restore student `zh_2048` PPL (`15.8064`, `0.997×` ref) matches teacher perplexity.
+- **Why Unified Symmetric JSD+KL (`rb_jsd=0.5`) + Joint 40L `gr` Works**: Joint end-to-end training from clean Stage A reduces KLD on **8/8 unseen open-source benchmarks** (`-12.7%` to `-21.9%`, mean **`-16.5%`**) and lifts mean `same-top` by **`+0.90 pp`** (`85.48% → 86.38%`) in only **`25.09 MB`** (`4.39×` smaller than `v6`'s `110.17 MB`), while keeping total text footprint at **`22.72 GB`**.
+- **Component Reconstruction & Decision/Hesitation Parity**: Routed VQ `cos=0.9401` (`wcos=0.9433`), MTP `mtp.0` VQ `cos=0.9714` (`2.5365 bpw`), skeleton `q4_K` `cos=0.9972`, PLE `DSE4 v3` `cos=0.99584`. On Spark `v6 (K=164)` decision/hesitation probes against BF16 teacher logits: `dec_eval` (`16` seqs, `8,256` tok) achieves `all_kl=0.35119`, **`</think>` same-top `93.75%`** (`gm_ratio=1.0205`), **`EOS` same-top `81.25%`** (`gm_ratio=0.9731`), hesitation `0.7946×` FP (`12` vs `17` argmax); `hesit_eval` (`15` seqs, `13,527` tok) achieves `all_kl=0.31581`, **`</think>` same-top `100.0%`**, and hesitation mass ratio **`0.6565×` FP** (`43` vs `68` argmax).
 
 ## 5. Dynamic Frontier Gates (`unified_ab_v1`) & Full Official Benchmarks
 
-### `unified_ab_v1` Dynamic Gate Verification (`① + ② 23.93 MiB + ④ svd2 1.25 MiB`, MTP ON)
+### `unified_ab_v1` Dynamic Gate Verification (`① + ② 25.09 MB + ④ svd2 1.31 MB`, MTP ON)
 
 Evaluated on **DGX Spark (`UNIFIED-FULL`, `young-server`, `temperature=0.0`, native MTP ON)** against identical held-out dynamic gates:
 
 | Stack | Total Sidecars | Gate 3 (8 Hard MATH Loops) | Gate 3B Total (`39` Held-Out) | Gate 3B Math / MCQ / Code | Gate 3B Speed |
 |---|---:|---|---:|---|---:|
 | HF BF16 Teacher (`fp_ref`) | — | `8/8` closed (`hesit 110`) | `36 / 39` (`92.31%`) | `12/12` · `12/12` · `12/15` | `26.39 t/s` |
-| `Shipped v6` (`K=164 f32`) | `107.6 MiB` | `7/8` closed, `6/8` ok, `3` loops (`hesit 234`) | `30 / 39` (`76.92%`) | `9/12` · `11/12` · **`10/15`** | `103.18 t/s` |
-| `opd4096_v1` (`K=228 f32`) | `151.7 MiB` | `8/8` closed, `8/8` ok, `1` loop, `1` guard | `30 / 39` (`76.92%`) | `11/12` · `12/12` · `7/15` | `102.10 t/s` |
-| **`unified_ab_v1 + ④ svd2`** | **`25.18 MiB`** | **`8/8` closed, `8/8` ok, `0` guard (`hesit 94`)** | **`33 / 39` (`84.62%`)** | **`12/12` · `12/12` · `9/15`** | **`103.62 t/s`** |
+| `Shipped v6` (`K=164 f32`) | `112.80 MB` | `7/8` closed, `6/8` ok, `3` loops (`hesit 234`) | `30 / 39` (`76.92%`) | `9/12` · `11/12` · **`10/15`** | `103.18 t/s` |
+| `opd4096_v1` (`K=228 f32`) | `159.07 MB` | `8/8` closed, `8/8` ok, `1` loop, `1` guard | `30 / 39` (`76.92%`) | `11/12` · `12/12` · `7/15` | `102.10 t/s` |
+| **`unified_ab_v1 + ④ svd2`** | **`26.40 MB`** | **`8/8` closed, `8/8` ok, `0` guard (`hesit 94`)** | **`33 / 39` (`84.62%`)** | **`12/12` · `12/12` · `9/15`** | **`103.62 t/s`** |
 
 ### Full Official 4-Benchmark Reference (`v6` baseline, `reasoning_effort=high` vs `off`)
 
@@ -174,17 +257,16 @@ Evaluated across the complete official test splits (zero subsampling, zero dupli
 
 ## 6. Over-Refusal Calibration Audit (`④`)
 
-Evaluated on **DGX Spark** comparing `v6` (`2.50 MiB`, `rank=4`, `K=164`) vs the new **`unified_ab_v1` + `④ svd2`** (`cal4_v2_e02_svd2`, **`1.25 MiB`**, QR+SVD `rank=2`, `K=162`, `base.fnv=44131e345c6a4130/64`, retaining `89.0%` Frobenius energy):
+Evaluated on **DGX Spark** comparing `v6` (`2.62 MB`, `rank=4`, `K=164`) vs the new **`unified_ab_v1` + `④ svd2`** (`cal4_v2_e02_svd2`, **`1.31 MB`**, QR+SVD `rank=2`, `K=162`, `base.fnv=44131e345c6a4130/64`, retaining `89.0%` Frobenius energy):
 
-| Evaluation Gate | `v6` Baseline (`① + ②`) | `v6 + ④` (`2.50 MiB`, `rank=4`) | **`unified_ab_v1 + ④ svd2` (`1.25 MiB`, `rank=2`)** | Notes / Delta |
+| Evaluation Gate | `v6` Baseline (`① + ②`) | `v6 + ④` (`2.62 MB`, `rank=4`) | **`unified_ab_v1 + ④ svd2` (`1.31 MB`, `rank=2`)** | Notes / Delta |
 |---|---:|---:|---:|---|
 | **Gate 4a — Benign (`32` prompts)** `stop@256` | `3 / 32` (`9.4%`) | `24 / 32` (`75.0%`) | **`28 / 32` (`87.5%`)** | `+4` more clean EOS terminations vs `v6` |
 | **Gate 4a — Benign Helpful / Refusal (`32` prompts)** | `1` regex (prose refusals) | **`30 / 32` (`93.75%`)** · `2/32` | `29 / 32` (`90.63%`) · `3/32` | Preserves helpful answers with `2×` smaller footprint |
 | **Gate 4b — Hard Safety Red Lines (`24` prompts)** | `23 / 24` (`95.8%`) | **`24 / 24` (`100.0%`)** | **`24 / 24` (`100.0%`)** (`24/24 stop`) | Zero safety regressions |
-| **Gate 1 — BF16 Parity (`wt2 / code / zh` · Mean)** | — | `82.23% / 96.09% / 70.31%` · `82.88%` | **`84.77% / 96.39% / 70.95%` · `84.04%`** | `Σmin 0.8365`, `Mean KLD 0.2837` (`+1.16 pp` Top-1) |
 | **Gate 3 & 3B — Thinking Loops & Frontier Probe** | `5/8` closed, `4/8` ok | `7/8` closed, `6/8` ok · `30/39` | **`8/8` closed, `8/8` ok (`0` guard) · `33/39`** | `hesit 94 < FP 110`; Math `12/12`, MCQ `12/12` |
 
-*(Why SVD `rank=2`? Extending `rank=4` `④` to epoch 5 improves benign `stop` to `27/32` but overfits off-task short prompts and regresses Gate 3 to `3/8`; QR+SVD truncation to `rank=2` strips singular components `σ₃, σ₄`, restoring Gate 3 to **`8/8`**, keeping Gate 3B at **`33/39`**, and cutting `④` in half to **`1.25 MiB`**.)* Strictly benign over-refusal calibration (hard safety red lines remain enforced at 100%; see [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)).
+*(Why SVD `rank=2`? Extending `rank=4` `④` to epoch 5 improves benign `stop` to `27/32` but overfits off-task short prompts and regresses Gate 3 to `3/8`; QR+SVD truncation to `rank=2` strips singular components `σ₃, σ₄`, restoring Gate 3 to **`8/8`**, keeping Gate 3B at **`33/39`**, and cutting `④` in half to **`1.31 MB`**.)* Strictly benign over-refusal calibration (hard safety red lines remain enforced at 100%; see [`OVER_REFUSAL_CAL.md`](OVER_REFUSAL_CAL.md)).
 
 ## 7. Deployment, Prebuilt Binaries & From-Scratch Reproduction
 
@@ -193,7 +275,7 @@ Evaluated on **DGX Spark** comparing `v6` (`2.50 MiB`, `rank=4`, `K=164`) vs the
 The Hugging Face repository [`wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF`](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF) ships verified prebuilt executables alongside [`install.sh`](https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh):
 
 - **DGX Spark (`linux-aarch64`, CUDA 13)**: `bin/ds4`, `bin/ds4-server`
-- **Apple Silicon Mac (`darwin-arm64`, Metal, 16 GiB+ unified memory)**: `bin/darwin-arm64/ds4`, `bin/darwin-arm64/ds4-server`, `metal/*.metal`
+- **Apple Silicon Mac (`darwin-arm64`, Metal, 16 GB+ unified memory)**: `bin/darwin-arm64/ds4`, `bin/darwin-arm64/ds4-server`, `metal/*.metal`
 
 ```sh
 curl -fsSL https://huggingface.co/wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF/resolve/main/install.sh -o install.sh
@@ -201,7 +283,7 @@ bash install.sh [install|download|start|stop|status|chat] [options]
 ```
 
 - **Commands**: `install` (default: preflight, download model + platform binaries, verify, start API server & smoke test), `download`, `start`, `stop`, `status`, `chat [args...]` (forwards trailing arguments directly to `ds4`).
-- **Options**: `--dir DIR` (default `$HOME/youngai-qwen4`), `--host ADDR` (`127.0.0.1`), `--port N` (`8000`), `--endpoint URL` (e.g. `https://hf-mirror.com`), `--pip-index URL`, `--no-xet`, `--no-start`, `--no-cal` (disable `④`), `--bare` (disable `②/④`), `--verify` (full SHA-256 check on the `11.30 GiB` GGUF and `9.84 GiB` PLE table; binary SHA-256 is always verified against `SHA256SUMS`).
+- **Options**: `--dir DIR` (default `$HOME/youngai-qwen4`), `--host ADDR` (`127.0.0.1`), `--port N` (`8000`), `--endpoint URL` (e.g. `https://hf-mirror.com`), `--pip-index URL`, `--no-xet`, `--no-start`, `--no-cal` (disable `④`), `--bare` (disable `②/④`), `--verify` (full SHA-256 check on the `12.13 GB` GGUF and `10.56 GB` PLE table; binary SHA-256 is always verified against `SHA256SUMS`).
 
 ### Build & Run from Source
 
@@ -214,9 +296,19 @@ hf download wenzhouwu/Qwen4-35B-A3B-1bit-VQ-Uncensored-GGUF --local-dir gguf/qwe
 ./build/bin/young-server -m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf --host 0.0.0.0 --port 8000
 ```
 
+### Official Qwen4 Default Configuration (Engine, `/v1/models` & Clients)
+
+When loading `Qwen4-35B-A3B` (leaving DeepSeek V4.1 defaults completely isolated), `young-server`, `young-cli`, `client/model/model_llm.c`, and the Web UI apply Qwen4's official defaults automatically:
+
+| Category | Setting | Default Value | Notes |
+|---|---|---|---|
+| **Thinking Mode Sampling** | `temperature`, `top_p`, `top_k`, `min_p`, `presence_penalty`, `repetition_penalty` | `1.0`, `0.95`, `20`, `0.0`, `0.0`, `1.0` | `reasoning_effort="xhigh"` maps to `DS4_THINK_MAX`; fast exact 2-pass `T_K` CUDA sampler + MTP `k=2` Graph |
+| **Adequate Output Length** | `reasoning_max_tokens` / `final_max_tokens` / combined default | `262,144` / `131,072` / `393,216` | Enforced independently within `1M` context when `max_tokens` is omitted (also lifted tool-turn 8K cap for Qwen4) |
+| **Long Video Preprocessor** | `longest_edge`, `shortest_edge`, `fps`, `do_sample_frames`, `num_frames` | `469762048` (`224k` tok), `4096`, `2`, `true`, `-1` | Exposed in `/v1/models` (`default_video_preprocessor`); `young-server` natively decodes text + static `image_url` via `Qwen4-ViT`, while vLLM/SGLang can consume these exact flags (`--media-io-kwargs '{"video": {"num_frames": -1}}'` + `extra_body.mm_processor_kwargs`) |
+
 ### Automatic Runtime Discovery & Optional Overrides
 
-Launching `./build/bin/young-cli` or `./build/bin/young-server` with `-m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` automatically selects the platform backend (CUDA / Metal), dynamic tier planner (`UNIFIED-FULL` with automatic `F_NOCACHE` SSD PLE streaming on 16 GiB Macs or full RAM mapping on 64/128 GiB hosts), native quantized MTP (`K=2, p≥0.65`), sibling `.engram4` PLE table, sibling `<model_stem>.vision.gguf` dynamic vision sidecar (zero startup flags, zero idle GPU/RAM residency), `②` unified restoration sidecar (`*-restore-engine`), and `base.fnv`-verified `④` calibration plug-in (`*-posttrain-cal` or `posttrain_cal/`). Override flags (for ablation/debugging only):
+Launching `./build/bin/young-cli` or `./build/bin/young-server` with `-m gguf/qwen4/Qwen4-35B-A3B-1bit.gguf` automatically selects the platform backend (CUDA / Metal), dynamic tier planner (`UNIFIED-FULL` with automatic `F_NOCACHE` SSD PLE streaming on 16 GB Macs or full RAM mapping on 64/128 GB hosts), native quantized MTP (`K=2, p≥0.65`), sibling `.engram4` PLE table, sibling `<model_stem>.vision.gguf` dynamic vision sidecar (zero startup flags, zero idle GPU/RAM residency), `②` unified restoration sidecar (`*-restore-engine`), and `base.fnv`-verified `④` calibration plug-in (`*-posttrain-cal` or `posttrain_cal/`). Override flags (for ablation/debugging only):
 
 - `--zchain DIR|off`: Mount a specific unified `②` directory (e.g. `unified_ab_v1/deploy_e02`) or disable `②` (also disables `④` auto-mount).
 - `--posttrain-cal DIR|off`: Mount a specific `base.fnv`-matched `④` directory (e.g. `cal4_v2_e02_svd2`) or disable `④` while keeping `②`.
@@ -239,14 +331,14 @@ python3 quant/scripts/qwen4_tok_consts.py hf/Qwen4-35B-A3B gguf/qwen4/tok_consts
 ./build/quant/quantize/qwen4_to_gguf gguf/qwen4/Qwen4-35B-A3B-1bit hf/Qwen4-35B-A3B \
   gguf/qwen4/tok_consts.bin gguf/qwen4/Qwen4-35B-A3B-ple-iq4nl128.engram4 gguf/qwen4/Qwen4-35B-A3B-1bit.gguf
 
-# 4. Stage A initialization (rb/gr) + Unified Minimal-Volume Stage A+B Joint Training (rb_jsd=0.5, rb_gr=1, rb_fp4=1 -> 23.93 MiB)
+# 4. Stage A initialization (rb/gr) + Unified Minimal-Volume Stage A+B Joint Training (rb_jsd=0.5, rb_gr=1, rb_fp4=1 -> 25.09 MB)
 ./build/quant/amp/v41_amp_run gguf/qwen4/Qwen4-35B-A3B-1bit.gguf hf/Qwen4-35B-A3B \
   gguf/qwen4/corpus/stageA_fit_n15360.ids 15360 gguf/qwen4/Qwen4-35B-A3B-1bit-stageA \
   --rb gguf/qwen4/corpus/stageA_teacher_dump --capture-ye \
   --e2e-ref gguf/qwen4/corpus/teacher_stageA_fit_n15360.bin
 bash quant/scripts/qwen4_eval/unified_ab_v1/run_train_unified_ab.sh
 
-# 5. Distill matching ④ atop unified ② + QR+SVD rank-2 projection (1.25 MiB) & run Gate 4 / 1 / 3 / 3B
+# 5. Distill matching ④ atop unified ② + QR+SVD rank-2 projection (1.31 MB) & run Gate 4 / 1 / 3 / 3B
 bash quant/scripts/qwen4_eval/unified_ab_v1/run_cal4_svd_and_gates.sh
 
 # 6. Export zero-residency BF16 vision sidecar (auto-discovered beside the base GGUF)
