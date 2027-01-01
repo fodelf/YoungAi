@@ -19,7 +19,7 @@ void qwen4_act_cache_free(ds4_qwen4_act_cache **p) {
     if (!ac) return;
     for (uint32_t il = 0; il < DS4_MAX_LAYER; il++) {
         ds4_gpu_tensor **pl[] = {
-            &ac->sub[il], &ac->y[il], &ac->rw[il],
+            &ac->sub[il], &ac->attn_o[il], &ac->y[il], &ac->rw[il],
             &ac->sh_g[il], &ac->sh_u[il], &ac->sh_s[il], &ac->sh_o[il],
             &ac->gdn_qkv[il], &ac->gdn_z[il], &ac->gdn_a[il], &ac->gdn_b[il],
             &ac->qsa_qg[il], &ac->qsa_k[il], &ac->qsa_v[il],
@@ -46,7 +46,7 @@ void qwen4_act_cache_try_alloc(const pt_cfg *c, pt_run *r) {
     uint64_t b_base = 0, b_qsa = 0, b_vq = 0, b_gdn = 0;
     for (uint32_t il = c->layer_lo; il <= c->layer_hi; il++) {
         const int full = (((int)il + 1) % qc->full_interval == 0);
-        b_base += n * (E * 2u + E * 4u + K * 4u + SFF * 4u + 2u + E * 2u);
+        b_base += n * (E * 2u + 4096u * 2u + E * 4u + K * 4u + SFF * 4u + 2u + E * 2u);
         b_base += full ? n * ((8192u + 512u + 512u) * 2u) : n * ((8192u + 4096u + 32u + 32u) * 2u);
         b_vq += npair * (MID * 4u + E * 2u + 8u) + max_it * 16u + 8u;
         if (full) b_qsa += n * (16u * 4u + 4096u * 2u);
@@ -65,8 +65,9 @@ void qwen4_act_cache_try_alloc(const pt_cfg *c, pt_run *r) {
     ac->layer_hi = c->layer_hi;
     bool ok = true;
     for (uint32_t il = c->layer_lo; il <= c->layer_hi && ok; il++) {
-        ac->sub[il]  = v41_alloc(n * E * 2u, &ok);
-        ac->y[il]    = v41_alloc(n * E * 4u, &ok);
+        ac->sub[il]    = v41_alloc(n * E * 2u, &ok);
+        ac->attn_o[il] = v41_alloc(n * 4096u * 2u, &ok);
+        ac->y[il]      = v41_alloc(n * E * 4u, &ok);
         ac->rw[il]   = v41_alloc(n * K * 4u, &ok);
         ac->sh_g[il] = v41_alloc(n * SFF * 2u, &ok);
         ac->sh_u[il] = v41_alloc(n * SFF * 2u, &ok);
@@ -148,7 +149,8 @@ bool qwen4_act_cache_save_attn(const ds4_v41_state *st, uint32_t il, int is_full
     if (!ac || il < ac->layer_lo || il > ac->layer_hi) return true;
     const ds4_qwen4_state *q = st->q4;
     const uint64_t n = st->n, E = DS4_N_EMBD;
-    if (!ds4_gpu_bwd_pack_bf16_tensor(ac->sub[il], q->sub, n * E)) return false;
+    if (!ds4_gpu_bwd_pack_bf16_tensor(ac->sub[il], q->sub, n * E) ||
+        !ds4_gpu_bwd_pack_bf16_tensor(ac->attn_o[il], is_full ? q->qsa_o : q->gdn_o, n * 4096u)) return false;
     if (!is_full) {
         return ds4_gpu_bwd_pack_bf16_tensor(ac->gdn_qkv[il], q->gdn_qkv, n * 8192u) &&
                ds4_gpu_bwd_pack_bf16_tensor(ac->gdn_z[il], q->gdn_z, n * 4096u) &&
@@ -301,7 +303,8 @@ static bool q4_pack_gdn_layer(const ds4_model *m, pt_run *r, const ds4_qwen4_lay
         q4_free_vec(v, 6);
         c0 += ncs;
     }
-    return ok && qwen4_proj(q->sub, m, ql->ssm_out, q->gdn_o, R, 1);
+    return ok && qwen4_proj(q->sub, m, ql->ssm_out, q->gdn_o, R, 1) &&
+           ds4_gpu_qwen4_attn_amp_apply_tensor(q->sub, q->gdn_o, il, R, 4096u, DS4_N_EMBD, 1);
 }
 
 static bool q4_pack_attn_layer(const ds4_model *m, pt_run *r, const ds4_qwen4_layer_weights *ql, uint32_t il) {
@@ -366,7 +369,8 @@ static bool q4_pack_attn_layer(const ds4_model *m, pt_run *r, const ds4_qwen4_la
         }
         q4_free_vec(v, 12);
     }
-    return ok && qwen4_proj(q->sub, m, ql->o, q->qsa_o, R, 1);
+    return ok && qwen4_proj(q->sub, m, ql->o, q->qsa_o, R, 1) &&
+           ds4_gpu_qwen4_attn_amp_apply_tensor(q->sub, q->qsa_o, il, R, 4096u, DS4_N_EMBD, 1);
 }
 
 static bool q4_pack_forward(ds4_engine *e, pt_run *r, const pt_sample *const *ss, int save_act) {
@@ -418,6 +422,7 @@ static bool q4_pack_forward(ds4_engine *e, pt_run *r, const pt_sample *const *ss
     if (ok && r->save.save_act && !r->save.replay && r->save.q4c) r->save.q4c->valid_n = R;
     r->save.save_act = 0;
     if (ok) ok = qwen4_hc_pre_fwd(m, B, qw->out_hc_norm, qw->out_hc_w_down, qw->out_hc_w_up, NULL, NULL) &&
+                 ds4_gpu_qwen4_exit_amp_apply_tensor(B->xn, R, E, 1) &&
                  qwen4_proj(B->logits, m, w->output, B->xn, R, 0);
     if (ok) B->last_logit_row = R - 1u;
     return ok;

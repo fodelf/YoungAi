@@ -151,7 +151,8 @@ static int *rows_spec_parse(const char *spec, int ntok, int *out_n); /* v41_sft_
 static int calib_dump(ds4_engine *e, const int *ids, int ntok, const char *dir, int nl, int no_engram, int D, int n_expert,
                       const char *gguf, const char *ids_path);   /* v41_calib_dump.inc.c(量化校准取料, --dump-calib) */
 int v41_q4_dump_x(ds4_engine *e, const int *ids, int ntok, const char *dump_dir, const char *out_logits, int no_engram);
-int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path, uint32_t K, int no_engram);
+int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path, uint32_t K,
+                     const char *rtk_out_path, uint32_t rtk_k, int no_engram);
 
 
 /* 一趟取料前向: 挂目录现状, 钩子只认第 il 层, 收齐 ntok 行即停。 */
@@ -177,8 +178,8 @@ int main(int argc, char **argv) {
     c.out_dir = out;
     int mem_mb = 0, cache_mb = 0, no_engram = 0, nlayers = 40, only_layer = -1, dump_calib = 0;
     const char *fit_spec = NULL, *val_spec = NULL, *e2e_ref = NULL;
-    const char *engram_dir = NULL, *dump_x = NULL, *out_logits = NULL, *ptf1_seqs = NULL, *ptf1_out = NULL;
-    uint32_t ptf1_k = 64;
+    const char *engram_dir = NULL, *dump_x = NULL, *out_logits = NULL, *ptf1_seqs = NULL, *ptf1_out = NULL, *rtk1_out = NULL;
+    uint32_t ptf1_k = 64, rtk1_k = 16;
     c.eta_rel = 0.10f;
     /* 网格默认值: τ=1 nat(p_对/p_错 ≥ e, 给 bf16/rms 的二阶误差留余量), ρ 三档看"别处别动"多贵,
      * λ 四档同反修量纲。12 个候选, 秒级一个 —— 贵的是取料那 21 分钟, 不是解算。 */
@@ -223,6 +224,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--dump-x") && i + 1 < argc) dump_x = argv[++i];
         else if (!strcmp(argv[i], "--out-logits") && i + 1 < argc) out_logits = argv[++i];
         else if (!strcmp(argv[i], "--make-ptf1") && i + 3 < argc) { ptf1_seqs = argv[++i]; ptf1_out = argv[++i]; ptf1_k = (uint32_t)atoi(argv[++i]); }
+        else if (!strcmp(argv[i], "--make-rtk1") && i + 2 < argc) { rtk1_out = argv[++i]; rtk1_k = (uint32_t)atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--target") && i + 1 < argc) {   /* --target kl:<教师锚> */
             const char *t = argv[++i];
             if (strncmp(t, "kl:", 3)) { fprintf(stderr, "★--target 只认 kl:<教师锚.bin>★\n"); return 2; }
@@ -257,11 +259,12 @@ int main(int argc, char **argv) {
     if (ptf1_seqs || dump_x) {
         if (mem_mb > 0) ds4_set_mem_budget_mb(mem_mb);
         if (cache_mb > 0) ds4_gpu_set_model_cache_limit_mb((uint64_t)cache_mb);
-        ds4_engine_options o2 = {0}; o2.model_path = gguf; o2.backend = DS4_BACKEND_CUDA; o2.zchain_path = "off";
+        ds4_engine_options o2 = {0}; o2.model_path = gguf; o2.backend = DS4_BACKEND_CUDA;
+        o2.zchain_path = (c.base_amp && c.base_amp[0]) ? c.base_amp : "off";
         ds4_engine *e2 = NULL;
         if (ds4_engine_open(&e2, &o2) != 0 || !e2) return 1;
         int r2 = 1;
-        if (ptf1_seqs) r2 = v41_q4_make_ptf1(e2, ptf1_seqs, ptf1_out, ptf1_k, no_engram);
+        if (ptf1_seqs) r2 = v41_q4_make_ptf1(e2, ptf1_seqs, ptf1_out, ptf1_k, rtk1_out, rtk1_k, no_engram);
         else {
             int *dids = malloc(sizeof(int) * (size_t)ntok), dn = 0, dt; FILE *df = fopen(ids_path, "r");
             while (df && dn < ntok && fscanf(df, "%d", &dt) == 1) dids[dn++] = dt;

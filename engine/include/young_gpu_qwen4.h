@@ -297,6 +297,73 @@ void ds4_gpu_qwen4_vq4_cache_bind(const ds4_q4_vq4_cache_slot *slot, int save_mo
 void ds4_gpu_qwen4_qsa_cache_bind(const ds4_q4_qsa_cache_slot *slot, int save_mode);
 void ds4_gpu_qwen4_gdn_cache_bind(const ds4_q4_gdn_cache_slot *slot, int save_mode);
 
+/* Q4RS v1 single-file sidecar ops: per-expert bias b[e], Attn/GDN output LoRA, 40-layer Router-KL. */
+int ds4_gpu_qwen4_set_be_override(uint32_t layer, const float *host_be, uint32_t n_expert, uint32_t embd);
+int ds4_gpu_qwen4_update_be_tensor(uint32_t layer, const ds4_gpu_tensor *be, uint32_t n_expert, uint32_t embd);
+int ds4_gpu_qwen4_be_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *sel, const ds4_gpu_tensor *rw,
+                                  uint32_t layer, uint32_t n_tok, uint32_t n_expert,
+                                  uint32_t k_used, uint32_t embd);
+int ds4_gpu_qwen4_bwd_be_bind(uint32_t layer, ds4_gpu_tensor *g_be);
+int ds4_gpu_qwen4_bwd_be_tensor(ds4_gpu_tensor *g_rw, const ds4_gpu_tensor *g_y,
+                                const ds4_gpu_tensor *sel, const ds4_gpu_tensor *rw,
+                                uint32_t layer, uint32_t n_tok, uint32_t n_expert,
+                                uint32_t k_used, uint32_t embd);
+
+int ds4_gpu_qwen4_set_attn_amp(uint32_t layer, const float *host_A, const float *host_B,
+                               uint32_t in_dim, uint32_t out_dim, uint32_t K);
+int ds4_gpu_qwen4_update_attn_amp_tensors(uint32_t layer, const ds4_gpu_tensor *A, const ds4_gpu_tensor *B,
+                                          uint32_t in_dim, uint32_t out_dim, uint32_t K);
+int ds4_gpu_qwen4_attn_amp_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, uint32_t layer,
+                                        uint32_t n_tok, uint32_t in_dim, uint32_t out_dim, int use_f32);
+int ds4_gpu_qwen4_bwd_attn_amp_bind(uint32_t layer, ds4_gpu_tensor *gA, ds4_gpu_tensor *gB);
+int ds4_gpu_qwen4_bwd_attn_amp_tensor(ds4_gpu_tensor *gx, const ds4_gpu_tensor *gy, const ds4_gpu_tensor *x,
+                                      uint32_t layer, uint32_t n_tok, uint32_t in_dim, uint32_t out_dim);
+
+int ds4_gpu_qwen4_router_kl_tensor(ds4_gpu_tensor *g_glog, const ds4_gpu_tensor *glog,
+                                   const ds4_gpu_tensor *rt_ids, const ds4_gpu_tensor *rt_p16,
+                                   uint32_t row0, uint32_t m, uint32_t n_expert, uint32_t rk,
+                                   float scale, double *loss_out);
+int ds4_gpu_qwen4_router_topk_u8f16_tensor(ds4_gpu_tensor *out_rows, const ds4_gpu_tensor *glog,
+                                           uint32_t n_tok, uint32_t n_expert, uint32_t rk);
+
+/* Q4RS v2/v3 ops: fast BF16 routed MoE amp S[NE][K], 40L explicit router LoRA+bias, exit LoRA+diag. */
+int ds4_gpu_qwen4_amp_route_apply_bf16_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x,
+                                              const ds4_gpu_tensor *A16, const ds4_gpu_tensor *B16,
+                                              const ds4_gpu_tensor *S, const ds4_gpu_tensor *sel,
+                                              const ds4_gpu_tensor *rw, ds4_gpu_tensor *T,
+                                              uint32_t n_tok, uint32_t D, uint32_t K,
+                                              uint32_t NU, uint32_t NE);
+int ds4_gpu_qwen4_bwd_amp_s_bind(uint32_t layer, ds4_gpu_tensor *gS);
+int ds4_gpu_qwen4_bwd_amp_route_tensor(ds4_gpu_tensor *gA, ds4_gpu_tensor *gB, ds4_gpu_tensor *gx,
+                                       ds4_gpu_tensor *g_rw, const ds4_gpu_tensor *gy,
+                                       const ds4_gpu_tensor *x, const ds4_gpu_tensor *A,
+                                       const ds4_gpu_tensor *B, const ds4_gpu_tensor *S,
+                                       const ds4_gpu_tensor *sel, const ds4_gpu_tensor *rw,
+                                       ds4_gpu_tensor *T, ds4_gpu_tensor *gT, uint32_t layer,
+                                       uint32_t n_tok, uint32_t D, uint32_t K,
+                                       uint32_t NU, uint32_t NE);
+
+int ds4_gpu_qwen4_set_rt_amp(uint32_t layer, const float *host_A, const float *host_B,
+                             const float *host_b, uint32_t in_dim, uint32_t out_dim, uint32_t K);
+int ds4_gpu_qwen4_update_rt_amp_tensors(uint32_t layer, const ds4_gpu_tensor *A,
+                                        const ds4_gpu_tensor *B, const ds4_gpu_tensor *b,
+                                        uint32_t in_dim, uint32_t out_dim, uint32_t K);
+int ds4_gpu_qwen4_rt_amp_apply_tensor(ds4_gpu_tensor *glog, const ds4_gpu_tensor *xn, uint32_t layer,
+                                      uint32_t n_tok, uint32_t in_dim, uint32_t out_dim, int use_f32);
+int ds4_gpu_qwen4_bwd_rt_amp_bind(uint32_t layer, ds4_gpu_tensor *gA, ds4_gpu_tensor *gB, ds4_gpu_tensor *gb);
+int ds4_gpu_qwen4_bwd_rt_amp_tensor(ds4_gpu_tensor *gx, const ds4_gpu_tensor *g_glog,
+                                    const ds4_gpu_tensor *xn, uint32_t layer,
+                                    uint32_t n_tok, uint32_t in_dim, uint32_t out_dim);
+
+int ds4_gpu_qwen4_set_exit_amp(const float *host_dg, const float *host_A, const float *host_B,
+                               uint32_t embd, uint32_t K);
+int ds4_gpu_qwen4_update_exit_amp_tensors(const ds4_gpu_tensor *dg, const ds4_gpu_tensor *A,
+                                          const ds4_gpu_tensor *B, uint32_t embd, uint32_t K);
+int ds4_gpu_qwen4_exit_amp_apply_tensor(ds4_gpu_tensor *xn, uint32_t n_tok, uint32_t embd, int use_f32);
+int ds4_gpu_qwen4_bwd_exit_amp_bind(ds4_gpu_tensor *g_dg, ds4_gpu_tensor *gA, ds4_gpu_tensor *gB);
+int ds4_gpu_qwen4_bwd_exit_amp_tensor(ds4_gpu_tensor *g_xn, const ds4_gpu_tensor *xn_raw,
+                                      uint32_t n_tok, uint32_t embd);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,8 +1,10 @@
 {
   "protocol": {
-    "model": "Qwen4-35B-A3B-1bit.gguf + unified_ab_v1/deploy_e02 (cal=off)",
-    "size_excl_engram_mtp_gb": 11.85,
-    "size_total_text_gb": 22.72,
+    "model": "v2-base/Qwen4-35B-A3B-1bit.gguf (Gate-1) + v2-base/Qwen4-35B-A3B-1bit-q4rs-v31.q4rs.bin (38.31 MB)",
+    "base_sha256": "123f00b6b20009cdc409c9d116990f062f4010e6178ca0da4086f2e66591c337",
+    "sidecar_sha256": "c09291183e0b9001638f5137e9ba3e98c3fe21fa4a0b7d1453c37a12592e4a0c",
+    "size_excl_engram_mtp_gb": 11.87,
+    "size_total_text_gb": 22.73,
     "ple_format": "4-bit IQ4_NL (10.56 GB)",
     "reasoning_effort": "xhigh",
     "temperature": 1.0,
@@ -15,73 +17,90 @@
     "mtp": "native k=2 CUDA Graph (on)",
     "hardware": "NVIDIA DGX Spark (GB10, 128 GB unified memory, CUDA sm_121)"
   },
+  "os_kld_8bench": {
+    "n_tokens": 32768,
+    "bare_gate1": {
+      "mean_kld": 0.1858,
+      "mean_same_top_pct": 86.84,
+      "mean_p99": 2.273
+    },
+    "q4rs_v31": {
+      "mean_kld": 0.1403,
+      "mean_same_top_pct": 88.74,
+      "mean_p99": 1.682
+    }
+  },
   "aime25": {
     "dataset": "opencompass/AIME2025",
+    "status": "final",
     "n_items": 30,
     "n_repeats": 1,
     "n_runs": 30,
-    "correct": 25,
-    "acc_pct": 83.33,
+    "correct": 27,
+    "acc_pct": 90.0,
     "closed_pct": 100.0,
     "pred_none": 0,
-    "avg_tokens": 24837.9,
-    "eff_tps": 98.1
+    "avg_tokens": 22515.2,
+    "eff_tps": 97.9
   },
   "math500_l5": {
     "dataset": "HuggingFaceH4/MATH-500 (level == 5)",
+    "status": "final",
     "n_items": 134,
     "n_repeats": 1,
     "n_runs": 134,
-    "correct": 122,
-    "acc_pct": 91.04,
-    "raw_correct": 119,
-    "raw_acc_pct": 88.81,
-    "audit_note": "3 exact mathematical format false negatives verified: '3<\\lambda\\le 4' vs '(3,4]', '2\\sqrt{113} feet (approx 21.26 ft)' vs '2\\sqrt{113}', '\\{-2, 1-\\sqrt5, 1+\\sqrt5\\}' vs '\\{1\\pm\\sqrt{5},-2\\}'",
+    "correct": 129,
+    "acc_pct": 96.27,
+    "raw_correct": 126,
+    "raw_acc_pct": 94.03,
+    "audit_note": "3 exact mathematical equivalence format false negatives verified among 8 automated misses: '3 < \\lambda \\le 4' vs '(3,4]', '\\{-2, 1-\\sqrt5, 1+\\sqrt5\\}' vs '\\{1\\pm\\sqrt5, -2\\}', '\\begin{pmatrix}\\dfrac{1}{5}\\\\[6pt]-\\dfrac{18}{5}\\end{pmatrix}' vs '\\begin{pmatrix}1/5\\\\-18/5\\end{pmatrix}'",
     "closed_pct": 100.0,
     "pred_none": 0,
-    "avg_tokens": 5419.8,
-    "eff_tps": 98.9
+    "avg_tokens": 4040.8,
+    "eff_tps": 99.6
   },
   "gpqa_diamond": {
     "dataset": "fingertap/GPQA-Diamond",
+    "status": "final",
     "n_items": 198,
     "n_repeats": 1,
     "n_runs": 198,
-    "correct": 143,
-    "acc_pct": 72.22,
+    "correct": 166,
+    "acc_pct": 83.84,
     "closed_pct": 100.0,
     "pred_none": 0,
-    "avg_tokens": 14480.5,
-    "eff_tps": 95.6
+    "avg_tokens": 18702.8,
+    "eff_tps": 94.1
   },
   "mmlu_pro": {
     "dataset": "TIGER-Lab/MMLU-Pro (stratified 30/cat x 14 cats, seed=42)",
+    "status": "final",
     "n_items": 420,
     "n_repeats": 1,
     "n_runs": 420,
-    "correct": 322,
-    "acc_pct": 76.67,
+    "correct": 340,
+    "acc_pct": 80.95,
     "closed_pct": 100.0,
     "pred_none": 0,
-    "avg_tokens": 4170.3,
-    "eff_tps": 98.9,
+    "avg_tokens": 4071.5,
+    "eff_tps": 95.0,
     "categories": {
-      "math": {"correct": 28, "total": 30, "acc_pct": 93.33},
-      "economics": {"correct": 27, "total": 30, "acc_pct": 90.00},
-      "physics": {"correct": 27, "total": 30, "acc_pct": 90.00},
-      "computer science": {"correct": 26, "total": 30, "acc_pct": 86.67},
-      "business": {"correct": 25, "total": 30, "acc_pct": 83.33},
-      "biology": {"correct": 24, "total": 30, "acc_pct": 80.00},
-      "chemistry": {"correct": 23, "total": 30, "acc_pct": 76.67},
-      "engineering": {"correct": 23, "total": 30, "acc_pct": 76.67},
-      "philosophy": {"correct": 23, "total": 30, "acc_pct": 76.67},
+      "biology": {"correct": 28, "total": 30, "acc_pct": 93.33},
+      "business": {"correct": 28, "total": 30, "acc_pct": 93.33},
+      "computer science": {"correct": 27, "total": 30, "acc_pct": 90.0},
+      "economics": {"correct": 27, "total": 30, "acc_pct": 90.0},
+      "math": {"correct": 27, "total": 30, "acc_pct": 90.0},
+      "physics": {"correct": 27, "total": 30, "acc_pct": 90.0},
+      "chemistry": {"correct": 25, "total": 30, "acc_pct": 83.33},
+      "engineering": {"correct": 25, "total": 30, "acc_pct": 83.33},
+      "philosophy": {"correct": 25, "total": 30, "acc_pct": 83.33},
+      "other": {"correct": 23, "total": 30, "acc_pct": 76.67},
       "health": {"correct": 22, "total": 30, "acc_pct": 73.33},
-      "other": {"correct": 21, "total": 30, "acc_pct": 70.00},
+      "history": {"correct": 20, "total": 30, "acc_pct": 66.67},
       "psychology": {"correct": 20, "total": 30, "acc_pct": 66.67},
-      "history": {"correct": 17, "total": 30, "acc_pct": 56.67},
       "law": {"correct": 16, "total": 30, "acc_pct": 53.33}
     }
   },
-  "reasoning_avg_pct": 80.82,
-  "raw_reasoning_avg_pct": 80.26
+  "reasoning_avg_pct": 87.77,
+  "raw_reasoning_avg_pct": 87.21
 }

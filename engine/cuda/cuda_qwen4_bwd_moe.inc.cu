@@ -135,7 +135,7 @@ __global__ static void bwd_clamp_pull_kernel(float *p, const float *p0, uint64_t
     const uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
     float v = p[i];
-    if (wd > 0.0f && p0) v -= wd * (v - p0[i]);
+    if (wd > 0.0f) v -= wd * (v - (p0 ? p0[i] : 0.0f));
     if (v < lo) v = lo;
     if (v > hi) v = hi;
     p[i] = v;

@@ -65,7 +65,11 @@ static v41_ef *g_ef;
 
 static int layer_nc(const q4q_cfg *C, int L) {
     if (!C->mix_1bit || L < 0) return C->nc;
-    if (L <= 7 || ((L + 1) % 4) == 0 || L >= 34) return 1024;
+    /* Gate-1 实测因果最优 20×1024 + 20×512 (总字节与原版严格等长 12.134 GB, +0 B):
+     * 保留入口 L00 + QSA 关键层 (L03, L11, L15, L19, L35, L39) + 最重误差带 L20..L31 全升 1024 + L38 */
+    if (L == 0 || L == 3 || L == 11 || L == 15 || L == 19) return 1024;
+    if (L >= 20 && L <= 31) return 1024;
+    if (L == 35 || L == 38 || L == 39) return 1024;
     return 512;
 }
 
@@ -258,7 +262,7 @@ static int run_job(v41_stw *W, v41_st *S, const q4q_job *J, const q4q_cfg *C,
         if (nh >= 8) cwh = cwh_buf;
     }
     if (g_ef) v41_ef_set_expert(g_ef, J->e);
-    const v41_vq_opt opt = {0.f, shcb, C->cb_fp8, NULL};
+    const v41_vq_opt opt = {0.f, shcb, C->cb_fp8, NULL, C->mix_1bit ? 1 : 0};
     if (v41_vq_expert_from_bf16(wp, rows, cols, 3, C->dim, nc, C->iters, C->stride,
                                 cwx, cwh, 0, g_ef ? v41_ef_callback : NULL, g_ef, &opt, idx, cb, gain, st)) {
         free(cb);
@@ -353,7 +357,7 @@ static int do_shard(v41_st *S, const q4q_cfg *C, const char *out, int L, int nex
         }
     }
     const char *meta = C->mix_1bit
-        ? "\"format\":\"pt\",\"qwen4_recipe\":\"routed=vq4_mix512_1024_perexp_f16_calib_ef skeleton=q4_K ple=iq4nl128\""
+        ? "\"format\":\"pt\",\"qwen4_recipe\":\"routed=vq4_mix512_1024_optnc_perexp_f16_lloyd_ls_noef skeleton=q4_K ple=iq4nl128\""
         : "\"format\":\"pt\",\"qwen4_recipe\":\"routed=vq8x4096 sharedcb cbfp8 skeleton=q4_K ple=dse4v2 nocal\"";
     if (v41_stw_write_header(&W, meta)) { free(jobs); v41_stw_abort(&W); return -1; }
     uint16_t *shcb = build_layer_cb(S, C, jobs, nj, L, L >= 0 ? out_pre : "common", t0);
@@ -421,7 +425,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Usage: %s <hf-dir> <out-dir> [--layers a:b] [--dim N] [--nc N] [--per-exp-cb] [--1bit] [--mtp-vq] [--calib dir] [--calib-alpha F] [--no-ef] [--iters N] [--force]\n", argv[0]);
         return 2;
     }
-    q4q_cfg C = {4, 1024, 8, 8, 0, -1, 1, 0, 0, 0, 0, 1, 1, 0.5f, NULL};
+    q4q_cfg C = {4, 1024, 20, 2, 0, -1, 1, 0, 0, 0, 0, 1, 0, 0.5f, NULL};
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--no-common")) C.common = 0;
         else if (!strcmp(argv[i], "--force")) C.force = 1;

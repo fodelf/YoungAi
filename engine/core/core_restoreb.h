@@ -70,5 +70,36 @@ typedef bool (*rb_eval_fn)(void *ctx, int grad, double *loss, uint32_t *ntok);
 bool rb_gradcheck_run(const pt_cfg *c, pt_run *r, rb_gr *gr, rb_eval_fn fn, void *ctx);
 bool rb_apply_mask(const pt_data *d, const uint32_t *ord, uint32_t n, float **gw, const char *path, FILE *lf);
 
+/* core_q4rs.c: Qwen4 Q4RS v1/v2 single-file joint trainer
+ * (non-uniform MoE amp + routed S[NE][K] + gr[e] + b[e] + 40L router LoRA+bias + Attn/GDN LoRA + exit LoRA+diag + Router-KL). */
+typedef struct rb_q4rs rb_q4rs;
+typedef struct {
+    int on, be, gr, route_s;
+    uint32_t attn_rank, rt_rank, exit_rank;
+    float moe_wd;
+    float be_lr, be_wd, be_clip;
+    float gr_lr, gr_wd, gr_lo, gr_hi;
+    float s_lr, s_wd, s_clip;
+    float rt_lr, rt_wd, rt_bclip;
+    float attn_lr, attn_wd;
+    float exit_lr, exit_wd, exit_dclip;
+    float rtkl_w;
+    char rank_prof[64];
+    char rtkl_path[1024];
+    char init_file[1024];
+} rb_q4rs_cfg;
+
+rb_q4rs *rb_q4rs_alloc(const pt_cfg *c, pt_run *r, const rb_q4rs_cfg *qc);
+bool rb_q4rs_zero(rb_q4rs *q4, const pt_cfg *c);
+bool rb_q4rs_step(rb_q4rs *q4, const pt_cfg *c, const pt_run *r, uint32_t step,
+                  double *gn_be_out, double *gn_aa_out);
+bool rb_q4rs_save(const rb_q4rs *q4, const pt_cfg *c, const pt_run *r, const char *path, bool fp4);
+bool rb_q4rs_gradcheck(rb_q4rs *q4, const pt_cfg *c, pt_run *r, rb_eval_fn fn, void *ctx);
+void rb_q4rs_rtkl_bind(rb_q4rs *q4, ds4_v41_state *st, const pt_cfg *c, const pt_sample *s,
+                       uint32_t off, uint32_t r0, uint32_t m, int eval_loss);
+double rb_q4rs_rtkl_take_loss(rb_q4rs *q4, ds4_v41_state *st, bool scaled_for_gc);
+void rb_q4rs_rtkl_unbind(ds4_v41_state *st);
+void rb_q4rs_free(rb_q4rs *q4);
+
 #endif /* !DS4_NO_GPU */
 #endif

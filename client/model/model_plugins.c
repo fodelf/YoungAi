@@ -20,7 +20,19 @@ const char *tr_rel(const char *p) {
 
 static bool is_dir(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
 
+static bool is_q4rs_file(const char *p) {
+    struct stat st;
+    if (stat(p, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 32) return false;
+    FILE *f = fopen(p, "rb");
+    if (!f) return false;
+    unsigned char m[4] = {0};
+    const bool ok = fread(m, 1, 4, f) == 4 && m[0] == 'Q' && m[1] == '4' && m[2] == 'R' && m[3] == 'S';
+    fclose(f);
+    return ok;
+}
+
 bool tr_is_sidecar_dir(const char *p) {
+    if (is_q4rs_file(p)) return true;
     DIR *d = opendir(p); if (!d) return false;
     struct dirent *de; bool ok = false;
     while (!ok && (de = readdir(d))) ok = !strncmp(de->d_name, "gr_L", 4) || !strcmp(de->d_name, "manifest.txt");
@@ -29,7 +41,7 @@ bool tr_is_sidecar_dir(const char *p) {
 }
 static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
-/* GGUF 的配套侧车: 同目录、"<GGUF 去 .gguf>-" 前缀、里面有 gr_L*.bin / manifest.txt。回填 strdup 的绝对路径(按名排序), 调用方 free */
+/* GGUF 的配套侧车: 同目录、"<GGUF 去 .gguf>-" 前缀、里面有 gr_L*.bin / manifest.txt 的目录，或单文件 Q4RS (.q4rs.bin)。回填 strdup 的绝对路径(按名排序), 调用方 free */
 int tr_list_sidecars(const char *gguf_abs, char *out[], int max) {
     char dir[TR_PATH * 2 + 8], stem[512]; snprintf(dir, sizeof dir, "%s", gguf_abs);
     char *sl = strrchr(dir, '/'); if (!sl) return 0;
@@ -42,20 +54,36 @@ int tr_list_sidecars(const char *gguf_abs, char *out[], int max) {
     while (d && ns < max && (de = readdir(d))) {
         if (strncmp(de->d_name, stem, strlen(stem))) continue;
         char p[TR_PATH * 2 + 600]; snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
-        if (is_dir(p) && tr_is_sidecar_dir(p)) out[ns++] = strdup(p);
+        if ((is_dir(p) && tr_is_sidecar_dir(p)) || is_q4rs_file(p)) out[ns++] = strdup(p);
     }
     if (d) closedir(d);
     qsort(out, (size_t)ns, sizeof *out, cmp_str);
     return ns;
 }
 
-/* 侧车目录的指纹("十六进制 文件数", 与 ③/④ 的 base.fnv 同写法)。整目录 40 MB 量级, 每 2.5 s 一轮重算不划算: 按目录修改时间缓存 */
+/* 侧车目录的指纹("十六进制 文件数", 与 ③/④ 的 base.fnv 同写法)。单文件 Q4RS 直接对文件内容做 FNV-1a。按修改时间缓存 */
 void tr_sidecar_fnv(const char *dir_abs, char *out, size_t n) {
     static struct { char path[TR_PATH * 2 + 8]; time_t mt; char fnv[40]; } cache[TR_MAX_SIDECARS];
     static int nc;
-    struct stat st; const time_t mt = stat(dir_abs, &st) == 0 ? st.st_mtime : 0;
+    struct stat st; const bool have_st = stat(dir_abs, &st) == 0;
+    const time_t mt = have_st ? st.st_mtime : 0;
     for (int i = 0; i < nc; i++) if (!strcmp(cache[i].path, dir_abs) && cache[i].mt == mt) { snprintf(out, n, "%s", cache[i].fnv); return; }
-    unsigned cnt = 0; const uint64_t h = ds4_gr_dir_fnv(dir_abs, FNV_SCAN_LAYERS, &cnt);
+    unsigned cnt = 0;
+    uint64_t h = DS4_GR_FNV_SEED;
+    if (have_st && S_ISREG(st.st_mode)) {
+        FILE *f = fopen(dir_abs, "rb");
+        if (f) {
+            unsigned char buf[16384];
+            size_t nr;
+            while ((nr = fread(buf, 1, sizeof buf, f)) > 0) {
+                for (size_t j = 0; j < nr; j++) { h ^= buf[j]; h *= 1099511628211ull; }
+            }
+            fclose(f);
+            cnt = 1;
+        }
+    } else {
+        h = ds4_gr_dir_fnv(dir_abs, FNV_SCAN_LAYERS, &cnt);
+    }
     snprintf(out, n, "%016llx %u", (unsigned long long)h, cnt);
     const int k = nc < TR_MAX_SIDECARS ? nc++ : (int)(mt % TR_MAX_SIDECARS);
     snprintf(cache[k].path, sizeof cache[k].path, "%s", dir_abs); cache[k].mt = mt; snprintf(cache[k].fnv, sizeof cache[k].fnv, "%s", out);

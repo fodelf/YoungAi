@@ -23,5 +23,6 @@ typedef struct {
     const uint16_t *cb_fixed;  /* 非 NULL: 用这本给定码本(f16 位型 [nc×dim]), 不训练只指派 —— 共享码本探针 */
     int cb_fp8;                /* 1: 码本落盘前舍到 E4M3 格点(仍以 f16 位型存, E4M3 ⊂ f16)。为的是 8192 词码本能塞进 64 KB shared */
     v41_vq_rate *rate;         /* 非 NULL: 回填率统计 */
+    int ls_gain;               /* 1: 最终指派后按最小二乘 g*=<w,c>/||c||^2 精修逐行 F16 增益(仅 Qwen4 1bit 开, DeepSeek V4.1 默认 0 不变) */
 } v41_vq_opt;
 #endif

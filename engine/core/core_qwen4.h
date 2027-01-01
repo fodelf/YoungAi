@@ -182,6 +182,7 @@ typedef struct ds4_qwen4_act_cache {
     uint32_t layer_lo, layer_hi, valid_n;
     int vq_on, qsa_on, gdn_on;
     ds4_gpu_tensor *sub[DS4_MAX_LAYER];      /* [cap, E] bf16 */
+    ds4_gpu_tensor *attn_o[DS4_MAX_LAYER];   /* [cap, 4096] bf16 (gdn_o / qsa_o for attn_amp bwd) */
     ds4_gpu_tensor *y[DS4_MAX_LAYER];        /* [cap, E] f32 */
     ds4_gpu_tensor *rw[DS4_MAX_LAYER];       /* [cap, K] f32 */
     ds4_gpu_tensor *sh_g[DS4_MAX_LAYER];     /* [cap, SFF] bf16 */

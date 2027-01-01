@@ -141,6 +141,7 @@
 #include "cuda_qwen4_vq4.inc.cu"
 #include "cuda_qwen4_dec_fuse.inc.cu"
 #include "cuda_qwen4_bwd_vq4.inc.cu"
+#include "cuda_qwen4_q4rs.inc.cu"
 
 /* ★PDL 小核集中登记(2026-09-23)★: 这些核第一句就是 v41_pdl_wait()(见 cuda_internal.cuh 的 PDL 段), 所以前面的边可以改成程序化边 ——
  * 它们本身没有可预读的常量, 省的是发射与上线开销(与上一个核的收尾重叠)。放在聚合根末尾: 所有核都已定义, 这里才拿得到函数地址。
@@ -155,7 +156,8 @@ static void v41_pdl_register_small(void) {
         (const void *)v41_sparse_attn_merge_kernel, (const void *)v41_indexer_score_kernel, (const void *)v41_topk_kernel,
         (const void *)v41_candidate_kernel, (const void *)v41_scale_round_kernel, (const void *)v41_fp8blk_gemv_kernel<1u, 0u>,
         (const void *)q4_group_rmsnorm_kernel, (const void *)q4_hc_silu_div_kernel, (const void *)q4_hc_mix_kernel,
-        (const void *)q4_hc_inject_kernel, (const void *)q4_shexp_add_kernel, (const void *)q4_gdn_norm_gate_kernel,
+        (const void *)q4_hc_inject_kernel, (const void *)q4_shexp_add_kernel, (const void *)q4_be_apply_kernel, (const void *)q4_gdn_norm_gate_kernel,
+        (const void *)q4_amp_route_scale_pdl_kernel, (const void *)q4_rt_amp_dec_y_bf16_kernel, (const void *)q4_exit_amp_dec_y_bf16_kernel,
         (const void *)q4_gdn_norm_gate_n_kernel, (const void *)q4_mtp_fuse_add_kernel,
         (const void *)q4_vq4_dec_red_kernel, (const void *)v41_amp_dec_t_bf16_kernel, (const void *)v41_amp_dec_y_bf16_kernel,
         (const void *)q4_vq4_dec_gu_stream_kernel<9>, (const void *)q4_vq4_dec_gu_stream_kernel<10>,

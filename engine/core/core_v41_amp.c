@@ -11,6 +11,7 @@
  * fp4 文件不会报错(长度校验之外), 只会把码字当浮点位型解出一堆垃圾, 挂上去照跑, 出的是"一眼合理"的假账。
  * 解出来一律是 f32 上设备: 省的是磁盘与解码带宽, GEMM 仍走 f32(K≤512 的两发小 GEMM 不是瓶颈)。 */
 #include "core_internal.h"
+#include "core_q4rs.h"
 #include "core_v41_exit.h"
 #include "young_quantfmt.h"
 #include "young_float.h"
@@ -225,6 +226,10 @@ int v41_amp_adopt(ds4_v41_state *st, uint32_t lo, uint32_t hi) {
 void v41_plugins_clear_all(void) {
     v41_exit_clear();
     (void)v41_rb_load(NULL);
+    (void)ds4_gpu_qwen4_set_be_override(UINT32_MAX, NULL, 0, 0);
+    (void)ds4_gpu_qwen4_set_attn_amp(UINT32_MAX, NULL, NULL, 0, 0, 0);
+    (void)ds4_gpu_qwen4_set_rt_amp(UINT32_MAX, NULL, NULL, NULL, 0, 0, 0);
+    (void)ds4_gpu_qwen4_set_exit_amp(NULL, NULL, NULL, 0, 0);
     for (uint32_t il = 0; il < DS4_N_LAYER; il++) (void)ds4_gpu_v41_set_gr_override(il, NULL, 0, 0);
     v41_amp_cache_drop();
 }
@@ -360,18 +365,33 @@ bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir, const 
     if (g_pc.valid) return false;   /* 有状态还拿着另一组插件(上面已喊): 不许两套表混在一个进程里 */
     uint32_t n_arm = 0, kmin = 0, kmax = 0; double mb = 0.0;
     const char *tyname = "";
-    if (pt_dir && pt_dir[0] && !v41_pt_base_ok(pt_dir, dir)) return false;
-    if (cal_dir && cal_dir[0] && !v41_pt_base_ok(cal_dir, dir)) return false;
-    const int n_rb = v41_rb_load(dir);   /* 路由偏置(先全卸再挂) */
+    const bool is_q4rs = (DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4 && q4rs_is_file(dir));
+    (void)ds4_gpu_qwen4_set_be_override(UINT32_MAX, NULL, 0, 0);
+    (void)ds4_gpu_qwen4_set_attn_amp(UINT32_MAX, NULL, NULL, 0, 0, 0);
+    (void)ds4_gpu_qwen4_set_rt_amp(UINT32_MAX, NULL, NULL, NULL, 0, 0, 0);
+    (void)ds4_gpu_qwen4_set_exit_amp(NULL, NULL, NULL, 0, 0);
+    if (!is_q4rs && pt_dir && pt_dir[0] && !v41_pt_base_ok(pt_dir, dir)) return false;
+    if (!is_q4rs && cal_dir && cal_dir[0] && !v41_pt_base_ok(cal_dir, dir)) return false;
+    const int n_rb = v41_rb_load(is_q4rs ? NULL : dir);   /* 路由偏置(先全卸再挂) */
     if (n_rb < 0) return false;
-    const int n_gr = v41_gr_load(dir, pt_dir, cal_dir);
+    const int n_gr = v41_gr_load(is_q4rs ? NULL : dir, pt_dir, cal_dir);
     if (n_gr < 0) return false;
+    float *q4_As[DS4_MAX_LAYER] = {0}, *q4_Bs[DS4_MAX_LAYER] = {0}, *q4_Ss[DS4_MAX_LAYER] = {0};
+    int q4_ks[DS4_MAX_LAYER] = {0};
+    q4rs_load_info q4i; memset(&q4i, 0, sizeof q4i);
+    if (is_q4rs && !q4rs_load_file(dir, g_ds4_v41_amp_scale, q4_As, q4_Bs, q4_Ss, q4_ks, &q4i))
+        return false;
+    if (is_q4rs) { mb = q4i.mb; tyname = q4i.tyname; }
     /* ★②③④ 按秩拼接★(2026-10-01; 扩展叠加 ④ 过度拒答校准): 多目录同层 amp_Lnn.bin 顺序拼接成 [B₂|B₃|B₄]·[A₂;A₃;A₄], 核与应用零改动。 */
-    const char *ds[3] = { dir, pt_dir, cal_dir };
+    const char *ds[3] = { is_q4rs ? NULL : dir, pt_dir, cal_dir };
     for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
         float *As[3] = { NULL, NULL, NULL }, *Bs[3] = { NULL, NULL, NULL };
         int ks[3] = { 0, 0, 0 }; bool bad = false;
-        for (int s = 0; s < 3 && !bad; s++) {
+        if (is_q4rs) {
+            As[0] = q4_As[il]; Bs[0] = q4_Bs[il]; ks[0] = q4_ks[il];
+            q4_As[il] = q4_Bs[il] = NULL;
+        }
+        for (int s = is_q4rs ? 1 : 0; s < 3 && !bad; s++) {
             ks[s] = amp_read_layer(ds[s], il, &As[s], &Bs[s], s == 0 ? g_ds4_v41_amp_scale : 1.0f, &mb, &tyname);
             if (ks[s] < 0) bad = true;
         }
@@ -379,9 +399,14 @@ bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir, const 
         if (bad || K > 8192u) {
             if (!bad) fprintf(stderr, "ds4: L%02u 放大器 ②(%d)+③(%d)+④(%d) 拼接超 8192\n", il, ks[0], ks[1], ks[2]);
             for (int s = 0; s < 3; s++) { free(As[s]); free(Bs[s]); }
+            for (uint32_t j = il; j < DS4_N_LAYER; j++) { free(q4_As[j]); free(q4_Bs[j]); free(q4_Ss[j]); }
+            (void)ds4_gpu_qwen4_set_be_override(UINT32_MAX, NULL, 0, 0);
+            (void)ds4_gpu_qwen4_set_attn_amp(UINT32_MAX, NULL, NULL, 0, 0, 0);
+            (void)ds4_gpu_qwen4_set_rt_amp(UINT32_MAX, NULL, NULL, NULL, 0, 0, 0);
+            (void)ds4_gpu_qwen4_set_exit_amp(NULL, NULL, NULL, 0, 0);
             g_pc.valid = 1; v41_amp_cache_drop(); return false;
         }
-        if (!K) continue;
+        if (!K) { free(q4_Ss[il]); q4_Ss[il] = NULL; continue; }
         const uint64_t nel = (uint64_t)K * D;
         bool ok = true;
         g_pc.A[il] = ds4_gpu_tensor_alloc(nel * 4); g_pc.B[il] = ds4_gpu_tensor_alloc(nel * 4);
@@ -394,10 +419,39 @@ bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir, const 
             if (ok && ks[s] > 0 && (!ds4_gpu_tensor_write(g_pc.A[il], off, As[s], bytes) || !ds4_gpu_tensor_write(g_pc.B[il], off, Bs[s], bytes))) ok = false;
             off += bytes; free(As[s]); free(Bs[s]);
         }
-        if (!ok) { fprintf(stderr, "ds4: L%02u 放大器上传失败\n", il); g_pc.valid = 1; v41_amp_cache_drop(); return false; }   /* 半装的张量随缓存一起放 */
+        if (ok && is_q4rs && q4_Ss[il]) {
+            if (ks[1] + ks[2] > 0) {
+                /* Extend S with zeros for concatenated pt/cal ranks */
+                const uint64_t ns = (uint64_t)DS4_N_EXPERT * K;
+                float *se = xmalloc_zeroed(ns, 4u);
+                for (uint32_t e = 0; e < DS4_N_EXPERT; e++)
+                    memcpy(se + (uint64_t)e * K, q4_Ss[il] + (uint64_t)e * (uint32_t)ks[0], (size_t)ks[0] * 4u);
+                g_pc.S[il] = ds4_gpu_tensor_alloc(ns * 4u);
+                ok = g_pc.S[il] && ds4_gpu_tensor_write(g_pc.S[il], 0, se, ns * 4u);
+                free(se);
+            } else {
+                const uint64_t ns = (uint64_t)DS4_N_EXPERT * K;
+                g_pc.S[il] = ds4_gpu_tensor_alloc(ns * 4u);
+                ok = g_pc.S[il] && ds4_gpu_tensor_write(g_pc.S[il], 0, q4_Ss[il], ns * 4u);
+            }
+            free(q4_Ss[il]); q4_Ss[il] = NULL;
+            if (ok) g_pc.n_route++;
+        }
+        if (!ok) {
+            fprintf(stderr, "ds4: L%02u 放大器上传失败\n", il);
+            for (uint32_t j = il; j < DS4_N_LAYER; j++) { free(q4_As[j]); free(q4_Bs[j]); free(q4_Ss[j]); }
+            (void)ds4_gpu_qwen4_set_be_override(UINT32_MAX, NULL, 0, 0);
+            (void)ds4_gpu_qwen4_set_attn_amp(UINT32_MAX, NULL, NULL, 0, 0, 0);
+            (void)ds4_gpu_qwen4_set_rt_amp(UINT32_MAX, NULL, NULL, NULL, 0, 0, 0);
+            (void)ds4_gpu_qwen4_set_exit_amp(NULL, NULL, NULL, 0, 0);
+            g_pc.valid = 1; v41_amp_cache_drop(); return false;
+        }   /* 半装的张量随缓存一起放 */
         g_pc.K[il] = K;
-        const int kr = amp_route_read(dir, il, (uint32_t)ks[0], (uint32_t)ks[1] + (uint32_t)ks[2], &g_pc.S[il], &mb);
-        if (kr < 0) { g_pc.valid = 1; v41_amp_cache_drop(); return false; }
+        const int kr = is_q4rs ? 0 : amp_route_read(dir, il, (uint32_t)ks[0], (uint32_t)ks[1] + (uint32_t)ks[2], &g_pc.S[il], &mb);
+        if (kr < 0) {
+            for (uint32_t j = il + 1u; j < DS4_N_LAYER; j++) { free(q4_As[j]); free(q4_Bs[j]); free(q4_Ss[j]); }
+            g_pc.valid = 1; v41_amp_cache_drop(); return false;
+        }
         g_pc.n_route += (uint32_t)kr;
         if (!n_arm || K < kmin) kmin = K;
         if (K > kmax) kmax = K;
@@ -408,14 +462,19 @@ bool v41_amp_load(ds4_v41_state *st, const char *dir, const char *pt_dir, const 
     const int n_ex = v41_exit_load(pt_dir, &mb);
     if (n_ex < 0) { g_pc.valid = 1; v41_amp_cache_drop(); return false; }
     /* 只有增益覆盖/路由偏置、没有低秩放大器也是合法的一种插件(权重侧反修与后训练的产物都长这样); 只有索引补丁/出口补偿的 ③ 同样合法 */
-    if (!n_arm && n_gr <= 0 && n_rb <= 0 && n_vq <= 0 && n_ex <= 0) {
+    if (!n_arm && n_gr <= 0 && n_rb <= 0 && n_vq <= 0 && n_ex <= 0 && !q4i.n_be && !q4i.n_aa && !q4i.n_gr && !q4i.n_rt && !q4i.has_exit) {
         fprintf(stderr, "ds4: 目录里既没有 amp_Lnn.bin 也没有 gr_Lnn.bin / rb_Lnn.bin(反修 %s / 后训练 %s / 校准 %s)\n",
                 dir && dir[0] ? dir : "(无)", pt_dir && pt_dir[0] ? pt_dir : "(无)", cal_dir && cal_dir[0] ? cal_dir : "(无)");
         return false;
     }
     g_pc.valid = 1; g_pc.scale = g_ds4_v41_amp_scale; g_pc.n_arm = n_arm; g_pc.kmax = kmax;
     snprintf(g_pc.amp, sizeof g_pc.amp, "%s", dir ? dir : ""); snprintf(g_pc.pt, sizeof g_pc.pt, "%s", pt_dir ? pt_dir : ""); snprintf(g_pc.cal, sizeof g_pc.cal, "%s", cal_dir ? cal_dir : "");
-    if (n_arm) fprintf(stderr, "ds4: [反修] 挂上 %u 层放大器 (K %u~%u, %s 盘上合计 %.1f MB, 步长 β=%.4g%s) ← ② %s%s%s%s%s\n",
+    if (is_q4rs) {
+        fprintf(stderr, "ds4: [Q4RS] 挂载单文件反修侧车 %s (%.2f MB, %s | MoE amp %uL K=%u~%u S=%uL | gr %uL | b[e] %uL | RtLoRA %uL K=%u~%u | AttnLoRA %uL K=%u~%u | Exit %u(K=%u), β=%.4g%s%s)\n",
+                dir, mb, tyname, n_arm, kmin, kmax, q4i.n_s, q4i.n_gr, q4i.n_be, q4i.n_rt, q4i.rt_kmin, q4i.rt_kmax,
+                q4i.n_aa, q4i.aa_kmin, q4i.aa_kmax, q4i.has_exit, q4i.exit_K, (double)g_ds4_v41_amp_scale,
+                cal_dir && cal_dir[0] ? " + ④ " : "", cal_dir && cal_dir[0] ? cal_dir : "");
+    } else if (n_arm) fprintf(stderr, "ds4: [反修] 挂上 %u 层放大器 (K %u~%u, %s 盘上合计 %.1f MB, 步长 β=%.4g%s) ← ② %s%s%s%s%s\n",
                        n_arm, kmin, kmax, tyname, mb, (double)g_ds4_v41_amp_scale, g_pc.n_route ? ", 带路由" : "", dir && dir[0] ? dir : "(无)",
                        pt_dir && pt_dir[0] ? " + ③ " : "", pt_dir && pt_dir[0] ? pt_dir : "", cal_dir && cal_dir[0] ? " + ④ " : "", cal_dir && cal_dir[0] ? cal_dir : "");
     return pc_attach(st);
@@ -480,6 +539,10 @@ void v41_amp_free(ds4_v41_state *st) {
 bool v41_amp_apply(ds4_v41_state *st, uint32_t il) {
     if (!st->ampA[il]) return true;
     if (st->ampS[il] && !st->draft) {   /* 带路由: 本层路由 st->sel/rw 此刻还是 v41_moe 刚算的 */
+        if (!st->tsave && st->ampA16[il] && st->n <= 8u && DS4_MODEL_VARIANT == DS4_VARIANT_QWEN4)
+            return ds4_gpu_qwen4_amp_route_apply_bf16_tensor(st->y, st->xn, st->ampA16[il], st->ampB16[il], st->ampS[il],
+                                                             st->sel, st->rw, st->ampT, st->n, DS4_N_EMBD,
+                                                             st->ampK[il], DS4_N_EXPERT_USED, DS4_N_EXPERT) != 0;
         if (!ds4_gpu_v41_amp_route_apply_tensor(st->y, st->xn, st->ampA[il], st->ampB[il], st->ampS[il], st->sel, st->rw, st->ampT, st->n,
                                                 DS4_N_EMBD, st->ampK[il], DS4_N_EXPERT_USED, DS4_N_EXPERT)) return false;
         return ds4_gpu_v41_round_bf16_tensor(st->y, (uint64_t)st->n * DS4_N_EMBD) != 0;

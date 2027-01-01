@@ -8,20 +8,24 @@ MS_REPO="wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF"
 USE_MS=0
 BASE_REPO="Qwen/Qwen4-35B-A3B"
 GGUF="Qwen4-35B-A3B-1bit.gguf"
+GGUF_REMOTE="v2-base/Qwen4-35B-A3B-1bit.gguf"
 GGUF_BYTES=12133591328
+GGUF_SHA256="123f00b6b20009cdc409c9d116990f062f4010e6178ca0da4086f2e66591c337"
+Q4RS="Qwen4-35B-A3B-1bit-restore.q4rs.bin"
+Q4RS_REMOTE="v2-base/Qwen4-35B-A3B-1bit-q4rs-v31.q4rs.bin"
+Q4RS_BYTES=38307816
+Q4RS_SHA256="c09291183e0b9001638f5137e9ba3e98c3fe21fa4a0b7d1453c37a12592e4a0c"
 PLE="Qwen4-35B-A3B-ple-iq4nl128.engram4"
 PLE_BYTES=10560236576
 VIS="Qwen4-35B-A3B-1bit.vision.gguf"
 VIS_BYTES=893975008
-RS_DIR="Qwen4-35B-A3B-1bit-restore-engine"
-CAL_DIR="Qwen4-35B-A3B-1bit-posttrain-cal"
 
 usage() {
 cat <<'EOF'
 Usage: bash install.sh [command] [options]
 
 Commands:
-  install            Preflight, download (~23.6 GB incl. vision sidecar & binaries), verify, start API server (default)
+  install            Preflight, download (~23.63 GB incl. Q4RS v3.1 sidecar, vision & binaries), verify, start API server (default)
   download           Download platform binaries and model weights only
   start              Start ds4-server in the background and run a smoke check
   stop               Stop the running ds4-server
@@ -37,9 +41,9 @@ Options:
   --pip-index URL    Pip index URL when bootstrapping the hf CLI venv
   --no-xet           Disable hf_xet and download over plain HTTPS/LFS
   --no-start         Download and verify without starting the server
-  --no-cal           Disable ④ over-refusal calibration plug-in (--posttrain-cal off)
-  --bare             Run bare quantized base without ②/④ plug-ins (--zchain off)
-  --verify           Also run full SHA-256 check on GGUF, PLE table, and vision sidecar
+  --no-cal           Accepted for compatibility (Q4RS v3.1 is a single unified restoration sidecar)
+  --bare             Run bare Gate-1 1-bit base without the Q4RS v3.1 sidecar (--zchain off)
+  --verify           Also run full SHA-256 check on Gate-1 GGUF, PLE table, and vision sidecar
   -h, --help         Show this help
 EOF
 }
@@ -97,8 +101,11 @@ LOGS="$DIR/logs"
 PIDF="$DIR/server.pid"
 INFOF="$DIR/server.info"
 EXTRA_FLAGS=()
-[ "$BARE" = 1 ] && EXTRA_FLAGS+=(--zchain off)
-[ "$BARE" = 0 ] && [ "$WITH_CAL" = 0 ] && EXTRA_FLAGS+=(--posttrain-cal off)
+if [ "$BARE" = 1 ]; then
+    EXTRA_FLAGS+=(--zchain off --posttrain-cal off)
+else
+    EXTRA_FLAGS+=(--zchain "$MODEL/$Q4RS" --posttrain-cal off)
+fi
 
 say() { echo "[youngai $(date +%H:%M:%S)] $*"; }
 die() { echo "[youngai] ERROR: $*" >&2; exit 1; }
@@ -239,9 +246,16 @@ PY
     fi
 }
 
+gguf_v2_stamped() {
+    [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ] \
+        && [ -s "$MODEL/.gguf_v2.sha256" ] \
+        && [ "$(cat "$MODEL/.gguf_v2.sha256" 2>/dev/null)" = "$GGUF_SHA256" ]
+}
+
 check_disk() {
     local need=0 free
-    [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ] || need=$((need + GGUF_BYTES))
+    gguf_v2_stamped || need=$((need + GGUF_BYTES))
+    [ "$(fsize "$MODEL/$Q4RS")" = "$Q4RS_BYTES" ] || need=$((need + Q4RS_BYTES))
     [ "$(fsize "$MODEL/$PLE")" = "$PLE_BYTES" ] || need=$((need + PLE_BYTES))
     [ "$(fsize "$MODEL/$VIS")" = "$VIS_BYTES" ] || need=$((need + VIS_BYTES))
     [ -x "$BIN_DIR/ds4-server" ] || need=$((need + 250000000))
@@ -403,6 +417,8 @@ for f in files:
     sz = int(f.get("size", 0) or 0)
     if not p or p in large:
         continue
+    if p.startswith("v2-base/") or p.startswith("Qwen4-35B-A3B-1bit-restore-engine/") or p.startswith("Qwen4-35B-A3B-1bit-posttrain-cal/"):
+        continue
     if plat == "darwin-arm64" and p in ("bin/ds4", "bin/ds4-server"):
         continue
     if plat == "linux-aarch64" and p.startswith("bin/darwin-arm64/"):
@@ -472,15 +488,15 @@ PY
 ms_download_small_files() {
     local dest="$1" plat="$2" pypid=""
     trap '[ -n "$pypid" ] && kill "$pypid" 2>/dev/null || true; exit 143' INT TERM
-    python3 - "$MS_REPO" "$REPO" "$dest" "$plat" "$GGUF" "$PLE" "$VIS" "$CAL_DIR" <<'PY' &
-import concurrent.futures, json, os, shutil, sys, urllib.parse, urllib.request
+    python3 - "$MS_REPO" "$dest" "$plat" "$GGUF" "$PLE" "$VIS" <<'PY' &
+import concurrent.futures, json, os, sys, urllib.parse, urllib.request
 
 class Redirect308(urllib.request.HTTPRedirectHandler):
     def http_error_308(self, req, fp, code, msg, headers):
         return self.http_error_302(req, fp, 307, msg, headers)
 
 opener = urllib.request.build_opener(Redirect308())
-ms_repo, hf_repo, dest, plat, gguf, ple, vis, cal_dir = sys.argv[1:9]
+ms_repo, dest, plat, gguf, ple, vis = sys.argv[1:7]
 large = {gguf, ple, vis}
 api_url = f"https://modelscope.cn/api/v1/models/{ms_repo}/repo/files?Revision=master&Recursive=True"
 req = urllib.request.Request(api_url, headers={"User-Agent": "youngai/1.0"})
@@ -495,6 +511,8 @@ for f in files:
     p = f.get("Path", "")
     sz = int(f.get("Size", 0) or 0)
     if not p or p in large:
+        continue
+    if p.startswith("v2-base/") or p.startswith("Qwen4-35B-A3B-1bit-restore-engine/") or p.startswith("Qwen4-35B-A3B-1bit-posttrain-cal/"):
         continue
     if plat == "darwin-arm64" and p in ("bin/ds4", "bin/ds4-server"):
         continue
@@ -553,51 +571,6 @@ else:
             done_bytes += got_sz
             if done == 1 or done % 5 == 0 or done == total:
                 print(f"[youngai] synced support files: {done}/{total} ({done_bytes/1e6:.1f} MB)", flush=True)
-
-# Best-effort atomic fetch of optional posttrain-cal overlay from hf-mirror if absent on ModelScope
-cal_path = os.path.join(dest, cal_dir)
-if cal_dir and not os.path.isfile(os.path.join(cal_path, "base.fnv")):
-    cal_stage = cal_path + ".staging"
-    try:
-        shutil.rmtree(cal_stage, ignore_errors=True)
-        tree_url = f"https://hf-mirror.com/api/models/{hf_repo}/tree/main/{cal_dir}"
-        with opener.open(urllib.request.Request(tree_url, headers={"User-Agent": "youngai/1.0"}), timeout=5) as r:
-            entries = json.load(r)
-        cal_files = [e for e in entries if e.get("type") == "file" and e.get("path", "").startswith(cal_dir + "/")]
-        # Fetch weight files first, base.fnv last, all into a staging dir; commit atomically only if every file succeeds.
-        cal_files.sort(key=lambda e: (1 if os.path.basename(e.get("path", "")) == "base.fnv" else 0, e.get("path", "")))
-        got_base = False
-        got_weights = 0
-        for e in cal_files:
-            ep = e.get("path", "")
-            esz = int(e.get("size", 0) or 0)
-            rel = ep[len(cal_dir) + 1:]
-            if not rel:
-                continue
-            eout = os.path.join(cal_stage, rel)
-            os.makedirs(os.path.dirname(eout), exist_ok=True)
-            eu = f"https://hf-mirror.com/{hf_repo}/resolve/main/{urllib.parse.quote(ep, safe='/')}"
-            with opener.open(urllib.request.Request(eu, headers={"User-Agent": "youngai/1.0"}), timeout=20) as resp, open(eout, "wb") as fp:
-                while True:
-                    buf = resp.read(262144)
-                    if not buf:
-                        break
-                    fp.write(buf)
-            got = os.path.getsize(eout)
-            if esz > 0 and got != esz:
-                raise IOError(f"short read for {ep}: {got} != {esz}")
-            if rel == "base.fnv":
-                got_base = True
-            elif rel.endswith(".bin"):
-                got_weights += 1
-        if got_base and got_weights > 0:
-            if os.path.isdir(cal_path):
-                shutil.rmtree(cal_path, ignore_errors=True)
-            os.replace(cal_stage, cal_path)
-        else:
-            shutil.rmtree(cal_stage, ignore_errors=True)
-    except Exception:
-        shutil.rmtree(cal_stage, ignore_errors=True)
 PY
     pypid=$!
     wait "$pypid"
@@ -636,7 +609,22 @@ download() {
     done
     [ "$ok" = 1 ] || die "metadata/sidecar download failed (${HF_ENDPOINT:-source}); check network/proxy or choose another source"
     [ -s "$MODEL/SHA256SUMS" ] || die "SHA256SUMS missing from download"
-    curl_resume "$GGUF" "$MODEL/$GGUF" "$GGUF_BYTES" || return $?
+    if [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ] && ! gguf_v2_stamped; then
+        say "checking existing $GGUF against Gate-1 v2-base SHA-256..."
+        if [ "$(sha256 "$MODEL/$GGUF")" = "$GGUF_SHA256" ]; then
+            printf '%s\n' "$GGUF_SHA256" >"$MODEL/.gguf_v2.sha256"
+        else
+            say "replacing legacy 1-bit base with Gate-1 v2-base ($GGUF_REMOTE)"
+            rm -f "$MODEL/$GGUF" "$MODEL/.gguf_v2.sha256"
+        fi
+    fi
+    curl_resume "$GGUF_REMOTE" "$MODEL/$GGUF" "$GGUF_BYTES" || return $?
+    printf '%s\n' "$GGUF_SHA256" >"$MODEL/.gguf_v2.sha256"
+    if [ "$(fsize "$MODEL/$Q4RS")" = "$Q4RS_BYTES" ] && [ "$(sha256 "$MODEL/$Q4RS")" != "$Q4RS_SHA256" ]; then
+        say "replacing stale restoration sidecar with Q4RS v3.1 ($Q4RS_REMOTE)"
+        rm -f "$MODEL/$Q4RS"
+    fi
+    curl_resume "$Q4RS_REMOTE" "$MODEL/$Q4RS" "$Q4RS_BYTES" || return $?
     curl_resume "$PLE" "$MODEL/$PLE" "$PLE_BYTES" || return $?
     curl_resume "$VIS" "$MODEL/$VIS" "$VIS_BYTES" || return $?
     chmod +x "$BIN_DIR/ds4" "$BIN_DIR/ds4-server"
@@ -648,7 +636,7 @@ download() {
 curl_resume() {
     local rel="$1" dest="$2" expected="$3"
     if [ "$(fsize "$dest")" = "$expected" ]; then
-        say "$rel already present ($(awk -v b="$expected" 'BEGIN{printf "%.2f GB", b/1e9}'))"
+        say "$rel already present ($(awk -v b="$expected" 'BEGIN{if(b<1e8) printf "%.2f MB", b/1e6; else printf "%.2f GB", b/1e9}'))"
         return 0
     fi
     mkdir -p "$(dirname "$dest")"
@@ -670,9 +658,9 @@ curl_resume() {
         [ -n "${HF_TOKEN:-}" ] && auth_args=(-H "Authorization: Bearer ${HF_TOKEN}")
     fi
     if [ "$cur" -gt 0 ]; then
-        say "resuming $rel from $(awk -v c="$cur" -v e="$expected" 'BEGIN{printf "%.2f / %.2f GB (%.1f%%)", c/1e9, e/1e9, 100.0*c/e}')"
+        say "resuming $rel from $(awk -v c="$cur" -v e="$expected" 'BEGIN{if(e<1e8) printf "%.2f / %.2f MB (%.1f%%)", c/1e6, e/1e6, 100.0*c/e; else printf "%.2f / %.2f GB (%.1f%%)", c/1e9, e/1e9, 100.0*c/e}')"
     else
-        say "downloading $rel ($(awk -v e="$expected" 'BEGIN{printf "%.2f GB", e/1e9}'))"
+        say "downloading $rel ($(awk -v e="$expected" 'BEGIN{if(e<1e8) printf "%.2f MB", e/1e6; else printf "%.2f GB", e/1e9}'))"
     fi
     local attempt=1 max_attempts=10 src_fails=0 cpid="" ppid="" stop=0 errf="$tmp.err"
     trap 'stop=1; [ -n "$ppid" ] && kill "$ppid" 2>/dev/null || true; [ -n "$cpid" ] && kill "$cpid" 2>/dev/null || true; rm -f "$errf"; exit 143' INT TERM
@@ -759,10 +747,12 @@ check_sha_entry() {
 verify_files() {
     detect_platform
     [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ] || die "$MODEL/$GGUF missing or wrong size ($(fsize "$MODEL/$GGUF") != $GGUF_BYTES)"
+    [ "$(fsize "$MODEL/$Q4RS")" = "$Q4RS_BYTES" ] || die "$MODEL/$Q4RS missing or wrong size ($(fsize "$MODEL/$Q4RS") != $Q4RS_BYTES)"
+    local q4rs_got
+    q4rs_got=$(sha256 "$MODEL/$Q4RS")
+    [ "$q4rs_got" = "$Q4RS_SHA256" ] || die "SHA-256 mismatch for $Q4RS (got $q4rs_got, expected $Q4RS_SHA256)"
     [ "$(fsize "$MODEL/$PLE")" = "$PLE_BYTES" ] || die "$MODEL/$PLE missing or wrong size ($(fsize "$MODEL/$PLE") != $PLE_BYTES)"
     [ "$(fsize "$MODEL/$VIS")" = "$VIS_BYTES" ] || die "$MODEL/$VIS missing or wrong size ($(fsize "$MODEL/$VIS") != $VIS_BYTES)"
-    [ -d "$MODEL/$RS_DIR" ] && ls "$MODEL/$RS_DIR"/gr_L*.bin >/dev/null 2>&1 || die "missing restoration sidecar $MODEL/$RS_DIR"
-    [ -d "$MODEL/$CAL_DIR" ] || say "note: optional calibration overlay $MODEL/$CAL_DIR not found"
     [ -x "$BIN_DIR/ds4" ] && [ -x "$BIN_DIR/ds4-server" ] || die "missing executables under $BIN_DIR"
     if [ "$PLAT" = "darwin-arm64" ]; then
         [ -s "$MODEL/metal/qwen4.metal" ] && [ -s "$MODEL/metal/qwen4_vision.metal" ] || die "missing Metal kernels under $MODEL/metal/"
@@ -773,12 +763,15 @@ verify_files() {
         check_sha_entry "bin/ds4-server" "$BIN_DIR/ds4-server"
     fi
     if [ "$VERIFY_ALL" = 1 ]; then
-        say "verifying full SHA-256 for GGUF, PLE, and vision sidecar (may take ~35s)..."
-        check_sha_entry "$GGUF" "$MODEL/$GGUF"
+        say "verifying full SHA-256 for Gate-1 GGUF, PLE, and vision sidecar (may take ~35s)..."
+        local gguf_got
+        gguf_got=$(sha256 "$MODEL/$GGUF")
+        [ "$gguf_got" = "$GGUF_SHA256" ] || die "SHA-256 mismatch for $GGUF_REMOTE (got $gguf_got, expected $GGUF_SHA256)"
+        printf '%s\n' "$GGUF_SHA256" >"$MODEL/.gguf_v2.sha256"
         check_sha_entry "$PLE" "$MODEL/$PLE"
         check_sha_entry "$VIS" "$MODEL/$VIS"
     fi
-    say "verified binaries, model, PLE table, vision sidecar, and plug-in sidecars"
+    say "verified binaries, Gate-1 1-bit base, Q4RS v3.1 sidecar, PLE table, and vision sidecar"
 }
 
 start() {
@@ -841,9 +834,9 @@ chat() {
 support_have_bytes() {
     [ -d "$MODEL" ] || { echo 0; return; }
     if stat -f %z "$MODEL" >/dev/null 2>&1; then
-        find "$MODEL" -type f ! -name "$GGUF*" ! -name "$PLE*" ! -name "$VIS*" ! -name '.support_bytes*' -exec stat -L -f %z {} + 2>/dev/null | awk '{s+=$1} END{print s+0}'
+        find "$MODEL" -type f ! -name "$GGUF*" ! -name "$Q4RS*" ! -name "$PLE*" ! -name "$VIS*" ! -name '.support_bytes*' ! -name '.gguf_v2.sha256' -exec stat -L -f %z {} + 2>/dev/null | awk '{s+=$1} END{print s+0}'
     else
-        find "$MODEL" -type f ! -name "$GGUF*" ! -name "$PLE*" ! -name "$VIS*" ! -name '.support_bytes*' -exec stat -L -c %s {} + 2>/dev/null | awk '{s+=$1} END{print s+0}'
+        find "$MODEL" -type f ! -name "$GGUF*" ! -name "$Q4RS*" ! -name "$PLE*" ! -name "$VIS*" ! -name '.support_bytes*' ! -name '.gguf_v2.sha256' -exec stat -L -c %s {} + 2>/dev/null | awk '{s+=$1} END{print s+0}'
     fi
 }
 
@@ -851,7 +844,7 @@ probe() {
     local g_have p_have v_have sup_have sup_tot=160000000 sc_have=0
     echo "repo $REPO"
     echo "base $BASE_REPO"
-    if [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ]; then g_have=$GGUF_BYTES
+    if gguf_v2_stamped || [ "$(fsize "$MODEL/$GGUF")" = "$GGUF_BYTES" ]; then g_have=$GGUF_BYTES
     else g_have=$(fsize "$MODEL/$GGUF.partdownload"); fi
     if [ "$(fsize "$MODEL/$PLE")" = "$PLE_BYTES" ]; then p_have=$PLE_BYTES
     else p_have=$(fsize "$MODEL/$PLE.partdownload"); fi
@@ -870,8 +863,8 @@ probe() {
     echo "engram $PLE_BYTES $p_have"
     echo "vision $VIS $VIS_BYTES $v_have"
     echo "support $sup_tot $sup_have"
-    [ -d "$MODEL/$RS_DIR" ] && ls "$MODEL/$RS_DIR"/gr_L*.bin >/dev/null 2>&1 && sc_have=1
-    echo "sidecar restore $RS_DIR $sc_have"
+    [ "$(fsize "$MODEL/$Q4RS")" = "$Q4RS_BYTES" ] && sc_have=1
+    echo "sidecar restore $Q4RS $sc_have"
 }
 
 case "$CMD" in

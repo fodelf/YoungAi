@@ -15,12 +15,17 @@ $MsRepo = "wuwuwenzhou/Qwen4-35B-A3B-1bit-VQ-GGUF"
 $script:UseMs = $false
 $BaseRepo = "Qwen/Qwen4-35B-A3B"
 $Gguf = "Qwen4-35B-A3B-1bit.gguf"
+$GgufRemote = "v2-base/Qwen4-35B-A3B-1bit.gguf"
 [int64]$GgufBytes = 12133591328
+$GgufSha256 = "123f00b6b20009cdc409c9d116990f062f4010e6178ca0da4086f2e66591c337"
+$Q4rs = "Qwen4-35B-A3B-1bit-restore.q4rs.bin"
+$Q4rsRemote = "v2-base/Qwen4-35B-A3B-1bit-q4rs-v31.q4rs.bin"
+[int64]$Q4rsBytes = 38307816
+$Q4rsSha256 = "c09291183e0b9001638f5137e9ba3e98c3fe21fa4a0b7d1453c37a12592e4a0c"
 $Ple = "Qwen4-35B-A3B-ple-iq4nl128.engram4"
 [int64]$PleBytes = 10560236576
 $Vision = "Qwen4-35B-A3B-1bit.vision.gguf"
 [int64]$VisionBytes = 893975008
-$RsDir = "Qwen4-35B-A3B-1bit-restore-engine"
 
 $Dir = Join-Path $env:USERPROFILE "youngai-qwen4"
 $Endpoint = ""
@@ -88,9 +93,9 @@ function Invoke-Probe {
     Write-Output "gguf $Gguf $GgufBytes $gHave"
     Write-Output "engram $PleBytes $pHave"
     Write-Output "vision $Vision $VisionBytes $vHave"
-    $rsPath = Join-Path $ModelDir $RsDir
-    $scHave = if ((Test-Path -LiteralPath $rsPath) -and (Get-ChildItem -LiteralPath $rsPath -Filter "gr_L*.bin" -ErrorAction SilentlyContinue | Select-Object -First 1)) { 1 } else { 0 }
-    Write-Output "sidecar restore $RsDir $scHave"
+    $q4rsPath = Join-Path $ModelDir $Q4rs
+    $scHave = if ((Get-FileSize64 $q4rsPath) -eq $Q4rsBytes) { 1 } else { 0 }
+    Write-Output "sidecar restore $Q4rs $scHave"
 }
 
 function Test-CnIp {
@@ -188,6 +193,37 @@ function Verify-Sha([string]$SumFile, [string]$RelPath, [string]$FilePath) {
     if ($got -ne $want) { throw "SHA-256 mismatch for $RelPath (got $got, expected $want)" }
 }
 
+function Ensure-Gate1Base {
+    $ggufPath = Join-Path $ModelDir $Gguf
+    $stampPath = Join-Path $ModelDir ".gguf_v2.sha256"
+    if ((Get-FileSize64 $ggufPath) -eq $GgufBytes) {
+        if ((Test-Path -LiteralPath $stampPath -PathType Leaf) -and ((Get-Content -LiteralPath $stampPath -Raw).Trim() -eq $GgufSha256)) {
+            return
+        }
+        $got = (Get-FileHash -LiteralPath $ggufPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($got -eq $GgufSha256) {
+            Set-Content -LiteralPath $stampPath -Value $GgufSha256 -NoNewline
+            return
+        }
+        Remove-Item -LiteralPath $ggufPath -Force
+        if (Test-Path -LiteralPath $stampPath) { Remove-Item -LiteralPath $stampPath -Force }
+    }
+    Fetch-File $GgufRemote $ggufPath $GgufBytes
+    Set-Content -LiteralPath $stampPath -Value $GgufSha256 -NoNewline
+}
+
+function Ensure-Q4rsSidecar {
+    $q4rsPath = Join-Path $ModelDir $Q4rs
+    if ((Get-FileSize64 $q4rsPath) -eq $Q4rsBytes) {
+        $got = (Get-FileHash -LiteralPath $q4rsPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($got -eq $Q4rsSha256) { return }
+        Remove-Item -LiteralPath $q4rsPath -Force
+    }
+    Fetch-File $Q4rsRemote $q4rsPath $Q4rsBytes
+    $got = (Get-FileHash -LiteralPath $q4rsPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($got -ne $Q4rsSha256) { throw "SHA-256 mismatch for $Q4rs (got $got, expected $Q4rsSha256)" }
+}
+
 function Invoke-Download {
     New-Item -ItemType Directory -Force -Path $ModelDir | Out-Null
     Resolve-Source
@@ -196,13 +232,14 @@ function Invoke-Download {
         foreach ($f in $tree.Data.Files) {
             if ($f.Type -eq "tree") { continue }
             $rel = [string]$f.Path
-            if (-not $rel -or $rel -like "bin/*" -or $rel -like "metal/*") { continue }
+            if (-not $rel -or $rel -like "bin/*" -or $rel -like "metal/*" -or $rel -like "v2-base/*" -or $rel -like "Qwen4-35B-A3B-1bit-restore-engine/*" -or $rel -like "Qwen4-35B-A3B-1bit-posttrain-cal/*") { continue }
             if ($rel -eq $Gguf -or $rel -eq $Ple -or $rel -eq $Vision) { continue }
             $dst = Join-Path $ModelDir ($rel -replace '/', '\')
             if ((Get-FileSize64 $dst) -eq [int64]$f.Size -and [int64]$f.Size -gt 0) { continue }
             Fetch-File $rel $dst ([int64]$f.Size)
         }
-        Fetch-File $Gguf (Join-Path $ModelDir $Gguf) $GgufBytes
+        Ensure-Gate1Base
+        Ensure-Q4rsSidecar
         Fetch-File $Ple (Join-Path $ModelDir $Ple) $PleBytes
         Fetch-File $Vision (Join-Path $ModelDir $Vision) $VisionBytes
         return
@@ -218,9 +255,10 @@ function Invoke-Download {
     $env:TQDM_MININTERVAL = "2"
     $hfCmd = Get-Command "hf" -ErrorAction SilentlyContinue
     if ($hfCmd) {
-        & $hfCmd.Source download $Repo --local-dir $ModelDir --exclude "bin/*" "metal/*" $Gguf $Ple $Vision
+        & $hfCmd.Source download $Repo --local-dir $ModelDir --exclude "bin/*" "metal/*" "v2-base/*" "Qwen4-35B-A3B-1bit-restore-engine/*" "Qwen4-35B-A3B-1bit-posttrain-cal/*" $Gguf $Ple $Vision
         if ($LASTEXITCODE -ne 0) { throw "hf download failed ($LASTEXITCODE)" }
-        Fetch-File $Gguf (Join-Path $ModelDir $Gguf) $GgufBytes
+        Ensure-Gate1Base
+        Ensure-Q4rsSidecar
         Fetch-File $Ple (Join-Path $ModelDir $Ple) $PleBytes
         Fetch-File $Vision (Join-Path $ModelDir $Vision) $VisionBytes
         return
@@ -230,13 +268,14 @@ function Invoke-Download {
     foreach ($f in $tree) {
         if ($f.type -ne "file") { continue }
         $rel = [string]$f.path
-        if (-not $rel -or $rel -like "bin/*" -or $rel -like "metal/*") { continue }
+        if (-not $rel -or $rel -like "bin/*" -or $rel -like "metal/*" -or $rel -like "v2-base/*" -or $rel -like "Qwen4-35B-A3B-1bit-restore-engine/*" -or $rel -like "Qwen4-35B-A3B-1bit-posttrain-cal/*") { continue }
         if ($rel -eq $Gguf -or $rel -eq $Ple -or $rel -eq $Vision) { continue }
         $dst = Join-Path $ModelDir ($rel -replace '/', '\')
         if ((Get-FileSize64 $dst) -eq [int64]$f.size -and [int64]$f.size -gt 0) { continue }
         Fetch-File $rel $dst ([int64]$f.size)
     }
-    Fetch-File $Gguf (Join-Path $ModelDir $Gguf) $GgufBytes
+    Ensure-Gate1Base
+    Ensure-Q4rsSidecar
     Fetch-File $Ple (Join-Path $ModelDir $Ple) $PleBytes
     Fetch-File $Vision (Join-Path $ModelDir $Vision) $VisionBytes
 }

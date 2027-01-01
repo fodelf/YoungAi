@@ -318,7 +318,7 @@ $(OUT)/amp/v41_amp_run.o: $(AMP)/v41_amp_run.c $(AMP)/v41_calib_dump.inc.c $(QZ)
                       ../common/young_etgd.h ../common/young_gr_fnv.h ../common/young_gguf.h ../engine/include/young.h ../engine/include/young_v41_api.h
 	@mkdir -p $(dir $@)
 	$(CC) $(BARE) $(NATIVE) -std=c99 -Wall $(SHARED_INC) -I$(CUDA_HOME)/include -c $< -o $@
-$(OUT)/amp/v41_q4_ptf1.o: $(AMP)/v41_q4_ptf1.c ../engine/core/core_ptrain.h ../engine/include/young_gpu_bwd.h ../engine/include/young.h ../engine/include/young_v41_api.h
+$(OUT)/amp/v41_q4_ptf1.o: $(AMP)/v41_q4_ptf1.c ../engine/core/core_ptrain.h ../engine/core/core_q4rs.h ../engine/include/young_gpu_bwd.h ../engine/include/young.h ../engine/include/young_v41_api.h
 	@mkdir -p $(dir $@)
 	$(CC) $(BARE) $(NATIVE) -std=c99 -Wall $(SHARED_INC) -c $< -o $@
 # 蒸馏靶: -fmad=false 与解算器同旗标(同输入两路必须出同一个数); 链 cublas 与 src/common 的 GGUF 读器/type43 解码
@@ -544,15 +544,15 @@ ifeq ($(UNAME_S)-$(CUDA),Linux-1)
 v41_quantize: $(OUT)/quantize/v41_quantize $(OUT)/quantize/libv41vq.so
 $(OUT)/quantize/v41_vq.o: $(QZ)/v41_vq.cu $(V41_DQH) $(QZ)/v41_vq_rate.h $(QZ)/v41_vq_rate.inc.cu $(QZ)/v41_vq_pool.inc.cu
 	@mkdir -p $(dir $@)
-	$(NVCC) -O3 -arch=native -fmad=false -Xcompiler -fPIC -c $< -o $@
+	$(NVCC) -O3 -arch=native -fmad=false $(SHARED_INC) -Xcompiler -fPIC -c $< -o $@
 $(OUT)/quantize/v41_fp4.o: $(QZ)/v41_fp4.cu $(V41_DQH)
 	@mkdir -p $(dir $@)
-	$(NVCC) -O3 -arch=native -fmad=false -Xcompiler -fPIC -c $< -o $@
+	$(NVCC) -O3 -arch=native -fmad=false $(SHARED_INC) -Xcompiler -fPIC -c $< -o $@
 # 骨架 q4_K(2026-09-19): 编码复用 quants.c 的唯一生产实现(零语料, imatrix=NULL), 解码是本文件的 GPU 核。
 # quants 要 -fPIC 单独编一份: libv41vq.so 里带着 v41_q4k.o, 它引用 ds4q_quantize_chunk。
 $(OUT)/quantize/v41_q4k.o: $(QZ)/v41_q4k.cu $(V41_DQH) $(QZ)/quants.h
 	@mkdir -p $(dir $@)
-	$(NVCC) -O3 -arch=native -fmad=false -Xcompiler -fPIC -c $< -o $@
+	$(NVCC) -O3 -arch=native -fmad=false $(SHARED_INC) -Xcompiler -fPIC -c $< -o $@
 $(OUT)/quantize/quants_pic.o: $(QZ)/quants.c $(QUANTS_INC) $(QZ)/quants.h $(QZ)/onebit_quant.h
 	@mkdir -p $(dir $@)
 	$(CC) $(BARE) -std=c99 -fPIC -c $< -o $@
@@ -563,11 +563,11 @@ $(OUT)/quantize/onebit_pic.o: $(QZ)/onebit_quant.c $(QZ)/onebit_quant.h
 # 校准列权(2026-09-20 深夜): 只进量化器, 不进 libv41vq.so —— 它引用 cuBLAS, 塞进 .so 会让教师端 ctypes 加载多一个依赖。
 $(OUT)/quantize/v41_calib.o: $(QZ)/v41_calib.cu $(V41_DQH) $(QZ)/v41_calib.h
 	@mkdir -p $(dir $@)
-	$(NVCC) -O3 -arch=native -fmad=false -c $< -o $@
+	$(NVCC) -O3 -arch=native -fmad=false $(SHARED_INC) -c $< -o $@
 # 级 2 误差反馈(2026-09-21): cuSOLVER 的 potrf/potri, 同样只进量化器
 $(OUT)/quantize/v41_ef.o: $(QZ)/v41_ef.cu $(V41_DQH) $(QZ)/v41_ef.h $(QZ)/v41_calib.h
 	@mkdir -p $(dir $@)
-	$(NVCC) -O3 -arch=native -fmad=false -c $< -o $@
+	$(NVCC) -O3 -arch=native -fmad=false $(SHARED_INC) -c $< -o $@
 V41Q_OBJS := $(OUT)/quantize/v41_vq.o $(OUT)/quantize/v41_fp4.o $(OUT)/quantize/v41_q4k.o $(OUT)/quantize/quants_pic.o $(OUT)/quantize/onebit_pic.o $(OUT)/quantize/v41_calib.o $(OUT)/quantize/v41_ef.o
 $(OUT)/quantize/libv41vq.so: $(OUT)/quantize/v41_vq.o $(OUT)/quantize/v41_q4k.o $(OUT)/quantize/quants_pic.o $(OUT)/quantize/onebit_pic.o
 	@mkdir -p $(dir $@)

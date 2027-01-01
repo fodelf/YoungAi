@@ -1,6 +1,7 @@
 /* core_qwen4_auto.c — Portable PLE table resolution and automatic ②/④ sidecar discovery for Qwen4. */
 #include "core_internal.h"
 #include "core_qwen4.h"
+#include "core_q4rs.h"
 #include "young_gr_fnv.h"
 #include <dirent.h>
 #include <sys/stat.h>
@@ -105,9 +106,16 @@ static void q4_strip_gguf(const char *model_path, char *stem, size_t cap) {
 static bool q4_find_restore_dir(const char *model_path, char *out, size_t cap) {
     char stem[4096];
     q4_strip_gguf(model_path, stem, sizeof stem);
+    const size_t ls = strlen(stem);
+    if (!ls) return false;
+    const char *q4suf = "-restore.q4rs.bin";
+    if (ls + strlen(q4suf) < cap) {
+        snprintf(out, cap, "%s%s", stem, q4suf);
+        if (q4rs_is_file(out)) return true;
+    }
     const char *suf = "-restore-engine";
-    const size_t ls = strlen(stem), lf = strlen(suf);
-    if (!ls || ls + lf >= cap) return false;
+    const size_t lf = strlen(suf);
+    if (ls + lf >= cap) { out[0] = '\0'; return false; }
     memcpy(out, stem, ls);
     memcpy(out + ls, suf, lf + 1u);
     if (q4_is_dir(out) && q4_dir_has_sidecar_weights(out)) return true;

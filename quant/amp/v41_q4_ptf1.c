@@ -1,6 +1,7 @@
 /* v41_q4_ptf1.c — Qwen4 FP teacher helpers (--dump-x for Stage A, --make-ptf1 for Stage B). */
 #define _POSIX_C_SOURCE 200809L
 #include "../../engine/core/core_ptrain.h"
+#include "../../engine/core/core_q4rs.h"
 #include "young_gpu_bwd.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -95,7 +96,22 @@ static int parse_seq_line(const char *ln, ptf_seq *out) {
     return 0;
 }
 
-int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path, uint32_t K, int no_engram) {
+typedef struct {
+    ds4_gpu_tensor *d_rows;
+    uint8_t *h_layers[DS4_MAX_LAYER];
+    uint32_t c0, rk, nl;
+} rtk_cap_ctx;
+
+static bool rtk_glog_cb(void *ud, uint32_t il, const ds4_gpu_tensor *glog, uint32_t n_tok) {
+    rtk_cap_ctx *rc = (rtk_cap_ctx *)ud;
+    if (il >= rc->nl || !rc->h_layers[il]) return true;
+    const size_t rb = (size_t)rc->rk * 3u;
+    return ds4_gpu_qwen4_router_topk_u8f16_tensor(rc->d_rows, glog, n_tok, DS4_N_EXPERT, rc->rk) &&
+           ds4_gpu_tensor_read(rc->d_rows, 0, rc->h_layers[il] + (size_t)rc->c0 * rb, (uint64_t)n_tok * rb);
+}
+
+int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path, uint32_t K,
+                     const char *rtk_out_path, uint32_t rtk_k, int no_engram) {
     FILE *fi = fopen(seqs_path, "r");
     if (!fi) { fprintf(stderr, "ds4: cannot open %s\n", seqs_path); return 1; }
     ptf_seq *seqs = NULL; uint32_t ns = 0, cs = 0, max_l = 0;
@@ -125,17 +141,38 @@ int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path,
     float   *htp  = (float *)malloc((size_t)M * K * 4u);
     float   *htr  = (float *)malloc((size_t)M * 4u);
     FILE *fo = fopen(out_path, "wb");
-    bool ok = dtid && dtp && dtr && htid && htp && htr && fo;
+    FILE *fr = (rtk_out_path && rtk_out_path[0]) ? fopen(rtk_out_path, "wb") : NULL;
+    const bool do_rtk = (rtk_out_path && rtk_out_path[0]);
+    const uint32_t RK = rtk_k > 0u && rtk_k <= 32u ? rtk_k : 16u;
+    const uint32_t NL = DS4_N_LAYER;
+    rtk_cap_ctx rctx;
+    memset(&rctx, 0, sizeof rctx);
+    rctx.rk = RK; rctx.nl = NL;
+    bool ok = dtid && dtp && dtr && htid && htp && htr && fo && (!do_rtk || fr);
+    if (ok && do_rtk) {
+        rctx.d_rows = ds4_gpu_tensor_alloc((uint64_t)cap * RK * 3u);
+        ok = rctx.d_rows != NULL;
+        for (uint32_t il = 0; ok && il < NL; il++) {
+            rctx.h_layers[il] = (uint8_t *)malloc((size_t)M * RK * 3u);
+            if (!rctx.h_layers[il]) ok = false;
+        }
+        if (ok) {
+            const uint32_t rhd[4] = { Q4RS_RTK_MAGIC, NL, RK, ns };
+            ok = fwrite(rhd, 4, 4, fr) == 4;
+        }
+    }
     if (ok) {
         const uint32_t hd[3] = { 0x31465450u, K, ns };
         ok = fwrite(hd, 4, 3, fo) == 3;
     }
+    if (ok && do_rtk) q4rs_set_glog_hook(rtk_glog_cb, &rctx);
     uint64_t tot_rows = 0;
     for (uint32_t i = 0; ok && i < ns; i++) {
         const uint32_t L = seqs[i].n, mm = L - 1u;
         pt_state_reset(&st);
         for (uint32_t c0 = 0; ok && c0 < mm; ) {
             const uint32_t nc = (mm - c0 < cap) ? (mm - c0) : cap;
+            rctx.c0 = c0;
             ok = v41_forward(e, &st, seqs[i].ids + c0, nc) &&
                  ds4_gpu_bwd_topk_tensor(dtid, dtp, dtr, st.logits, 0, nc, V, K) &&
                  ds4_gpu_tensor_read(dtid, 0, htid + (size_t)c0 * K, (uint64_t)nc * K * 4u) &&
@@ -148,12 +185,23 @@ int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path,
                  fwrite(htid, 4, (size_t)mm * K, fo) == (size_t)mm * K &&
                  fwrite(htp, 4, (size_t)mm * K, fo) == (size_t)mm * K &&
                  fwrite(htr, 4, mm, fo) == mm;
+            if (ok && do_rtk) {
+                const size_t lbytes = (size_t)mm * RK * 3u;
+                ok = fwrite(&L, 4, 1, fr) == 1 && fwrite(seqs[i].ids, 4, L, fr) == L;
+                for (uint32_t il = 0; ok && il < NL; il++)
+                    ok = fwrite(rctx.h_layers[il], 1, lbytes, fr) == lbytes;
+            }
             tot_rows += mm;
             if ((i + 1u) % 25u == 0u || i + 1u == ns)
-                fprintf(stderr, "ds4: [make-ptf1] %u/%u seqs (%llu rows)\n", i + 1u, ns, (unsigned long long)tot_rows);
+                fprintf(stderr, "ds4: [make-ptf1] %u/%u seqs (%llu rows%s)\n",
+                        i + 1u, ns, (unsigned long long)tot_rows, do_rtk ? " +RTK1" : "");
         }
     }
+    if (do_rtk) q4rs_set_glog_hook(NULL, NULL);
     if (fo) fclose(fo);
+    if (fr) fclose(fr);
+    for (uint32_t il = 0; il < NL; il++) free(rctx.h_layers[il]);
+    if (rctx.d_rows) ds4_gpu_tensor_free(rctx.d_rows);
     free(htid); free(htp); free(htr);
     if (dtid) ds4_gpu_tensor_free(dtid);
     if (dtp) ds4_gpu_tensor_free(dtp);
@@ -162,7 +210,8 @@ int v41_q4_make_ptf1(ds4_engine *e, const char *seqs_path, const char *out_path,
     for (uint32_t i = 0; i < ns; i++) free(seqs[i].ids);
     free(seqs);
     if (!ok) { fprintf(stderr, "ds4: make-ptf1 failed\n"); return 1; }
-    printf("[make-ptf1] %u seqs, %llu rows (K=%u) -> %s\n", ns, (unsigned long long)tot_rows, K, out_path);
+    printf("[make-ptf1] %u seqs, %llu rows (K=%u) -> %s%s%s\n",
+           ns, (unsigned long long)tot_rows, K, out_path, do_rtk ? " + RTK1 -> " : "", do_rtk ? rtk_out_path : "");
     return 0;
 }
 

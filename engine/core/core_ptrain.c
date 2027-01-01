@@ -248,16 +248,21 @@ bool pt_opt_step(const pt_cfg *c, pt_run *r, uint32_t step, double *gnorm, int *
             if (!ds4_gpu_tensor_write(r->gA[il], 0, zero, n2 * 4) || !ds4_gpu_tensor_write(r->gB[il], 0, zero, n2 * 4)) return false;
     }
     for (uint32_t il = c->layer_lo; il <= c->layer_hi; il++) {
+        const uint32_t Kl = r->st.ampK[il] ? r->st.ampK[il] : r->K;
+        if (!Kl || !r->gA[il]) continue;
         double a = 0, bb = 0;
-        if (!ds4_gpu_bwd_sumsq_tensor(r->gA[il], (uint64_t)r->K * DS4_N_EMBD, &a) || !ds4_gpu_bwd_sumsq_tensor(r->gB[il], (uint64_t)r->K * DS4_N_EMBD, &bb)) return false;
+        if (!ds4_gpu_bwd_sumsq_tensor(r->gA[il], (uint64_t)Kl * DS4_N_EMBD, &a) || !ds4_gpu_bwd_sumsq_tensor(r->gB[il], (uint64_t)Kl * DS4_N_EMBD, &bb)) return false;
         ss += a + bb;
     }
     const double gn = sqrt(ss);
     const float gs = (c->clip > 0.f && gn > c->clip) ? (float)(c->clip / gn) : 1.0f;
     const float lra = pt_lr_at(c, r, step, c->lr), lrb = pt_lr_at(c, r, step, c->lr_b > 0.f ? c->lr_b : c->lr);
-    for (uint32_t il = c->layer_lo; il <= c->layer_hi; il++)
-        if (!ds4_gpu_bwd_adam_tensor(r->st.ampA[il], r->gA[il], r->mA[il], r->vA[il], (uint64_t)r->K * DS4_N_EMBD, lra, 0.9f, 0.999f, 1e-8f, gs, step) ||
-            !ds4_gpu_bwd_adam_tensor(r->st.ampB[il], r->gB[il], r->mB[il], r->vB[il], (uint64_t)r->K * DS4_N_EMBD, lrb, 0.9f, 0.999f, 1e-8f, gs, step)) return false;
+    for (uint32_t il = c->layer_lo; il <= c->layer_hi; il++) {
+        const uint32_t Kl = r->st.ampK[il] ? r->st.ampK[il] : r->K;
+        if (!Kl || !r->gA[il]) continue;
+        if (!ds4_gpu_bwd_adam_tensor(r->st.ampA[il], r->gA[il], r->mA[il], r->vA[il], (uint64_t)Kl * DS4_N_EMBD, lra, 0.9f, 0.999f, 1e-8f, gs, step) ||
+            !ds4_gpu_bwd_adam_tensor(r->st.ampB[il], r->gB[il], r->mB[il], r->vB[il], (uint64_t)Kl * DS4_N_EMBD, lrb, 0.9f, 0.999f, 1e-8f, gs, step)) return false;
+    }
     *gnorm = gn; *clipped = gs < 1.f;
     return true;
 }

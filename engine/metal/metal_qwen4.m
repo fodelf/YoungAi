@@ -11,6 +11,8 @@ static uint8_t g_q4_rb_on[Q4_MAX_LAYERS];
 static v41_scratch g_q4_gdn_oraw, g_q4_attn_pacc, g_q4_attn_pmax, g_q4_attn_psum, g_q4_am_parts;
 static ds4_gpu_tensor *g_q4_hcmix_t, *g_q4_shg_t, *g_q4_shu_t, *g_q4_shs_t;
 static uint64_t g_q4_hcmix_cap, g_q4_shg_cap, g_q4_shu_cap, g_q4_shs_cap;
+static ds4_gpu_tensor *g_q4_aa_T, *g_q4_rt_T, *g_q4_ex_T;
+static uint64_t g_q4_aa_T_cap, g_q4_rt_T_cap, g_q4_ex_T_cap;
 
 static ds4_gpu_tensor *q4_grow_t(ds4_gpu_tensor **slot, uint64_t *cap, uint64_t need) {
     if (*slot && *cap >= need) return *slot;
@@ -19,13 +21,19 @@ static ds4_gpu_tensor *q4_grow_t(ds4_gpu_tensor **slot, uint64_t *cap, uint64_t 
     *cap = *slot ? need : 0u;
     return *slot;
 }
-uint64_t ds4_metal_qwen4_scratch_bytes(void) { return g_q4_hcmix_cap + g_q4_shg_cap + g_q4_shu_cap + g_q4_shs_cap; }
+uint64_t ds4_metal_qwen4_scratch_bytes(void) {
+    return g_q4_hcmix_cap + g_q4_shg_cap + g_q4_shu_cap + g_q4_shs_cap +
+           g_q4_aa_T_cap + g_q4_rt_T_cap + g_q4_ex_T_cap;
+}
 uint64_t ds4_metal_qwen4_scratch_release(void) {
     const uint64_t freed = ds4_metal_qwen4_scratch_bytes();
     ds4_gpu_tensor_free(g_q4_hcmix_t); g_q4_hcmix_t = NULL; g_q4_hcmix_cap = 0u;
     ds4_gpu_tensor_free(g_q4_shg_t);   g_q4_shg_t = NULL;   g_q4_shg_cap = 0u;
     ds4_gpu_tensor_free(g_q4_shu_t);   g_q4_shu_t = NULL;   g_q4_shu_cap = 0u;
     ds4_gpu_tensor_free(g_q4_shs_t);   g_q4_shs_t = NULL;   g_q4_shs_cap = 0u;
+    ds4_gpu_tensor_free(g_q4_aa_T);    g_q4_aa_T = NULL;    g_q4_aa_T_cap = 0u;
+    ds4_gpu_tensor_free(g_q4_rt_T);    g_q4_rt_T = NULL;    g_q4_rt_T_cap = 0u;
+    ds4_gpu_tensor_free(g_q4_ex_T);    g_q4_ex_T = NULL;    g_q4_ex_T_cap = 0u;
     return freed;
 }
 
@@ -494,4 +502,226 @@ int ds4_gpu_qwen4_argmax_prob_tensor(ds4_gpu_tensor *out_am, const ds4_gpu_tenso
     if (!v41_launch("kernel_q4_argmax_prob_part", b1, 3, MTLSizeMake(32, 1, 1), MTLSizeMake(256, 1, 1))) return 0;
     v41_bind b2[] = { V41_T(out_am), V41_B(parts, 0) };
     return v41_launch("kernel_q4_argmax_prob_red", b2, 2, MTLSizeMake(1, 1, 1), MTLSizeMake(32, 1, 1));
+}
+
+/* ==================== Q4RS v1/v2/v3 Forward Inference (Metal) ==================== */
+
+static inline uint16_t q4_mtl_f32_to_bf16(float x) {
+    uint32_t u; memcpy(&u, &x, 4);
+    if ((u & 0x7FFFFFFFu) > 0x7F800000u) return (uint16_t)((u >> 16) | 0x0040u);
+    return (uint16_t)((u + 0x7FFFu + ((u >> 16) & 1u)) >> 16);
+}
+
+static ds4_gpu_tensor *q4_mtl_upload_f32(ds4_gpu_tensor **slot, const float *src, uint64_t nel) {
+    const uint64_t nb = nel * 4u;
+    if (!*slot || ds4_gpu_tensor_bytes(*slot) < nb) {
+        ds4_gpu_tensor_free(*slot);
+        *slot = ds4_gpu_tensor_alloc(nb);
+        if (!*slot) return NULL;
+    }
+    return ds4_gpu_tensor_write(*slot, 0, src, nb) ? *slot : NULL;
+}
+
+static int q4_mtl_upload_bf16_pair(ds4_gpu_tensor **A16, ds4_gpu_tensor **B16,
+                                   const float *host_A, const float *host_B,
+                                   uint32_t in_dim, uint32_t out_dim, uint32_t K) {
+    const uint64_t nA = (uint64_t)K * out_dim, nB = (uint64_t)K * in_dim;
+    uint16_t *a16 = (uint16_t *)malloc((size_t)nA * 2u);
+    uint16_t *b16 = (uint16_t *)malloc((size_t)nB * 2u);
+    if (!a16 || !b16) { free(a16); free(b16); return 0; }
+    for (uint32_t k = 0; k < K; k++)
+        for (uint32_t d = 0; d < out_dim; d++)
+            a16[(uint64_t)d * K + k] = q4_mtl_f32_to_bf16(host_A[(uint64_t)k * out_dim + d]);
+    for (uint64_t i = 0; i < nB; i++) b16[i] = q4_mtl_f32_to_bf16(host_B[i]);
+    if (!*A16 || ds4_gpu_tensor_bytes(*A16) < nA * 2u) { ds4_gpu_tensor_free(*A16); *A16 = ds4_gpu_tensor_alloc(nA * 2u); }
+    if (!*B16 || ds4_gpu_tensor_bytes(*B16) < nB * 2u) { ds4_gpu_tensor_free(*B16); *B16 = ds4_gpu_tensor_alloc(nB * 2u); }
+    const int ok = (*A16 && *B16 &&
+                    ds4_gpu_tensor_write(*A16, 0, a16, nA * 2u) &&
+                    ds4_gpu_tensor_write(*B16, 0, b16, nB * 2u)) ? 1 : 0;
+    free(a16); free(b16);
+    return ok;
+}
+
+/* 1. Fast BF16 routed MoE amp S[NE][K] decode (n_tok <= 8) */
+int ds4_gpu_qwen4_amp_route_apply_bf16_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x,
+                                              const ds4_gpu_tensor *A16, const ds4_gpu_tensor *B16,
+                                              const ds4_gpu_tensor *S, const ds4_gpu_tensor *sel,
+                                              const ds4_gpu_tensor *rw, ds4_gpu_tensor *T,
+                                              uint32_t n_tok, uint32_t D, uint32_t K,
+                                              uint32_t NU, uint32_t NE) {
+    if (!y || !x || !A16 || !B16 || !S || !sel || !rw || !T || !n_tok || n_tok > DS4_V41_GEMV_MAX_TOK || !K || !NU || !NE || (D & 7u))
+        return 0;
+    if (ds4_gpu_tensor_bytes(T) < (uint64_t)n_tok * K * 4u || ds4_gpu_tensor_bytes(S) < (uint64_t)NE * K * 4u) return 0;
+    v41_n_args a = { n_tok, D, K, 0, 0, 0, 0, 0 };
+    v41_bind bt[] = { V41_A(a), V41_T(T), V41_T(x), V41_T(B16) };
+    if (!v41_launch("kernel_q4_amp_bf16_t", bt, 4, MTLSizeMake((K + 7u) / 8u, 1, 1), MTLSizeMake(256, 1, 1))) return 0;
+    q4_k_args sa = {0}; sa.u0 = n_tok; sa.u1 = K; sa.u2 = NU; sa.u3 = NE;
+    v41_bind bs[] = { V41_A(sa), V41_T(T), V41_T(S), V41_T(sel), V41_T(rw) };
+    if (!v41_launch_1d("kernel_q4_amp_route_scale", bs, 5, (uint64_t)n_tok * K)) return 0;
+    v41_bind by[] = { V41_A(a), V41_T(y), V41_T(T), V41_T(A16) };
+    return v41_launch("kernel_q4_amp_bf16_y", by, 4, MTLSizeMake((D + 7u) / 8u, 1, 1), MTLSizeMake(256, 1, 1));
+}
+
+/* 2. Per-expert output bias b[e] */
+static ds4_gpu_tensor *g_q4_be[Q4_MAX_LAYERS];
+static uint32_t g_q4_be_ne[Q4_MAX_LAYERS], g_q4_be_e[Q4_MAX_LAYERS];
+static uint8_t  g_q4_be_on[Q4_MAX_LAYERS];
+
+int ds4_gpu_qwen4_set_be_override(uint32_t layer, const float *host_be, uint32_t n_expert, uint32_t embd) {
+    if (layer == UINT32_MAX) { for (uint32_t il = 0; il < Q4_MAX_LAYERS; il++) g_q4_be_on[il] = 0; return 1; }
+    if (layer >= Q4_MAX_LAYERS) return 0;
+    if (!host_be || !n_expert || !embd) { g_q4_be_on[layer] = 0; return 1; }
+    if (!q4_mtl_upload_f32(&g_q4_be[layer], host_be, (uint64_t)n_expert * embd)) return 0;
+    g_q4_be_ne[layer] = n_expert; g_q4_be_e[layer] = embd; g_q4_be_on[layer] = 1;
+    return 1;
+}
+
+int ds4_gpu_qwen4_be_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *sel, const ds4_gpu_tensor *rw,
+                                  uint32_t layer, uint32_t n_tok, uint32_t n_expert,
+                                  uint32_t k_used, uint32_t embd) {
+    if (layer >= Q4_MAX_LAYERS || !g_q4_be_on[layer] || !g_q4_be[layer]) return 1;
+    if (!y || !sel || !rw || !n_tok || g_q4_be_ne[layer] != n_expert || g_q4_be_e[layer] != embd) return 0;
+    q4_k_args a = {0}; a.u0 = n_tok; a.u1 = n_expert; a.u2 = k_used; a.u3 = embd;
+    v41_bind b[] = { V41_A(a), V41_T(y), V41_T(sel), V41_T(rw), V41_T(g_q4_be[layer]) };
+    return v41_launch_1d("kernel_q4_be_apply", b, 5, (uint64_t)n_tok * embd);
+}
+
+/* 3. Contextual Attn/GDN output LoRA (4096 -> K_a -> 2048) */
+static ds4_gpu_tensor *g_q4_aa_A[Q4_MAX_LAYERS], *g_q4_aa_B[Q4_MAX_LAYERS];
+static ds4_gpu_tensor *g_q4_aa_A16[Q4_MAX_LAYERS], *g_q4_aa_B16[Q4_MAX_LAYERS];
+static uint32_t g_q4_aa_K[Q4_MAX_LAYERS], g_q4_aa_Din[Q4_MAX_LAYERS], g_q4_aa_Dout[Q4_MAX_LAYERS];
+static uint8_t  g_q4_aa_has16[Q4_MAX_LAYERS];
+
+int ds4_gpu_qwen4_set_attn_amp(uint32_t layer, const float *host_A, const float *host_B,
+                               uint32_t in_dim, uint32_t out_dim, uint32_t K) {
+    if (layer == UINT32_MAX) {
+        for (uint32_t il = 0; il < Q4_MAX_LAYERS; il++) { g_q4_aa_K[il] = 0; g_q4_aa_has16[il] = 0; }
+        return 1;
+    }
+    if (layer >= Q4_MAX_LAYERS) return 0;
+    if (!host_A || !host_B || !K || !in_dim || !out_dim) { g_q4_aa_K[layer] = 0; g_q4_aa_has16[layer] = 0; return 1; }
+    if (!q4_mtl_upload_f32(&g_q4_aa_A[layer], host_A, (uint64_t)K * out_dim) ||
+        !q4_mtl_upload_f32(&g_q4_aa_B[layer], host_B, (uint64_t)K * in_dim)) return 0;
+    g_q4_aa_has16[layer] = (uint8_t)q4_mtl_upload_bf16_pair(&g_q4_aa_A16[layer], &g_q4_aa_B16[layer],
+                                                            host_A, host_B, in_dim, out_dim, K);
+    g_q4_aa_K[layer] = K; g_q4_aa_Din[layer] = in_dim; g_q4_aa_Dout[layer] = out_dim;
+    return 1;
+}
+
+int ds4_gpu_qwen4_attn_amp_apply_tensor(ds4_gpu_tensor *y, const ds4_gpu_tensor *x, uint32_t layer,
+                                        uint32_t n_tok, uint32_t in_dim, uint32_t out_dim, int use_f32) {
+    if (layer >= Q4_MAX_LAYERS || !g_q4_aa_K[layer]) return 1;
+    if (!y || !x || !n_tok || g_q4_aa_Din[layer] != in_dim || g_q4_aa_Dout[layer] != out_dim) return 0;
+    const uint32_t K = g_q4_aa_K[layer];
+    ds4_gpu_tensor *T = q4_grow_t(&g_q4_aa_T, &g_q4_aa_T_cap, (uint64_t)n_tok * K * 4u);
+    if (!T) return 0;
+    if (!use_f32 && g_q4_aa_has16[layer] && n_tok <= DS4_V41_GEMV_MAX_TOK && !(in_dim & 7u) && !(out_dim & 7u)) {
+        v41_n_args at = { n_tok, in_dim, K, 0, 0, 0, 0, 0 };
+        v41_bind bt[] = { V41_A(at), V41_T(T), V41_T(x), V41_T(g_q4_aa_B16[layer]) };
+        if (!v41_launch("kernel_q4_amp_bf16_t", bt, 4, MTLSizeMake((K + 7u) / 8u, 1, 1), MTLSizeMake(256, 1, 1))) return 0;
+        v41_n_args ay = { n_tok, out_dim, K, 0, 0, 0, 0, 0 };
+        v41_bind by[] = { V41_A(ay), V41_T(y), V41_T(T), V41_T(g_q4_aa_A16[layer]) };
+        return v41_launch("kernel_q4_amp_bf16_y", by, 4, MTLSizeMake((out_dim + 7u) / 8u, 1, 1), MTLSizeMake(256, 1, 1));
+    }
+    if (n_tok <= DS4_V41_GEMV_MAX_TOK) {
+        v41_n_args at = { in_dim, K, n_tok * K, 0, 0, 0, 0, 0 };
+        v41_bind bt[] = { V41_A(at), V41_T(T), V41_T(x), V41_T(g_q4_aa_B[layer]) };
+        if (!v41_launch_1d("kernel_v41_lowrank_t", bt, 4, (uint64_t)n_tok * K * 32u)) return 0;
+        v41_n_args ay = { out_dim, K, n_tok * K, 0, 0, 0, 0, 0 };
+        v41_bind by[] = { V41_A(ay), V41_T(y), V41_T(T), V41_T(g_q4_aa_A[layer]) };
+        if (!v41_launch("kernel_v41_lowrank_y", by, 4, MTLSizeMake((out_dim + 255u) / 256u, n_tok, 1), MTLSizeMake(256, 1, 1))) return 0;
+    } else {
+        if (!v41_sgemm(x, in_dim, 0, g_q4_aa_B[layer], in_dim, 1, T, K, n_tok, K, in_dim, 1.0f, 0.0f, "q4 aa T")) return 0;
+        if (!v41_sgemm(T, K, 0, g_q4_aa_A[layer], out_dim, 0, y, out_dim, n_tok, out_dim, K, 1.0f, 1.0f, "q4 aa y")) return 0;
+    }
+    return ds4_gpu_v41_round_bf16_tensor(y, (uint64_t)n_tok * out_dim);
+}
+
+/* 4. Explicit low-rank router residual + bias (2048 -> K_r -> 256) */
+static ds4_gpu_tensor *g_q4_rt_A[Q4_MAX_LAYERS], *g_q4_rt_B[Q4_MAX_LAYERS], *g_q4_rt_b[Q4_MAX_LAYERS];
+static uint32_t g_q4_rt_K[Q4_MAX_LAYERS], g_q4_rt_Din[Q4_MAX_LAYERS], g_q4_rt_Dout[Q4_MAX_LAYERS];
+
+int ds4_gpu_qwen4_set_rt_amp(uint32_t layer, const float *host_A, const float *host_B,
+                             const float *host_b, uint32_t in_dim, uint32_t out_dim, uint32_t K) {
+    if (layer == UINT32_MAX) { for (uint32_t il = 0; il < Q4_MAX_LAYERS; il++) g_q4_rt_K[il] = 0; return 1; }
+    if (layer >= Q4_MAX_LAYERS) return 0;
+    if (!host_A || !host_B || !host_b || !K || !in_dim || !out_dim) { g_q4_rt_K[layer] = 0; return 1; }
+    if (!q4_mtl_upload_f32(&g_q4_rt_A[layer], host_A, (uint64_t)K * out_dim) ||
+        !q4_mtl_upload_f32(&g_q4_rt_B[layer], host_B, (uint64_t)K * in_dim) ||
+        !q4_mtl_upload_f32(&g_q4_rt_b[layer], host_b, out_dim)) return 0;
+    g_q4_rt_K[layer] = K; g_q4_rt_Din[layer] = in_dim; g_q4_rt_Dout[layer] = out_dim;
+    return 1;
+}
+
+int ds4_gpu_qwen4_rt_amp_apply_tensor(ds4_gpu_tensor *glog, const ds4_gpu_tensor *xn, uint32_t layer,
+                                      uint32_t n_tok, uint32_t in_dim, uint32_t out_dim, int use_f32) {
+    (void)use_f32;
+    if (layer >= Q4_MAX_LAYERS || !g_q4_rt_K[layer]) return 1;
+    if (!glog || !xn || !n_tok || g_q4_rt_Din[layer] != in_dim || g_q4_rt_Dout[layer] != out_dim) return 0;
+    const uint32_t K = g_q4_rt_K[layer];
+    ds4_gpu_tensor *T = q4_grow_t(&g_q4_rt_T, &g_q4_rt_T_cap, (uint64_t)n_tok * K * 4u);
+    if (!T) return 0;
+    if (n_tok <= DS4_V41_GEMV_MAX_TOK) {
+        v41_n_args at = { in_dim, K, n_tok * K, 0, 0, 0, 0, 0 };
+        v41_bind bt[] = { V41_A(at), V41_T(T), V41_T(xn), V41_T(g_q4_rt_B[layer]) };
+        if (!v41_launch_1d("kernel_v41_lowrank_t", bt, 4, (uint64_t)n_tok * K * 32u)) return 0;
+        v41_n_args ay = { out_dim, K, n_tok * K, 0, 0, 0, 0, 0 };
+        v41_bind by[] = { V41_A(ay), V41_T(glog), V41_T(T), V41_T(g_q4_rt_A[layer]) };
+        if (!v41_launch("kernel_v41_lowrank_y", by, 4, MTLSizeMake((out_dim + 255u) / 256u, n_tok, 1), MTLSizeMake(256, 1, 1))) return 0;
+    } else {
+        if (!v41_sgemm(xn, in_dim, 0, g_q4_rt_B[layer], in_dim, 1, T, K, n_tok, K, in_dim, 1.0f, 0.0f, "q4 rt T")) return 0;
+        if (!v41_sgemm(T, K, 0, g_q4_rt_A[layer], out_dim, 0, glog, out_dim, n_tok, out_dim, K, 1.0f, 1.0f, "q4 rt y")) return 0;
+    }
+    q4_k_args ba = {0}; ba.u0 = n_tok; ba.u1 = out_dim;
+    v41_bind bb[] = { V41_A(ba), V41_T(glog), V41_T(g_q4_rt_b[layer]) };
+    return v41_launch_1d("kernel_q4_add_bias_bf16r", bb, 3, (uint64_t)n_tok * out_dim);
+}
+
+/* 5. Final exit residual before lm_head: xn = xn * (1 + dg) + (xn * B_e^T) * A_e (exact F32) */
+static ds4_gpu_tensor *g_q4_ex_dg, *g_q4_ex_A, *g_q4_ex_B;
+static uint32_t g_q4_ex_on, g_q4_ex_E, g_q4_ex_K;
+
+int ds4_gpu_qwen4_set_exit_amp(const float *host_dg, const float *host_A, const float *host_B,
+                               uint32_t embd, uint32_t K) {
+    if (!host_dg || !embd) { g_q4_ex_on = 0; return 1; }
+    if (K > 0 && (!host_A || !host_B)) return 0;
+    if (!q4_mtl_upload_f32(&g_q4_ex_dg, host_dg, embd)) return 0;
+    if (K > 0) {
+        const uint64_t nAB = (uint64_t)K * embd;
+        if (!q4_mtl_upload_f32(&g_q4_ex_A, host_A, nAB) ||
+            !q4_mtl_upload_f32(&g_q4_ex_B, host_B, nAB)) return 0;
+    }
+    g_q4_ex_E = embd; g_q4_ex_K = K; g_q4_ex_on = 1;
+    return 1;
+}
+
+int ds4_gpu_qwen4_exit_amp_apply_tensor(ds4_gpu_tensor *xn, uint32_t n_tok, uint32_t embd, int use_f32) {
+    (void)use_f32;
+    if (!g_q4_ex_on || !n_tok) return 1;
+    if (!xn || g_q4_ex_E != embd) return 0;
+    const uint32_t K = g_q4_ex_K;
+    ds4_gpu_tensor *T = NULL;
+    if (K > 0) {
+        T = q4_grow_t(&g_q4_ex_T, &g_q4_ex_T_cap, (uint64_t)n_tok * K * 4u);
+        if (!T) return 0;
+        if (n_tok <= DS4_V41_GEMV_MAX_TOK) {
+            v41_n_args at = { embd, K, n_tok * K, 0, 0, 0, 0, 0 };
+            v41_bind bt[] = { V41_A(at), V41_T(T), V41_T(xn), V41_T(g_q4_ex_B) };
+            if (!v41_launch_1d("kernel_v41_lowrank_t", bt, 4, (uint64_t)n_tok * K * 32u)) return 0;
+        } else {
+            if (!v41_sgemm(xn, embd, 0, g_q4_ex_B, embd, 1, T, K, n_tok, K, embd, 1.0f, 0.0f, "q4 ex T")) return 0;
+        }
+    }
+    q4_k_args da = {0}; da.u0 = n_tok; da.u1 = embd;
+    v41_bind bd[] = { V41_A(da), V41_T(xn), V41_T(g_q4_ex_dg) };
+    if (!v41_launch_1d("kernel_q4_exit_diag_inplace", bd, 3, (uint64_t)n_tok * embd)) return 0;
+    if (K > 0) {
+        if (n_tok <= DS4_V41_GEMV_MAX_TOK) {
+            v41_n_args ay = { embd, K, n_tok * K, 0, 0, 0, 0, 0 };
+            v41_bind by[] = { V41_A(ay), V41_T(xn), V41_T(T), V41_T(g_q4_ex_A) };
+            return v41_launch("kernel_v41_lowrank_y", by, 4, MTLSizeMake((embd + 255u) / 256u, n_tok, 1), MTLSizeMake(256, 1, 1));
+        }
+        return v41_sgemm(T, K, 0, g_q4_ex_A, embd, 0, xn, embd, n_tok, embd, K, 1.0f, 1.0f, "q4 ex y");
+    }
+    return 1;
 }

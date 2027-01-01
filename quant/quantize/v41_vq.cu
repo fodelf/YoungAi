@@ -369,6 +369,37 @@ extern "C" int v41_vq_expert_gpu(float **w, const int *rows, const int *cols, in
     return 0;
 }
 
+/* 最终指派后按精确最小二乘重算逐行 F16 增益: g* = <w_row, C[idx]> / ||C[idx]||^2 (仅 opt->ls_gain=1 时触发) */
+__global__ static void ls_row_gain_kernel(const float *W, const float *C, const int *idx,
+                                          uint16_t *gb, int rows, int cols, int dim) {
+    const int r = blockIdx.x;
+    const int nidx = cols / dim;
+    const float *wr = W + (size_t)r * cols;
+    const int *ir = idx + (size_t)r * nidx;
+    __shared__ double s_num[256], s_den[256];
+    double num = 0.0, den = 0.0;
+    for (int k = threadIdx.x; k < nidx; k += blockDim.x) {
+        const float *cv = C + (size_t)ir[k] * dim;
+        for (int d = 0; d < dim; d++) {
+            const double w = (double)wr[(size_t)k * dim + d];
+            const double c = (double)cv[d];
+            num += w * c;
+            den += c * c;
+        }
+    }
+    s_num[threadIdx.x] = num; s_den[threadIdx.x] = den;
+    __syncthreads();
+    for (int o = 128; o > 0; o >>= 1) {
+        if (threadIdx.x < o) { s_num[threadIdx.x] += s_num[threadIdx.x + o]; s_den[threadIdx.x] += s_den[threadIdx.x + o]; }
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) {
+        const float gv = s_den[0] > 1e-18 ? (float)(s_num[0] / s_den[0]) : 0.f;
+        const __half h = __float2half(gv);
+        gb[r] = __half_as_ushort(h);
+    }
+}
+
 /* ---- 落盘编码: w[m] 是 device f32 矩阵(返回时被改成部署解码值); 产物落主机缓冲 ----
  * idx_out[m]: rows[m]×bytes_row 字节; cb_out: nc*dim 个 f16; gain_out[m]: rows[m] 个 f16;
  * stats[0]=Σ(w−ŵ)², stats[1]=Σw²(对打包后字节解码算的), stats[2..3] = 列权加权的同两项。
@@ -422,6 +453,9 @@ extern "C" int v41_vq_expert_encode_gpu(float **w, const int *rows, const int *c
     for (int m = 0; m < nmat; m++) {
         int nidx_row = cols[m] / dim, bytes_row = (nidx_row * bits + 7) / 8;
         long long nb = (long long)rows[m] * bytes_row, n = (long long)rows[m] * cols[m];
+        if (opt && opt->ls_gain) {
+            ls_row_gain_kernel<<<rows[m], 256>>>(Wo + off, C, idx + off / dim, gb[m], rows[m], cols[m], dim);
+        }
         uint8_t *pk; CK(cudaMalloc(&pk, nb));
         pack_kernel<<<(unsigned)((nb + 255) / 256), 256>>>(idx + off / dim, pk, rows[m], nidx_row, bits, bytes_row);
         /* 部署口径解码回 w[m], 并对原值算残差 */

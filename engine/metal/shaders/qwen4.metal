@@ -429,3 +429,50 @@ kernel void kernel_q4_argmax_prob_red(device int *out [[buffer(0)]], device cons
     q4_am_simd(m, l, bi);
     if (lane == 0u) { out[0] = bi; ((device float *)out)[1] = (l > 0.0f) ? (1.0f / l) : 0.0f; }
 }
+
+// Q4RS v1/v2/v3 forward kernels: routed MoE amp S[NE][K], exit diag dg[D], per-expert bias be[NE][D], router bias b[D].
+kernel void kernel_q4_amp_route_scale(constant q4_k_args &a [[buffer(0)]], device float *T [[buffer(1)]],
+                                      device const float *S [[buffer(2)]], device const int *sel [[buffer(3)]],
+                                      device const float *rw [[buffer(4)]], uint gid [[thread_position_in_grid]]) {
+    const uint n_tok = a.u0, K = a.u1, NU = a.u2, NE = a.u3;
+    const ulong idx = (ulong)gid;
+    if (idx >= (ulong)n_tok * K) return;
+    const uint t = (uint)(idx / K), k = (uint)(idx % K);
+    float u = 1.0f;
+    for (uint j = 0u; j < NU; j++) {
+        const int e = sel[(ulong)t * NU + j];
+        if (e >= 0 && (uint)e < NE) u += rw[(ulong)t * NU + j] * S[(ulong)(uint)e * K + k];
+    }
+    T[idx] *= u;
+}
+
+kernel void kernel_q4_exit_diag_inplace(constant q4_k_args &a [[buffer(0)]], device float *xn [[buffer(1)]],
+                                        device const float *dg [[buffer(2)]], uint gid [[thread_position_in_grid]]) {
+    const uint n_tok = a.u0, D = a.u1;
+    const ulong idx = (ulong)gid;
+    if (idx >= (ulong)n_tok * D) return;
+    xn[idx] *= (1.0f + dg[idx % D]);
+}
+
+kernel void kernel_q4_be_apply(constant q4_k_args &a [[buffer(0)]], device float *y [[buffer(1)]],
+                               device const int *sel [[buffer(2)]], device const float *rw [[buffer(3)]],
+                               device const float *be [[buffer(4)]], uint gid [[thread_position_in_grid]]) {
+    const uint n_tok = a.u0, ne = a.u1, ku = a.u2, embd = a.u3;
+    const ulong idx = (ulong)gid;
+    if (idx >= (ulong)n_tok * embd) return;
+    const uint t = (uint)(idx / embd), d = (uint)(idx % embd);
+    float acc = 0.0f;
+    for (uint k = 0u; k < ku; k++) {
+        const int e = sel[(ulong)t * ku + k];
+        if (e >= 0 && (uint)e < ne) acc += rw[(ulong)t * ku + k] * be[(ulong)(uint)e * embd + d];
+    }
+    y[idx] = v41_bf16r(y[idx] + acc);
+}
+
+kernel void kernel_q4_add_bias_bf16r(constant q4_k_args &a [[buffer(0)]], device float *y [[buffer(1)]],
+                                     device const float *b [[buffer(2)]], uint gid [[thread_position_in_grid]]) {
+    const uint n_tok = a.u0, D = a.u1;
+    const ulong idx = (ulong)gid;
+    if (idx >= (ulong)n_tok * D) return;
+    y[idx] = v41_bf16r(y[idx] + b[idx % D]);
+}

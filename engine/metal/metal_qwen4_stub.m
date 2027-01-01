@@ -152,3 +152,71 @@ int ds4_gpu_qwen4_bwd_routed_moe_vq4_tensor(ds4_gpu_tensor *gx, ds4_gpu_tensor *
 void ds4_gpu_qwen4_vq4_cache_bind(const ds4_q4_vq4_cache_slot *slot, int save_mode) { (void)slot; (void)save_mode; }
 void ds4_gpu_qwen4_qsa_cache_bind(const ds4_q4_qsa_cache_slot *slot, int save_mode) { (void)slot; (void)save_mode; }
 void ds4_gpu_qwen4_gdn_cache_bind(const ds4_q4_gdn_cache_slot *slot, int save_mode) { (void)slot; (void)save_mode; }
+
+int ds4_gpu_qwen4_update_be_tensor(uint32_t layer, const ds4_gpu_tensor *be, uint32_t n_expert, uint32_t embd) {
+    (void)layer; (void)be; (void)n_expert; (void)embd; return 0;
+}
+int ds4_gpu_qwen4_bwd_be_bind(uint32_t layer, ds4_gpu_tensor *g_be) { (void)layer; (void)g_be; return 1; }
+int ds4_gpu_qwen4_bwd_be_tensor(ds4_gpu_tensor *g_rw, const ds4_gpu_tensor *g_y,
+                                const ds4_gpu_tensor *sel, const ds4_gpu_tensor *rw,
+                                uint32_t layer, uint32_t n_tok, uint32_t n_expert,
+                                uint32_t k_used, uint32_t embd) {
+    (void)g_rw; (void)g_y; (void)sel; (void)rw; (void)layer; (void)n_tok; (void)n_expert; (void)k_used; (void)embd; return 1;
+}
+int ds4_gpu_qwen4_update_attn_amp_tensors(uint32_t layer, const ds4_gpu_tensor *A, const ds4_gpu_tensor *B,
+                                          uint32_t in_dim, uint32_t out_dim, uint32_t K) {
+    (void)layer; (void)A; (void)B; (void)in_dim; (void)out_dim; (void)K; return 0;
+}
+int ds4_gpu_qwen4_bwd_attn_amp_bind(uint32_t layer, ds4_gpu_tensor *gA, ds4_gpu_tensor *gB) {
+    (void)layer; (void)gA; (void)gB; return 1;
+}
+int ds4_gpu_qwen4_bwd_attn_amp_tensor(ds4_gpu_tensor *gx, const ds4_gpu_tensor *gy, const ds4_gpu_tensor *x,
+                                      uint32_t layer, uint32_t n_tok, uint32_t in_dim, uint32_t out_dim) {
+    (void)gx; (void)gy; (void)x; (void)layer; (void)n_tok; (void)in_dim; (void)out_dim; return 1;
+}
+int ds4_gpu_qwen4_router_kl_tensor(ds4_gpu_tensor *g_glog, const ds4_gpu_tensor *glog,
+                                   const ds4_gpu_tensor *rt_ids, const ds4_gpu_tensor *rt_p16,
+                                   uint32_t row0, uint32_t m, uint32_t n_expert, uint32_t rk,
+                                   float scale, double *loss_out) {
+    (void)g_glog; (void)glog; (void)rt_ids; (void)rt_p16; (void)row0; (void)m; (void)n_expert; (void)rk; (void)scale; (void)loss_out; return 0;
+}
+int ds4_gpu_qwen4_router_topk_u8f16_tensor(ds4_gpu_tensor *out_rows, const ds4_gpu_tensor *glog,
+                                           uint32_t n_tok, uint32_t n_expert, uint32_t rk) {
+    (void)out_rows; (void)glog; (void)n_tok; (void)n_expert; (void)rk; return 0;
+}
+int ds4_gpu_qwen4_bwd_amp_s_bind(uint32_t layer, ds4_gpu_tensor *gS) { (void)layer; (void)gS; return 1; }
+int ds4_gpu_qwen4_bwd_amp_route_tensor(ds4_gpu_tensor *gA, ds4_gpu_tensor *gB, ds4_gpu_tensor *gx,
+                                       ds4_gpu_tensor *g_rw, const ds4_gpu_tensor *gy,
+                                       const ds4_gpu_tensor *x, const ds4_gpu_tensor *A,
+                                       const ds4_gpu_tensor *B, const ds4_gpu_tensor *S,
+                                       const ds4_gpu_tensor *sel, const ds4_gpu_tensor *rw,
+                                       ds4_gpu_tensor *T, ds4_gpu_tensor *gT, uint32_t layer,
+                                       uint32_t n_tok, uint32_t D, uint32_t K,
+                                       uint32_t NU, uint32_t NE) {
+    (void)gA; (void)gB; (void)gx; (void)g_rw; (void)gy; (void)x; (void)A; (void)B; (void)S;
+    (void)sel; (void)rw; (void)T; (void)gT; (void)layer; (void)n_tok; (void)D; (void)K; (void)NU; (void)NE; return 0;
+}
+int ds4_gpu_qwen4_update_rt_amp_tensors(uint32_t layer, const ds4_gpu_tensor *A,
+                                        const ds4_gpu_tensor *B, const ds4_gpu_tensor *b,
+                                        uint32_t in_dim, uint32_t out_dim, uint32_t K) {
+    (void)layer; (void)A; (void)B; (void)b; (void)in_dim; (void)out_dim; (void)K; return 0;
+}
+int ds4_gpu_qwen4_bwd_rt_amp_bind(uint32_t layer, ds4_gpu_tensor *gA, ds4_gpu_tensor *gB, ds4_gpu_tensor *gb) {
+    (void)layer; (void)gA; (void)gB; (void)gb; return 1;
+}
+int ds4_gpu_qwen4_bwd_rt_amp_tensor(ds4_gpu_tensor *gx, const ds4_gpu_tensor *g_glog,
+                                    const ds4_gpu_tensor *xn, uint32_t layer,
+                                    uint32_t n_tok, uint32_t in_dim, uint32_t out_dim) {
+    (void)gx; (void)g_glog; (void)xn; (void)layer; (void)n_tok; (void)in_dim; (void)out_dim; return 1;
+}
+int ds4_gpu_qwen4_update_exit_amp_tensors(const ds4_gpu_tensor *dg, const ds4_gpu_tensor *A,
+                                          const ds4_gpu_tensor *B, uint32_t embd, uint32_t K) {
+    (void)dg; (void)A; (void)B; (void)embd; (void)K; return 0;
+}
+int ds4_gpu_qwen4_bwd_exit_amp_bind(ds4_gpu_tensor *g_dg, ds4_gpu_tensor *gA, ds4_gpu_tensor *gB) {
+    (void)g_dg; (void)gA; (void)gB; return 1;
+}
+int ds4_gpu_qwen4_bwd_exit_amp_tensor(ds4_gpu_tensor *g_xn, const ds4_gpu_tensor *xn_raw,
+                                      uint32_t n_tok, uint32_t embd) {
+    (void)g_xn; (void)xn_raw; (void)n_tok; (void)embd; return 1;
+}

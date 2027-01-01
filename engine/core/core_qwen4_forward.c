@@ -1,6 +1,7 @@
 /* core_qwen4_forward.c — Qwen4-35B-A3B incremental GPU forward pass. */
 #include "core_internal.h"
 #include "core_qwen4.h"
+#include "core_q4rs.h"
 #include "young_gpu_bwd.h"
 #include "vq_fmt.h"
 
@@ -98,7 +99,11 @@ bool qwen4_gdn_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_qwen4_
                                         n, DS4_RMS_EPS);
     if (gac) ds4_gpu_qwen4_gdn_cache_bind(NULL, 0);
     if (!gdn_ok) return false;
-    return q4_proj(q->sub, m, ql->ssm_out, q->gdn_o, n, 1);
+    if (!q4_proj(q->sub, m, ql->ssm_out, q->gdn_o, n, 1)) return false;
+    if (il < DS4_N_LAYER &&
+        !ds4_gpu_qwen4_attn_amp_apply_tensor(q->sub, q->gdn_o, il, n, 4096u, DS4_N_EMBD, st->tsave != NULL))
+        return false;
+    return true;
 }
 
 bool qwen4_attn_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_qwen4_layer_weights *ql,
@@ -157,7 +162,11 @@ bool qwen4_attn_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_qwen4
                                  (uint64_t)n * (uint64_t)(c->idx_budget / c->idx_compress_ratio) * 4u))
             return false;
     }
-    return q4_proj(q->sub, m, ql->o, q->qsa_o, n, 1);
+    if (!q4_proj(q->sub, m, ql->o, q->qsa_o, n, 1)) return false;
+    if (ql != &g_ds4_q4_weights.mtp.ql && il < DS4_N_LAYER &&
+        !ds4_gpu_qwen4_attn_amp_apply_tensor(q->sub, q->qsa_o, il, n, 4096u, DS4_N_EMBD, st->tsave != NULL))
+        return false;
+    return true;
 }
 
 bool qwen4_moe_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_layer_weights *l,
@@ -169,6 +178,10 @@ bool qwen4_moe_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_layer_
     const uint32_t K = DS4_N_EXPERT_USED, MFF = DS4_N_FF_EXP, SFF = (uint32_t)c->n_shared_ff;
 
     if (!q4_proj(st->glog, m, l->ffn_gate_inp, st->xn, n, 1)) return false;
+    if (il < DS4_N_LAYER &&
+        !ds4_gpu_qwen4_rt_amp_apply_tensor(st->glog, st->xn, il, n, E, NE, st->tsave != NULL))
+        return false;
+    if (il < DS4_N_LAYER && !q4rs_glog_fwd_hook(st, il, n)) return false;
     if (frozen_sel) {
         if (!ds4_gpu_tensor_copy(st->sel, 0, frozen_sel, 0, (uint64_t)n * K * 4u)) return false;
         if (!ds4_gpu_qwen4_router_fixed_tensor(st->rw, st->sel, st->glog, n, NE, K)) return false;
@@ -207,6 +220,9 @@ bool qwen4_moe_layer_fwd(const ds4_model *m, ds4_v41_state *st, const ds4_layer_
                                                   st->sel, st->rw, NE, K, E, MFF, st->xn, n))
             return false;
     }
+    if (il < DS4_N_LAYER &&
+        !ds4_gpu_qwen4_be_apply_tensor(st->y, st->sel, st->rw, il, n, NE, K, E))
+        return false;
 
     if (n <= DS4_V41_GEMV_MAX_TOK && !st->tsave && l->ffn_gate_shexp->type == DS4_TENSOR_Q4_K &&
         l->ffn_up_shexp->type == DS4_TENSOR_Q4_K && (E % 256u) == 0u) {
@@ -319,9 +335,13 @@ bool qwen4_forward_body(ds4_engine *e, ds4_v41_state *st) {
     if (st->head_last_only && !q->spec_verify && n > DS4_V41_GEMV_MAX_TOK) {
         if (!ds4_gpu_tensor_copy(st->xlast, 0, st->xn, (uint64_t)(n - 1u) * E * 4u, E * 4u))
             return false;
+        if (!ds4_gpu_qwen4_exit_amp_apply_tensor(st->xlast, 1u, E, st->tsave != NULL))
+            return false;
         if (!q4_proj(st->logits, m, w->output, st->xlast, 1u, 0)) return false;
         st->last_logit_row = 0;
     } else {
+        if (!ds4_gpu_qwen4_exit_amp_apply_tensor(st->xn, n, E, st->tsave != NULL))
+            return false;
         if (!q4_proj(st->logits, m, w->output, st->xn, n, 0)) return false;
         st->last_logit_row = n - 1u;
     }

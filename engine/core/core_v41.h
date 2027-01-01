@@ -67,6 +67,7 @@ struct ds4_qwen4_state;
 typedef struct {
     uint32_t cap_tok, ctx;      /* 每块最多 token 数 / 位置容量 */
     struct ds4_qwen4_state *q4;
+    void *q4_rtkl;              /* Q4RS 40-layer Router-KL step context (training only; NULL in inference) */
     v41_tsave *tsave;           /* 后训练前向存档(core_ptrain*.c), NULL = 推理 */
     uint32_t n_past;            /* 已入缓存的位置数 */
     uint32_t n, pos0;           /* 本 chunk: token 数, 起始绝对位置 */
